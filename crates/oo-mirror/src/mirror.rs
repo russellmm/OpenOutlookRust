@@ -102,9 +102,11 @@ pub struct RemoteMirrorMessage {
     pub attachments: Vec<RemoteMirrorAttachment>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PullStats {
     pub imported: usize,
+    /// PST NIDs of newly imported messages that arrived unread (`!is_read`).
+    pub imported_unread_nids: Vec<u32>,
     pub updated_existing: usize,
     pub moved_existing: usize,
     pub skipped_tombstoned: usize,
@@ -447,6 +449,9 @@ impl AccountMirror {
                 if m.flag_status != FlagStatus::None {
                     self.pst
                         .set_message_state(&[nid], None, Some(m.flag_status.to_mapi()))?;
+                }
+                if !m.is_read {
+                    stats.imported_unread_nids.push(nid);
                 }
                 mapped_rows.push(MappedMessage {
                     remote_id: m.remote_id.clone(),

@@ -3018,6 +3018,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tokio",
  "url",
+ "zbus",
 ]
 
 [[package]]

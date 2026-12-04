@@ -4,13 +4,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>OpenOutlook</title>
+  <link rel="icon" type="image/png" href="app-icon.png">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <!-- TOP QUICK ACCESS TOOLBAR + CENTERED OUTLOOK SEARCH -->
   <header class="top-bar">
     <div class="qat-group">
-      <div class="app-brand-icon" title="OpenOutlook">O</div>
+      <div class="app-brand-icon" title="OpenOutlook"><img src="app-icon.png" alt="OpenOutlook"></div>
       <button id="qat-sync" class="qat-btn" title="Send/Receive All Folders (F9)">
         <svg class="ic" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.5 6.3"/><path d="M3 12a9 9 0 0 1 15.5-6.3"/><polyline points="21 3 21 9 15 9"/><polyline points="3 21 3 15 9 15"/></svg>
       </button>
@@ -565,6 +566,7 @@
             <div class="col-icons" title="Attachments & Flags">📎</div>
             <button class="msg-col-btn" data-col-sort="sender">From <span class="col-sort-ind"></span></button>
             <button class="msg-col-btn" data-col-sort="subject">Subject <span class="col-sort-ind"></span></button>
+            <button id="col-hdr-folder" class="msg-col-btn hidden" data-col-sort="folder">In Folder <span class="col-sort-ind"></span></button>
             <button class="msg-col-btn sorted" data-col-sort="date">Received <span class="col-sort-ind">↓</span></button>
             <button class="msg-col-btn" data-col-sort="size" style="justify-content:flex-end;">Size <span class="col-sort-ind"></span></button>
           </div>
@@ -615,6 +617,7 @@
                 <div class="sender-lines">
                   <div id="hdr-from" class="sender-name-line"></div>
                   <div class="sender-to-line">To: <span id="hdr-to"></span></div>
+                  <div id="hdr-folder-line" class="sender-folder-line hidden"></div>
                 </div>
               </div>
               <div id="hdr-date" class="reader-date-right"></div>
@@ -736,10 +739,10 @@
       <span id="status-items">Items: 0</span>
       <span id="status-sync" class="status-sync-ok">✓ Ready</span>
       <div class="zoom-control" title="Reading pane zoom">
-        <span>−</span>
-        <input id="reader-zoom" type="range" min="75" max="150" step="5" value="100">
-        <span>+</span>
-        <span id="reader-zoom-pct" style="min-width:34px;text-align:right;">100%</span>
+        <button id="btn-zoom-out" class="zoom-step-btn" type="button" title="Zoom out (−10%)" aria-label="Zoom out">−</button>
+        <input id="reader-zoom" type="range" min="50" max="200" step="5" value="100" aria-label="Zoom slider">
+        <button id="btn-zoom-in" class="zoom-step-btn" type="button" title="Zoom in (+10%)" aria-label="Zoom in">+</button>
+        <button id="reader-zoom-pct" class="zoom-pct-btn" type="button" title="Reset zoom to 100%">100%</button>
       </div>
     </div>
   </footer>
@@ -806,7 +809,7 @@
           <div class="bs-info-header-left">
             <h1>Account Information</h1>
             <div class="bs-account-picker-wrap">
-              <div class="app-brand-icon" style="width:26px;height:26px;font-size:13px;">O</div>
+              <div class="app-brand-icon" style="width:26px;height:26px;"><img src="app-icon.png" alt="OpenOutlook"></div>
               <select id="bs-account-select" class="bs-account-select" aria-label="Selected mailbox account"></select>
             </div>
             <div class="bs-info-top-actions">
@@ -984,7 +987,7 @@
           <div class="bs-card" style="margin:0;">
             <h3>Product Information</h3>
             <div style="display:flex;align-items:center;gap:12px;margin:10px 0 14px;">
-              <div class="app-brand-icon" style="width:42px;height:42px;font-size:21px;">O</div>
+              <div class="app-brand-icon" style="width:42px;height:42px;"><img src="app-icon.png" alt="OpenOutlook"></div>
               <div>
                 <div style="font-size:16px;font-weight:600;">OpenOutlook (Rust)</div>
                 <div id="bs-office-ver-line" style="font-size:12.5px;color:var(--accent);font-weight:600;">Version 0.1.3</div>
@@ -1118,7 +1121,7 @@
     <div class="modal-card">
       <div class="modal-header">
         <div class="about-brand-row">
-          <div class="app-brand-icon" style="width:36px;height:36px;font-size:18px;">O</div>
+          <div class="app-brand-icon" style="width:36px;height:36px;"><img src="app-icon.png" alt="OpenOutlook"></div>
           <div>
             <div class="about-title">OpenOutlook</div>
             <div id="about-version-line" class="about-subtitle">Version 0.1.1 (Rev 1)</div>

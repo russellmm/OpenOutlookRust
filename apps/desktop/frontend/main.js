@@ -77,6 +77,9 @@ const checkedNids = new Set();
 const spamHitNids = new Set();
 const spamHitReasons = new Map(); // nid -> reason tooltip text
 const lastSpamCheckAt = new Map(); // `${storeId}:${folderNid}` -> epoch ms
+let selectionAnchorNid = null;
+let shiftDragState = null;
+let suppressNextRowClickUntil = 0;
 const collapsedGroups = new Set();
 const collapsedStores = new Set(
   (() => {
@@ -160,7 +163,7 @@ function applyRuntimeOptions(settings) {
 }
 
 function applyReaderZoom(pct) {
-  readerZoom = Math.max(75, Math.min(150, Number(pct) || 100));
+  readerZoom = Math.max(50, Math.min(200, Math.round((Number(pct) || 100) / 5) * 5));
   localStorage.setItem("oo.readerZoom", String(readerZoom));
   elZoomSlider.value = String(readerZoom);
   elZoomPct.textContent = `${readerZoom}%`;
@@ -169,10 +172,12 @@ function applyReaderZoom(pct) {
     elReaderFrame.style.transform = "";
     elReaderFrame.style.width = "100%";
     elReaderFrame.style.height = "100%";
+    if (elReaderPlainText) elReaderPlainText.style.fontSize = "";
   } else {
     elReaderFrame.style.transform = `scale(${scale})`;
     elReaderFrame.style.width = `${(100 / scale).toFixed(2)}%`;
     elReaderFrame.style.height = `${(100 / scale).toFixed(2)}%`;
+    if (elReaderPlainText) elReaderPlainText.style.fontSize = `${(13 * scale).toFixed(1)}px`;
   }
 }
 
@@ -334,18 +339,31 @@ function switchMainView(view) {
 }
 
 // ==================== RESIZABLE SPLIT PANES ====================
+function getMaxFoldersWidth() {
+  return Math.max(200, Math.min(520, window.innerWidth - 520));
+}
+
+function getMaxListWidth() {
+  const foldersPane = document.getElementById("pane-folders");
+  const fW =
+    foldersPane && !foldersPane.classList.contains("hidden")
+      ? foldersPane.getBoundingClientRect().width || 226
+      : 0;
+  return Math.max(360, window.innerWidth - 46 - fW - 220);
+}
+
 function initResizablePanes() {
   const root = document.documentElement;
   const savedFolders = Number(localStorage.getItem("oo.foldersWidth"));
   const savedList = Number(localStorage.getItem("oo.listWidth"));
-  if (savedFolders >= 150 && savedFolders <= 420) {
-    root.style.setProperty("--w-folders", `${savedFolders}px`);
+  if (savedFolders >= 150) {
+    root.style.setProperty("--w-folders", `${Math.min(savedFolders, getMaxFoldersWidth())}px`);
   }
-  if (savedList >= 280 && savedList <= 900) {
-    root.style.setProperty("--w-list", `${savedList}px`);
+  if (savedList >= 280) {
+    root.style.setProperty("--w-list", `${Math.min(savedList, getMaxListWidth())}px`);
   }
 
-  function wireSplitter(splitterId, paneId, cssVar, minW, maxW, storageKey) {
+  function wireSplitter(splitterId, paneId, cssVar, minW, getMaxW, storageKey) {
     const splitter = document.getElementById(splitterId);
     const pane = document.getElementById(paneId);
     if (!splitter || !pane) return;
@@ -359,6 +377,7 @@ function initResizablePanes() {
       document.body.classList.add("resizing-panes");
 
       const onMove = (ev) => {
+        const maxW = typeof getMaxW === "function" ? getMaxW() : getMaxW;
         const nextW = Math.round(Math.max(minW, Math.min(maxW, startW + (ev.clientX - startX))));
         root.style.setProperty(cssVar, `${nextW}px`);
       };
@@ -377,8 +396,16 @@ function initResizablePanes() {
     });
   }
 
-  wireSplitter("split-folders-list", "pane-folders", "--w-folders", 150, 420, "oo.foldersWidth");
-  wireSplitter("split-list-reader", "pane-list", "--w-list", 280, 900, "oo.listWidth");
+  wireSplitter("split-folders-list", "pane-folders", "--w-folders", 150, getMaxFoldersWidth, "oo.foldersWidth");
+  wireSplitter("split-list-reader", "pane-list", "--w-list", 280, getMaxListWidth, "oo.listWidth");
+
+  window.addEventListener("resize", () => {
+    const curList = Number.parseInt(getComputedStyle(root).getPropertyValue("--w-list"), 10);
+    const maxL = getMaxListWidth();
+    if (Number.isFinite(curList) && curList > maxL) {
+      root.style.setProperty("--w-list", `${maxL}px`);
+    }
+  });
 }
 
 // ==================== FORMATTERS & HELPERS ====================
@@ -490,10 +517,24 @@ const SORT_LABELS = {
   date: "By date",
   sender: "By From",
   subject: "By Subject",
+  folder: "By In Folder",
   size: "By Size",
   unread: "By Unread",
   flagged: "By Flagged",
 };
+
+function formatSearchLocation(row) {
+  const storeName =
+    row.store_name ||
+    getStoreById(row._store_id || row.store_id)?.display_name ||
+    "";
+  let fpath = String(row.folder_path || "").trim();
+  fpath = fpath
+    .replace(/^\/+/, "")
+    .replace(/^(Top of Outlook data file|Top of Personal Folders|IPM_SUBTREE|Top of Information Store)\//i, "");
+  if (storeName && fpath) return `${storeName} › ${fpath}`;
+  return storeName || fpath || "";
+}
 
 function syncSortUI() {
   document.getElementById("sort-menu-label").textContent = SORT_LABELS[sortField] || "By date";
@@ -549,6 +590,8 @@ function getFilteredAndSortedMessages() {
       cmp = (a.sender || "").toLowerCase().localeCompare((b.sender || "").toLowerCase());
     } else if (sortField === "subject") {
       cmp = (a.subject || "").toLowerCase().localeCompare((b.subject || "").toLowerCase());
+    } else if (sortField === "folder") {
+      cmp = formatSearchLocation(a).toLowerCase().localeCompare(formatSearchLocation(b).toLowerCase());
     } else if (sortField === "size") {
       cmp = (a.size || 0) - (b.size || 0);
     } else if (sortField === "unread") {
@@ -660,6 +703,7 @@ async function onDragUp(e) {
   cancelActiveDrag();
   if (!active) return;
 
+  suppressNextRowClickUntil = Date.now() + 250;
   if (rightDrag) {
     // Suppress the OS/browser trailing contextmenu event after a right-drag
     suppressNextContextMenuUntil = Date.now() + 350;
@@ -703,9 +747,241 @@ function onDragCancel() {
   cancelActiveDrag();
 }
 
+// ==================== MULTI-SELECT: CTRL+CLICK, SHIFT+CLICK & SHIFT+DRAG ====================
+function getVisibleOrderedRowNids() {
+  return Array.from(elMsgList.querySelectorAll(".msg-row"))
+    .map((el) => Number(el.dataset.msgNid))
+    .filter((n) => Number.isFinite(n));
+}
+
+function syncSelectionVisuals() {
+  const rowEls = Array.from(elMsgList.querySelectorAll(".msg-row"));
+  let checkedVisible = 0;
+  for (const el of rowEls) {
+    const nid = Number(el.dataset.msgNid);
+    const isChecked = checkedNids.has(nid);
+    if (isChecked) checkedVisible++;
+    el.classList.toggle("checked-row", isChecked);
+    const cb = el.querySelector(".row-check");
+    if (cb) cb.checked = isChecked;
+  }
+  elMsgList.classList.toggle("has-checked", checkedNids.size > 0);
+  elChkSelectAll.checked = rowEls.length > 0 && checkedVisible === rowEls.length;
+  elChkSelectAll.indeterminate = checkedVisible > 0 && checkedVisible < rowEls.length;
+  elStatusItems.textContent =
+    checkedNids.size > 1
+      ? `Items: ${rowEls.length} · ${checkedNids.size} selected`
+      : `Items: ${rowEls.length}`;
+}
+
+function selectRangeBetween(anchorNid, targetNid, additive = false, baseSet = null) {
+  const ordered = getVisibleOrderedRowNids();
+  if (ordered.length === 0) return;
+  const idxA = ordered.indexOf(anchorNid);
+  const idxB = ordered.indexOf(targetNid);
+  if (idxB < 0) return;
+  const start = idxA >= 0 ? Math.min(idxA, idxB) : idxB;
+  const end = idxA >= 0 ? Math.max(idxA, idxB) : idxB;
+
+  if (!additive) {
+    checkedNids.clear();
+    if (spamHitNids.size > 0) {
+      spamHitNids.clear();
+      spamHitReasons.clear();
+      updateSpamInfoBar();
+    }
+  } else if (baseSet) {
+    checkedNids.clear();
+    for (const n of baseSet) checkedNids.add(n);
+  }
+  for (let i = start; i <= end; i++) {
+    checkedNids.add(ordered[i]);
+  }
+  syncSelectionVisuals();
+}
+
+function findRowNidAtClientY(clientY) {
+  const rowEls = Array.from(elMsgList.querySelectorAll(".msg-row"));
+  if (rowEls.length === 0) return null;
+  for (const el of rowEls) {
+    const r = el.getBoundingClientRect();
+    if (clientY >= r.top && clientY <= r.bottom) {
+      const nid = Number(el.dataset.msgNid);
+      return Number.isFinite(nid) ? nid : null;
+    }
+  }
+  const firstRect = rowEls[0].getBoundingClientRect();
+  if (clientY < firstRect.top) return Number(rowEls[0].dataset.msgNid);
+  return Number(rowEls[rowEls.length - 1].dataset.msgNid);
+}
+
+function stopShiftRangeDrag() {
+  if (!shiftDragState) return;
+  if (shiftDragState.scrollTimer) clearInterval(shiftDragState.scrollTimer);
+  document.body.classList.remove("row-dragging");
+  document.removeEventListener("selectstart", blockTextSelectionWhileDragging);
+  window.removeEventListener("pointermove", onShiftDragMove);
+  window.removeEventListener("pointerup", onShiftDragEnd);
+  window.removeEventListener("pointercancel", onShiftDragEnd);
+  shiftDragState = null;
+}
+
+function updateShiftDragAtY(clientY) {
+  if (!shiftDragState) return;
+  const nid = findRowNidAtClientY(clientY);
+  if (nid === null || nid === shiftDragState.lastTargetNid) return;
+  shiftDragState.lastTargetNid = nid;
+  selectRangeBetween(
+    shiftDragState.anchorNid,
+    nid,
+    shiftDragState.additive,
+    shiftDragState.baseSet
+  );
+}
+
+function onShiftDragMove(e) {
+  if (!shiftDragState) return;
+  shiftDragState.lastClientY = e.clientY;
+  window.getSelection()?.removeAllRanges();
+  updateShiftDragAtY(e.clientY);
+
+  // Smooth auto-scroll when dragging near top or bottom of message list
+  const rect = elMsgList.getBoundingClientRect();
+  const edge = 28;
+  const delta =
+    e.clientY < rect.top + edge
+      ? -18
+      : e.clientY > rect.bottom - edge
+        ? 18
+        : 0;
+  if (delta !== 0 && !shiftDragState.scrollTimer) {
+    shiftDragState.scrollTimer = setInterval(() => {
+      if (!shiftDragState) return;
+      const r = elMsgList.getBoundingClientRect();
+      const d =
+        shiftDragState.lastClientY < r.top + edge
+          ? -18
+          : shiftDragState.lastClientY > r.bottom - edge
+            ? 18
+            : 0;
+      if (d === 0) {
+        clearInterval(shiftDragState.scrollTimer);
+        shiftDragState.scrollTimer = null;
+        return;
+      }
+      elMsgList.scrollTop += d;
+      updateShiftDragAtY(shiftDragState.lastClientY);
+    }, 35);
+  }
+}
+
+function onShiftDragEnd() {
+  if (!shiftDragState) return;
+  suppressNextRowClickUntil = Date.now() + 250;
+  stopShiftRangeDrag();
+}
+
+function beginShiftRangeDrag(e, row) {
+  e.preventDefault();
+  cancelActiveDrag();
+  stopShiftRangeDrag();
+  window.getSelection()?.removeAllRanges();
+
+  const ordered = getVisibleOrderedRowNids();
+  const candidateAnchor =
+    selectionAnchorNid !== null && ordered.includes(selectionAnchorNid)
+      ? selectionAnchorNid
+      : activeMsgNid !== null && ordered.includes(activeMsgNid)
+        ? activeMsgNid
+        : row.nid;
+  selectionAnchorNid = candidateAnchor;
+
+  const additive = Boolean(e.ctrlKey || e.metaKey);
+  const baseSet = additive ? new Set(checkedNids) : null;
+  selectRangeBetween(candidateAnchor, row.nid, additive, baseSet);
+
+  shiftDragState = {
+    anchorNid: candidateAnchor,
+    lastTargetNid: row.nid,
+    lastClientY: e.clientY,
+    additive,
+    baseSet,
+    scrollTimer: null,
+  };
+  document.body.classList.add("row-dragging");
+  document.addEventListener("selectstart", blockTextSelectionWhileDragging);
+  window.addEventListener("pointermove", onShiftDragMove);
+  window.addEventListener("pointerup", onShiftDragEnd);
+  window.addEventListener("pointercancel", onShiftDragEnd);
+}
+
+function handleRowClick(e, row, rowStoreId) {
+  if (Date.now() < suppressNextRowClickUntil) return;
+
+  if (e.shiftKey) {
+    e.preventDefault();
+    window.getSelection()?.removeAllRanges();
+    const ordered = getVisibleOrderedRowNids();
+    const anchor =
+      selectionAnchorNid !== null && ordered.includes(selectionAnchorNid)
+        ? selectionAnchorNid
+        : activeMsgNid !== null && ordered.includes(activeMsgNid)
+          ? activeMsgNid
+          : row.nid;
+    selectionAnchorNid = anchor;
+    selectRangeBetween(anchor, row.nid, Boolean(e.ctrlKey || e.metaKey));
+    return;
+  }
+
+  if (e.ctrlKey || e.metaKey) {
+    e.preventDefault();
+    window.getSelection()?.removeAllRanges();
+    // If transitioning from a single active email to multi-select, include the first email too!
+    if (
+      checkedNids.size === 0 &&
+      activeMsgNid !== null &&
+      activeMsgNid !== row.nid &&
+      activeMsgStoreId === rowStoreId
+    ) {
+      checkedNids.add(activeMsgNid);
+    }
+    if (checkedNids.has(row.nid)) {
+      checkedNids.delete(row.nid);
+      if (spamHitNids.has(row.nid)) {
+        spamHitNids.delete(row.nid);
+        spamHitReasons.delete(row.nid);
+        updateSpamInfoBar();
+      }
+    } else {
+      checkedNids.add(row.nid);
+    }
+    selectionAnchorNid = row.nid;
+    syncSelectionVisuals();
+    return;
+  }
+
+  // Plain click: clear normal multi-selection (keep explicit spam-banner ticks if active)
+  if (checkedNids.size > 0) {
+    if (spamHitNids.size === 0) {
+      checkedNids.clear();
+    } else {
+      for (const n of Array.from(checkedNids)) {
+        if (!spamHitNids.has(n)) checkedNids.delete(n);
+      }
+    }
+    syncSelectionVisuals();
+  }
+  selectionAnchorNid = row.nid;
+  openMessage(rowStoreId, row.nid, false);
+}
+
 function beginPointerDrag(e, row, rowEl) {
   if (e.button !== 0 && e.button !== 2) return;
   if (e.target && e.target.closest("input[type='checkbox']")) return;
+  if (e.button === 0 && e.shiftKey) {
+    beginShiftRangeDrag(e, row);
+    return;
+  }
   cancelActiveDrag();
   const srcStoreId = row._store_id || activeStoreId;
   const nids = checkedNids.has(row.nid) && checkedNids.size > 1 ? Array.from(checkedNids) : [row.nid];
@@ -1317,6 +1593,10 @@ async function maybeRunAutoSpamCheck(storeId, folderNid, folderName, force = fal
     // Ensure user hasn't navigated away while scan was running
     if (activeStoreId !== storeId || activeFolderNid !== folderNid) return;
     if (!res.enabled) return;
+    // Remove previously auto-ticked spam hits from checkedNids before applying fresh results
+    for (const prevNid of spamHitNids) {
+      checkedNids.delete(prevNid);
+    }
     spamHitNids.clear();
     spamHitReasons.clear();
     for (const hit of res.hits || []) {
@@ -1347,6 +1627,7 @@ async function selectFolder(storeId, folderNid, folderName) {
   checkedNids.clear();
   spamHitNids.clear();
   spamHitReasons.clear();
+  selectionAnchorNid = null;
   updateSpamInfoBar();
   updateStoreMetadata();
   renderFolderTree();
@@ -1416,11 +1697,20 @@ function updateSpamInfoBar() {
 }
 
 function renderMessageList() {
+  const isSearchMode = Boolean(activeSearchQuery);
   elMsgList.innerHTML = "";
   elMsgList.classList.toggle("has-checked", checkedNids.size > 0);
+  elMsgList.classList.toggle("search-mode", isSearchMode);
+  elColHeader.classList.toggle("search-mode", isSearchMode);
+  document.getElementById("col-hdr-folder")?.classList.toggle("hidden", !isSearchMode);
   const rows = getFilteredAndSortedMessages();
-  elStatusItems.textContent = `Items: ${rows.length}`;
-  elChkSelectAll.checked = rows.length > 0 && rows.every((r) => checkedNids.has(r.nid));
+  const checkedInRows = rows.filter((r) => checkedNids.has(r.nid)).length;
+  elStatusItems.textContent =
+    checkedNids.size > 1
+      ? `Items: ${rows.length} · ${checkedNids.size} selected`
+      : `Items: ${rows.length}`;
+  elChkSelectAll.checked = rows.length > 0 && checkedInRows === rows.length;
+  elChkSelectAll.indeterminate = checkedInRows > 0 && checkedInRows < rows.length;
 
   if (rows.length === 0) {
     elMsgList.innerHTML = `<div class="empty-state">${
@@ -1487,6 +1777,9 @@ function buildMessageRowElement(row) {
     el.title = spamHitReasons.get(row.nid);
   }
 
+  const isSearchMode = Boolean(activeSearchQuery);
+  const searchLoc = isSearchMode ? formatSearchLocation(row) : "";
+
   if (listDensity === "compact") {
     el.innerHTML = `
       <div class="compact-top">
@@ -1494,10 +1787,16 @@ function buildMessageRowElement(row) {
         <span class="compact-date">${formatOutlookDate(msgTimestamp(row))}</span>
       </div>
       <div class="compact-sub"></div>
+      ${searchLoc ? '<div class="compact-folder"></div>' : ""}
     `;
     el.querySelector(".compact-sender").textContent =
       (row.has_attachments ? "📎 " : "") + (isFlagged ? "⚑ " : "") + (row.sender || "(Unknown)");
     el.querySelector(".compact-sub").textContent = row.subject || "(No subject)";
+    if (searchLoc) {
+      const cf = el.querySelector(".compact-folder");
+      cf.textContent = searchLoc;
+      cf.title = searchLoc;
+    }
   } else {
     const colChk = document.createElement("div");
     colChk.className = "col-chk";
@@ -1528,7 +1827,8 @@ function buildMessageRowElement(row) {
         }
       }
       el.classList.toggle("checked-row", cb.checked);
-      elMsgList.classList.toggle("has-checked", checkedNids.size > 0);
+      if (cb.checked) selectionAnchorNid = row.nid;
+      syncSelectionVisuals();
       updateSpamInfoBar();
     });
     colChk.appendChild(cb);
@@ -1558,12 +1858,19 @@ function buildMessageRowElement(row) {
     el.appendChild(colIcons);
     el.appendChild(colFrom);
     el.appendChild(colSubject);
+    if (isSearchMode) {
+      const colFolder = document.createElement("div");
+      colFolder.className = "col-folder";
+      colFolder.textContent = searchLoc;
+      colFolder.title = searchLoc;
+      el.appendChild(colFolder);
+    }
     el.appendChild(colDate);
     el.appendChild(colSize);
   }
 
   el.addEventListener("pointerdown", (e) => beginPointerDrag(e, row, el));
-  el.addEventListener("click", () => openMessage(rowStoreId, row.nid, false));
+  el.addEventListener("click", (e) => handleRowClick(e, row, rowStoreId));
   el.addEventListener("dblclick", () => {
     if (activeFolderName.toLowerCase() === "drafts") {
       openCompose({ storeId: rowStoreId, draftNid: row.nid });
@@ -1769,6 +2076,20 @@ async function openMessage(storeId, msgNid, loadExternal) {
     elHdrAvatar.textContent = initialsFrom(msg.sender_name, msg.sender_email);
     elHdrAvatar.style.background = avatarColor(msg.sender_email || msg.sender_name || "?");
     elHdrTo.textContent = msg.to || "(Undisclosed recipients)";
+    const hdrFolderEl = document.getElementById("hdr-folder-line");
+    if (hdrFolderEl) {
+      const matchedRow = activeSearchQuery
+        ? activeMessages.find((r) => r.nid === msgNid && (r._store_id || activeStoreId) === sid)
+        : null;
+      const loc = matchedRow ? formatSearchLocation(matchedRow) : "";
+      if (loc) {
+        hdrFolderEl.textContent = `In: ${loc}`;
+        hdrFolderEl.classList.remove("hidden");
+      } else {
+        hdrFolderEl.textContent = "";
+        hdrFolderEl.classList.add("hidden");
+      }
+    }
     elHdrDate.textContent = formatReaderDate(msg.received_iso || msg.sent_iso || "");
 
     const isDraft = activeFolderName.toLowerCase() === "drafts";
@@ -2198,8 +2519,11 @@ async function performJunkAction(sid, nids, action, alsoTrust = false) {
       await refreshStoresAndMessages();
       if (removedActive) {
         await selectNeighborOrClear(neighbor);
-      } else if (!movesItem && activeMsgNid !== null) {
-        await openMessage(activeMsgStoreId, activeMsgNid, false);
+      } else if (!movesItem) {
+        if (activeMsgNid !== null) {
+          await openMessage(activeMsgStoreId, activeMsgNid, false);
+        }
+        await maybeRunAutoSpamCheck(activeStoreId, activeFolderNid, activeFolderName, true);
       }
     }
   } catch (e) {
@@ -2224,6 +2548,9 @@ async function runJunkScan() {
       folderNid: activeFolderNid,
       moveFlagged: false,
     });
+    for (const prevNid of spamHitNids) {
+      checkedNids.delete(prevNid);
+    }
     spamHitNids.clear();
     spamHitReasons.clear();
     for (const hit of res.hits || []) {
@@ -2254,6 +2581,7 @@ async function markSenderAddress(kind, email) {
     const msg = await invoke(cmd, { email });
     log(msg, "ok");
     if (activeMsgNid !== null) await openMessage(activeMsgStoreId, activeMsgNid, false);
+    await maybeRunAutoSpamCheck(activeStoreId, activeFolderNid, activeFolderName, true);
   } catch (e) {
     log(`Update sender list failed: ${e}`, "err");
   }
@@ -3282,6 +3610,9 @@ document.getElementById("btn-safe-sender").addEventListener("click", () => markC
 document.getElementById("btn-block-sender").addEventListener("click", () => markCurrentSender("blocked"));
 
 elZoomSlider.addEventListener("input", (e) => applyReaderZoom(e.target.value));
+document.getElementById("btn-zoom-out")?.addEventListener("click", () => applyReaderZoom(readerZoom - 10));
+document.getElementById("btn-zoom-in")?.addEventListener("click", () => applyReaderZoom(readerZoom + 10));
+elZoomPct?.addEventListener("click", () => applyReaderZoom(100));
 
 // Backstage buttons
 document.getElementById("btn-signin-ms").addEventListener("click", () => startOAuthSignIn("microsoft"));
@@ -3423,20 +3754,49 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "F9") {
     e.preventDefault();
     triggerAccountSync(null);
-  } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    const rows = getFilteredAndSortedMessages();
-    if (rows.length === 0) return;
+  } else if (e.ctrlKey && e.key.toLowerCase() === "a" && activeMainView === "mail") {
     e.preventDefault();
-    const curIdx = rows.findIndex(
-      (r) => r.nid === activeMsgNid && (r._store_id || activeStoreId) === activeMsgStoreId
-    );
+    const visible = getVisibleOrderedRowNids();
+    for (const nid of visible) checkedNids.add(nid);
+    syncSelectionVisuals();
+  } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    const ordered = getVisibleOrderedRowNids();
+    if (ordered.length === 0) return;
+    e.preventDefault();
+    const curNid =
+      e.shiftKey && shiftDragState?.lastTargetNid != null
+        ? shiftDragState.lastTargetNid
+        : activeMsgNid;
+    const curIdx = ordered.indexOf(curNid);
     const nextIdx =
       e.key === "ArrowDown"
-        ? Math.min(rows.length - 1, curIdx < 0 ? 0 : curIdx + 1)
+        ? Math.min(ordered.length - 1, curIdx < 0 ? 0 : curIdx + 1)
         : Math.max(0, curIdx < 0 ? 0 : curIdx - 1);
-    const target = rows[nextIdx];
+    const targetNid = ordered[nextIdx];
+    const target = activeMessages.find((r) => r.nid === targetNid);
     if (target) {
-      openMessage(target._store_id || activeStoreId, target.nid, false);
+      if (e.shiftKey) {
+        const anchor =
+          selectionAnchorNid !== null && ordered.includes(selectionAnchorNid)
+            ? selectionAnchorNid
+            : activeMsgNid !== null && ordered.includes(activeMsgNid)
+              ? activeMsgNid
+              : target.nid;
+        selectionAnchorNid = anchor;
+        activeMsgNid = target.nid;
+        activeMsgStoreId = target._store_id || activeStoreId;
+        selectRangeBetween(anchor, target.nid, false);
+        elMsgList.querySelectorAll(".msg-row").forEach((r) => {
+          r.classList.toggle("active", Number(r.dataset.msgNid) === target.nid);
+        });
+      } else {
+        if (checkedNids.size > 0 && spamHitNids.size === 0) {
+          checkedNids.clear();
+          syncSelectionVisuals();
+        }
+        selectionAnchorNid = target.nid;
+        openMessage(target._store_id || activeStoreId, target.nid, false);
+      }
       const rowEl = elMsgList.querySelector(`.msg-row[data-msg-nid="${target.nid}"]`);
       if (rowEl) rowEl.scrollIntoView({ block: "nearest" });
     }
@@ -3499,6 +3859,23 @@ async function setupListeners() {
     });
     await listen("calendar-updated", () => {
       if (activeMainView === "calendar") window.OOCalendar?.refreshEvents?.();
+    });
+    await listen("tray-open-inbox", async (event) => {
+      const targetSid = typeof event.payload === "string" ? event.payload : "";
+      switchMainView("mail");
+      const store =
+        (targetSid ? getStoreById(targetSid) : null) ||
+        mountedStores[0] ||
+        null;
+      if (store) {
+        const inbox = findFolderInStore(store, "inbox") || flattenFolders(store.folders)[0];
+        if (inbox) {
+          await selectFolder(store.store_id, inbox.nid, inbox.name);
+        }
+      }
+    });
+    await listen("tray-sync-now", async () => {
+      await triggerAccountSync(null);
     });
   } catch (e) {
     log(`Event listener setup note: ${e}`, "warn");
@@ -3835,6 +4212,9 @@ async function saveWorkingJunkOptions(closeAfter = true) {
     await refreshAccountsView();
     if (!document.getElementById("bs-security").classList.contains("hidden")) {
       await refreshJunkSecurityView();
+    }
+    if (activeStoreId && activeFolderNid !== null) {
+      await maybeRunAutoSpamCheck(activeStoreId, activeFolderNid, activeFolderName, true);
     }
   } catch (e) {
     log(`Failed saving Junk E-mail Options: ${e}`, "err");

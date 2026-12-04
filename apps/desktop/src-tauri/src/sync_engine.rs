@@ -188,6 +188,25 @@ pub struct SyncOutput {
     pub summary: SyncSummary,
     pub calendar_events: Vec<CalendarEvent>,
     pub contacts: Vec<ContactItem>,
+    /// PST NIDs of brand-new unread Inbox messages imported during an incremental sync.
+    pub new_unread_inbox_nids: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct InboxRefreshOutput {
+    pub imported: usize,
+    /// PST NIDs of brand-new unread Inbox messages imported during this refresh.
+    pub new_unread_nids: Vec<u32>,
+}
+
+fn mirror_has_initial_sync(mirror: &AccountMirror) -> bool {
+    mirror
+        .sync_db()
+        .get_meta("initial_sync_done")
+        .ok()
+        .flatten()
+        .is_some()
+        || mirror.sync_db().message_count().unwrap_or(0) > 0
 }
 
 /// Runs an interactive desktop OAuth 2.0 PKCE + localhost loopback sign-in flow and stores
@@ -405,8 +424,10 @@ pub async fn sync_microsoft_account(
         }
     });
 
+    let had_initial_sync = mirror_has_initial_sync(mirror);
     let mut imported = 0usize;
     let mut updated = 0usize;
+    let mut new_unread_inbox_nids: Vec<u32> = Vec::new();
     let mut folder_errors: Vec<String> = Vec::new();
 
     for folder in &folders {
@@ -490,6 +511,9 @@ pub async fn sync_microsoft_account(
                     Ok(stats) => {
                         imported += stats.imported;
                         updated += stats.updated_existing + stats.moved_existing;
+                        if had_initial_sync && folder.display_name.eq_ignore_ascii_case("inbox") {
+                            new_unread_inbox_nids.extend(stats.imported_unread_nids);
+                        }
                         if stats.skipped_outside_window > 0 && stats.imported == 0 {
                             break;
                         }
@@ -547,10 +571,13 @@ pub async fn sync_microsoft_account(
         ),
     };
 
+    let _ = mirror.sync_db().set_meta("initial_sync_done", "1");
+
     Ok(SyncOutput {
         summary,
         calendar_events,
         contacts,
+        new_unread_inbox_nids,
     })
 }
 
@@ -593,9 +620,11 @@ pub async fn sync_google_account(
     }
     let _ = mirror.cleanup_unmapped_empty_folders();
 
+    let had_initial_sync = mirror_has_initial_sync(mirror);
     let mapped_count = mapped_labels.len();
     let mut imported = 0usize;
     let mut updated = 0usize;
+    let mut new_unread_inbox_nids: Vec<u32> = Vec::new();
 
     // 1. Sync INBOX (recent 100 + explicit is:unread pass so unread items are never missed or stale)
     let mut inbox_ids: Vec<String> = Vec::new();
@@ -631,6 +660,9 @@ pub async fn sync_google_account(
             .map_err(|e| e.to_string())?;
         imported += stats.imported;
         updated += stats.updated_existing + stats.moved_existing;
+        if had_initial_sync {
+            new_unread_inbox_nids.extend(stats.imported_unread_nids);
+        }
     }
 
     // 2. Sync other primary Gmail labels (Sent, Drafts, Spam, Trash) and user labels
@@ -683,10 +715,13 @@ pub async fn sync_google_account(
         ),
     };
 
+    let _ = mirror.sync_db().set_meta("initial_sync_done", "1");
+
     Ok(SyncOutput {
         summary,
         calendar_events: Vec::new(),
         contacts: Vec::new(),
+        new_unread_inbox_nids,
     })
 }
 
@@ -1384,7 +1419,8 @@ pub async fn refresh_inbox_remote(
     mirror: &mut AccountMirror,
     token_mgr: &TokenManager,
     provider_cfg: &OAuthProviderConfig,
-) -> Result<usize, String> {
+) -> Result<InboxRefreshOutput, String> {
+    let had_initial_sync = mirror_has_initial_sync(mirror);
     let token = token_mgr
         .get_valid_access_token(&account.id, provider_cfg)
         .await
@@ -1400,7 +1436,7 @@ pub async fn refresh_inbox_remote(
                 .into_iter()
                 .find(|f| f.display_name.eq_ignore_ascii_case("inbox"));
             let Some(folder) = inbox else {
-                return Ok(0);
+                return Ok(InboxRefreshOutput::default());
             };
             let page = graph
                 .list_folder_messages_page(&token, &folder.remote_id, None, 20)
@@ -1452,12 +1488,19 @@ pub async fn refresh_inbox_remote(
                 }
             }
             if new_msgs.is_empty() {
-                return Ok(0);
+                return Ok(InboxRefreshOutput::default());
             }
             let stats = mirror
                 .apply_remote_messages(&folder.remote_id, &new_msgs, true)
                 .map_err(|e| e.to_string())?;
-            Ok(stats.imported)
+            Ok(InboxRefreshOutput {
+                imported: stats.imported,
+                new_unread_nids: if had_initial_sync {
+                    stats.imported_unread_nids
+                } else {
+                    Vec::new()
+                },
+            })
         }
         AccountProvider::Google => {
             let gmail = GmailClient::new().map_err(|e| e.to_string())?;
@@ -1481,14 +1524,21 @@ pub async fn refresh_inbox_remote(
                 }
             }
             if fetched.is_empty() {
-                return Ok(0);
+                return Ok(InboxRefreshOutput::default());
             }
             let stats = mirror
                 .apply_remote_messages("INBOX", &fetched, true)
                 .map_err(|e| e.to_string())?;
-            Ok(stats.imported)
+            Ok(InboxRefreshOutput {
+                imported: stats.imported,
+                new_unread_nids: if had_initial_sync {
+                    stats.imported_unread_nids
+                } else {
+                    Vec::new()
+                },
+            })
         }
-        AccountProvider::LocalPst => Ok(0),
+        AccountProvider::LocalPst => Ok(InboxRefreshOutput::default()),
     }
 }
 

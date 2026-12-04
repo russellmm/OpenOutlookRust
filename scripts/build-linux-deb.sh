@@ -36,15 +36,17 @@ mkdir -p \
   "$PKG_DIR/usr/share/applications" \
   "$PKG_DIR/usr/share/icons/hicolor/32x32/apps" \
   "$PKG_DIR/usr/share/icons/hicolor/128x128/apps" \
-  "$PKG_DIR/usr/share/icons/hicolor/256x256/apps"
+  "$PKG_DIR/usr/share/icons/hicolor/256x256/apps" \
+  "$PKG_DIR/usr/share/icons/hicolor/512x512/apps"
 
 cp "$BIN" "$PKG_DIR/usr/bin/openoutlook-desktop"
 strip "$PKG_DIR/usr/bin/openoutlook-desktop" || true
 chmod 0755 "$PKG_DIR/usr/bin/openoutlook-desktop"
 
-cp apps/desktop/src-tauri/icons/32x32.png   "$PKG_DIR/usr/share/icons/hicolor/32x32/apps/openoutlook-desktop.png"
-cp apps/desktop/src-tauri/icons/128x128.png "$PKG_DIR/usr/share/icons/hicolor/128x128/apps/openoutlook-desktop.png"
-cp apps/desktop/src-tauri/icons/icon.png    "$PKG_DIR/usr/share/icons/hicolor/256x256/apps/openoutlook-desktop.png"
+cp apps/desktop/src-tauri/icons/32x32.png      "$PKG_DIR/usr/share/icons/hicolor/32x32/apps/openoutlook-desktop.png"
+cp apps/desktop/src-tauri/icons/128x128.png    "$PKG_DIR/usr/share/icons/hicolor/128x128/apps/openoutlook-desktop.png"
+cp apps/desktop/src-tauri/icons/128x128@2x.png "$PKG_DIR/usr/share/icons/hicolor/256x256/apps/openoutlook-desktop.png"
+cp apps/desktop/src-tauri/icons/icon.png       "$PKG_DIR/usr/share/icons/hicolor/512x512/apps/openoutlook-desktop.png"
 
 cat > "$PKG_DIR/usr/share/applications/openoutlook-rust.desktop" <<'EOF'
 [Desktop Entry]
@@ -69,6 +71,7 @@ Architecture: amd64
 Installed-Size: ${INSTALLED_SIZE}
 Maintainer: OpenOutlook Contributors <dev@openoutlook.local>
 Depends: libwebkit2gtk-4.1-0, libgtk-3-0t64 | libgtk-3-0, libcairo2, libgdk-pixbuf-2.0-0, libglib2.0-0t64 | libglib2.0-0, libpango-1.0-0, libsoup-3.0-0, libjavascriptcoregtk-4.1-0, libdbus-1-3
+Recommends: libayatana-appindicator3-1 | libappindicator3-1
 Description: OpenOutlookRust Tauri v2 + openpst desktop client
  Rust + statically linked C11 openpst + Tauri v2 desktop mail client
  with sandboxed WebKitGTK HTML reading pane, custom oo-img URI scheme,

@@ -191,6 +191,7 @@ mod tests {
             .apply_remote_messages("graph-inbox", &[msg_recent.clone(), msg_second.clone(), msg_old], true)
             .expect("pull1");
         assert_eq!(pull1.imported, 2);
+        assert_eq!(pull1.imported_unread_nids.len(), 2);
         assert_eq!(pull1.skipped_outside_window, 1);
         assert_eq!(pull1.attachments_skipped_oversize, 1);
         assert_eq!(mirror.sync_db().message_count().unwrap(), 2);

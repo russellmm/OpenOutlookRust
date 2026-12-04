@@ -4,6 +4,7 @@ mod remote_img;
 mod sample_pst;
 mod secret_probe;
 mod sync_engine;
+mod tray;
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
@@ -430,6 +431,7 @@ struct AppState {
     next_reader_id: AtomicU64,
     second_instance_count: AtomicU64,
     sync_lock: Arc<tokio::sync::Mutex<()>>,
+    tray_indicator: Mutex<tray::TrayMailIndicator>,
 }
 
 const EMBEDDED_OAUTH_JSON: &str = include_str!(concat!(env!("OUT_DIR"), "/embedded_oauth.json"));
@@ -483,6 +485,7 @@ impl AppState {
             next_reader_id: AtomicU64::new(1),
             second_instance_count: AtomicU64::new(0),
             sync_lock: Arc::new(tokio::sync::Mutex::new(())),
+            tray_indicator: Mutex::new(tray::TrayMailIndicator::default()),
         }
     }
 
@@ -500,6 +503,53 @@ impl AppState {
             .filter(|e| e.contains('@'))
             .collect()
     }
+}
+
+/// Reconciles the tray new-mail indicator and taskbar/dock unread badge against actual unread
+/// Inbox messages in mounted account stores according to `options.taskbar_envelope_icon`.
+/// Callers MUST NOT hold `state.stores`, `state.settings`, or `state.tray_indicator` locks.
+fn reconcile_tray_indicator(app: &AppHandle, state: &AppState) {
+    let enabled = lock_recover(&state.settings).options.taskbar_envelope_icon;
+    let mut ind = lock_recover(&state.tray_indicator);
+
+    let (total_account_inbox_unread, inbox_unread_by_store) = {
+        let reg = lock_recover(&state.stores);
+        let mut total_unread: usize = 0;
+        let mut by_store: HashMap<String, std::collections::HashSet<u32>> = HashMap::new();
+        for (sid, entry) in &reg.mounted {
+            let mut set = std::collections::HashSet::new();
+            if let Some(inbox_nid) = find_folder_by_names(entry.store.pst(), &["Inbox"]) {
+                if let Ok(rows) = entry.store.pst().messages(inbox_nid) {
+                    for r in rows {
+                        if !r.is_read {
+                            set.insert(r.nid);
+                        }
+                    }
+                }
+            }
+            if entry.kind == "account" {
+                total_unread = total_unread.saturating_add(set.len());
+            }
+            by_store.insert(sid.clone(), set);
+        }
+        (total_unread, by_store)
+    };
+
+    if ind.new_mail_count() > 0 {
+        ind.retain(|sid, nid| match inbox_unread_by_store.get(sid) {
+            Some(unread_set) => unread_set.contains(&nid),
+            None => true,
+        });
+    }
+
+    tray::apply_tray_visuals(app, &mut ind, enabled, total_account_inbox_unread);
+}
+
+fn record_new_inbox_mail(app: &AppHandle, state: &AppState, store_id: &str, unread_nids: &[u32]) {
+    if !unread_nids.is_empty() {
+        lock_recover(&state.tray_indicator).record_new_mail(store_id, unread_nids);
+    }
+    reconcile_tray_indicator(app, state);
 }
 
 #[derive(Debug, Serialize)]
@@ -712,33 +762,43 @@ fn save_outlook_options(
     trust_center: TrustCenterSettings,
     confirm_permanent_delete: bool,
     state: State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<AppSettings, String> {
-    let mut settings = lock_recover(&state.settings);
-    let clean = options.sanitized();
-    settings.mark_read_delay_ms = clean.read_pane_wait_seconds.saturating_mul(1000);
-    settings.confirm_permanent_delete = confirm_permanent_delete;
-    settings.options = clean;
+    let saved = {
+        let mut settings = lock_recover(&state.settings);
+        let clean = options.sanitized();
+        settings.mark_read_delay_ms = clean.read_pane_wait_seconds.saturating_mul(1000);
+        settings.confirm_permanent_delete = confirm_permanent_delete;
+        settings.options = clean;
 
-    // Update Trust Center policy fields while preserving any trusted senders/domains added separately.
-    settings.trust_center.block_external_images = trust_center.block_external_images;
-    settings.trust_center.permit_safe_senders_download = trust_center.permit_safe_senders_download;
-    settings.trust_center.block_encrypted_images = trust_center.block_encrypted_images;
-    settings.trust_center.picture_memory_megapixels = match trust_center.picture_memory_megapixels {
-        128 => 128,
-        256 => 256,
-        _ => 64,
+        // Update Trust Center policy fields while preserving any trusted senders/domains added separately.
+        settings.trust_center.block_external_images = trust_center.block_external_images;
+        settings.trust_center.permit_safe_senders_download =
+            trust_center.permit_safe_senders_download;
+        settings.trust_center.block_encrypted_images = trust_center.block_encrypted_images;
+        settings.trust_center.picture_memory_megapixels = match trust_center.picture_memory_megapixels
+        {
+            128 => 128,
+            256 => 256,
+            _ => 64,
+        };
+        settings.trust_center.filter_tracking_pixels = trust_center.filter_tracking_pixels;
+        settings.trust_center.filter_css_beacons = trust_center.filter_css_beacons;
+
+        settings
+            .save_atomic(&state.config_files.settings)
+            .map_err(|e| e.to_string())?;
+        settings.clone()
     };
-    settings.trust_center.filter_tracking_pixels = trust_center.filter_tracking_pixels;
-    settings.trust_center.filter_css_beacons = trust_center.filter_css_beacons;
-
-    settings
-        .save_atomic(&state.config_files.settings)
-        .map_err(|e| e.to_string())?;
-    Ok(settings.clone())
+    reconcile_tray_indicator(&app, &state);
+    Ok(saved)
 }
 
 #[tauri::command]
-fn import_original_openoutlook_options(state: State<'_, AppState>) -> Result<AppSettings, String> {
+fn import_original_openoutlook_options(
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<AppSettings, String> {
     let orig_dir = state
         .config_files
         .settings
@@ -872,7 +932,10 @@ fn import_original_openoutlook_options(state: State<'_, AppState>) -> Result<App
     settings
         .save_atomic(&state.config_files.settings)
         .map_err(|e| e.to_string())?;
-    Ok(settings.clone())
+    let cloned = settings.clone();
+    drop(settings);
+    reconcile_tray_indicator(&app, &state);
+    Ok(cloned)
 }
 
 #[tauri::command]
@@ -967,7 +1030,10 @@ async fn start_oauth_signin(
 }
 
 #[tauri::command]
-fn mount_all_stores(state: State<'_, AppState>) -> Result<Vec<MountedStoreTree>, String> {
+fn mount_all_stores(
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<Vec<MountedStoreTree>, String> {
     let (accounts, pinned_psts, editable_psts, saved_order) = {
         let settings = lock_recover(&state.settings);
         (
@@ -1056,7 +1122,10 @@ fn mount_all_stores(state: State<'_, AppState>) -> Result<Vec<MountedStoreTree>,
     if reg.active_store_id.is_none() {
         reg.active_store_id = reg.order.first().cloned();
     }
-    Ok(reg.build_tree_list())
+    let trees = reg.build_tree_list();
+    drop(reg);
+    reconcile_tray_indicator(&app, &state);
+    Ok(trees)
 }
 
 #[tauri::command]
@@ -1114,6 +1183,8 @@ fn detach_store(
         settings.store_order.retain(|id| id != &store_id);
         let _ = settings.save_atomic(&state.config_files.settings);
     }
+    lock_recover(&state.tray_indicator).remove_store(&store_id);
+    reconcile_tray_indicator(&app, &state);
     let _ = app.emit("store-updated", 0u32);
     Ok(format!("Closed '{}' (file kept on disk).", entry.display_name))
 }
@@ -1122,6 +1193,7 @@ fn detach_store(
 fn open_account_mirror(
     account_id: String,
     state: State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<StoreSummary, String> {
     let account = lock_recover(&state.settings)
         .accounts
@@ -1182,6 +1254,8 @@ fn open_account_mirror(
         },
         true,
     );
+    drop(reg);
+    reconcile_tray_indicator(&app, &state);
     Ok(summary)
 }
 
@@ -1201,15 +1275,19 @@ async fn remove_account(
 
     let _ = state.token_mgr.delete_tokens(&account_id).await;
 
-    let mut settings = lock_recover(&state.settings);
-    let before = settings.accounts.len();
-    settings.accounts.retain(|a| a.id != account_id);
-    settings.store_order.retain(|id| id != &sid);
-    if settings.accounts.len() < before {
-        settings
-            .save_atomic(&state.config_files.settings)
-            .map_err(|e| e.to_string())?;
+    {
+        let mut settings = lock_recover(&state.settings);
+        let before = settings.accounts.len();
+        settings.accounts.retain(|a| a.id != account_id);
+        settings.store_order.retain(|id| id != &sid);
+        if settings.accounts.len() < before {
+            settings
+                .save_atomic(&state.config_files.settings)
+                .map_err(|e| e.to_string())?;
+        }
     }
+    lock_recover(&state.tray_indicator).remove_store(&sid);
+    reconcile_tray_indicator(&app, &state);
     let _ = app.emit("accounts-updated", &account_id);
     Ok(format!(
         "Removed account '{account_id}' and cleared its OS keyring tokens (local mirror file kept on disk)."
@@ -1282,7 +1360,7 @@ async fn sync_account(
         let mut reg = lock_recover(&state.stores);
         reg.insert_or_replace(
             MountedStore {
-                store_id: sid,
+                store_id: sid.clone(),
                 display_name: account.email.clone(),
                 path,
                 kind: "account".into(),
@@ -1311,6 +1389,8 @@ async fn sync_account(
 
     // Seed recent recipients cache from this account's Sent Items after sync
     seed_recent_recipients_from_account(&state, &account.id, &account.email);
+
+    record_new_inbox_mail(&app, &state, &sid, &output.new_unread_inbox_nids);
 
     let _ = app.emit("store-updated", 0u32);
     Ok(output.summary)
@@ -2887,6 +2967,8 @@ fn junk_action_message(
         other => return Err(format!("Unknown junk action: {other}")),
     };
 
+    drop(reg);
+    reconcile_tray_indicator(&app, &state);
     append_cleaner_log(&state.config_files.junk_cleaner_log, &message);
     let _ = app.emit("store-updated", 0u32);
     Ok(ActionResult {
@@ -3883,46 +3965,58 @@ fn set_message_state(
     read: Option<bool>,
     flag: Option<i32>,
     state: State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<ActionResult, String> {
-    let mut reg = lock_recover(&state.stores);
-    let store = reg.get_mut(store_id.as_deref())?;
-    match store {
-        OpenStore::AccountMirror { mirror, .. } => {
-            mirror
-                .local_set_state(&msg_nids, read, flag.map(FlagStatus::from_mapi))
-                .map_err(|e| e.to_string())?;
-            Ok(ActionResult {
-                ok: true,
-                simulated: false,
-                message: format!(
-                    "Updated {} message(s) in local mirror & queued remote sync.",
-                    msg_nids.len()
-                ),
-            })
+    let (resolved_sid, res) = {
+        let mut reg = lock_recover(&state.stores);
+        let sid = reg.resolve_id(store_id.as_deref())?;
+        let store = reg.get_mut(Some(&sid))?;
+        let res = match store {
+            OpenStore::AccountMirror { mirror, .. } => {
+                mirror
+                    .local_set_state(&msg_nids, read, flag.map(FlagStatus::from_mapi))
+                    .map_err(|e| e.to_string())?;
+                ActionResult {
+                    ok: true,
+                    simulated: false,
+                    message: format!(
+                        "Updated {} message(s) in local mirror & queued remote sync.",
+                        msg_nids.len()
+                    ),
+                }
+            }
+            OpenStore::RawPst {
+                pst,
+                is_sample,
+                allow_editing,
+                ..
+            } if (*is_sample || *allow_editing) && pst.is_writable() => {
+                pst.set_message_state(&msg_nids, read, flag)
+                    .map_err(|e| e.to_string())?;
+                ActionResult {
+                    ok: true,
+                    simulated: false,
+                    message: format!(
+                        "Updated {} message(s) via opst_msgs_set_state(read={read:?}, flag={flag:?}).",
+                        msg_nids.len()
+                    ),
+                }
+            }
+            _ => ActionResult {
+                ok: false,
+                simulated: true,
+                message: "Read-only safety mode: state change skipped (real PST untouched).".into(),
+            },
+        };
+        (sid, res)
+    };
+    if res.ok && read.is_some() {
+        if read == Some(true) {
+            lock_recover(&state.tray_indicator).mark_seen(&resolved_sid, &msg_nids);
         }
-        OpenStore::RawPst {
-            pst,
-            is_sample,
-            allow_editing,
-            ..
-        } if (*is_sample || *allow_editing) && pst.is_writable() => {
-            pst.set_message_state(&msg_nids, read, flag)
-                .map_err(|e| e.to_string())?;
-            Ok(ActionResult {
-                ok: true,
-                simulated: false,
-                message: format!(
-                    "Updated {} message(s) via opst_msgs_set_state(read={read:?}, flag={flag:?}).",
-                    msg_nids.len()
-                ),
-            })
-        }
-        _ => Ok(ActionResult {
-            ok: false,
-            simulated: true,
-            message: "Read-only safety mode: state change skipped (real PST untouched).".into(),
-        }),
+        reconcile_tray_indicator(&app, &state);
     }
+    Ok(res)
 }
 
 #[tauri::command]
@@ -3931,58 +4025,68 @@ fn delete_message(
     msg_nid: u32,
     permanent: bool,
     state: State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<ActionResult, String> {
-    let mut reg = lock_recover(&state.stores);
-    let store = reg.get_mut(store_id.as_deref())?;
-    match store {
-        OpenStore::AccountMirror { mirror, .. } => {
-            mirror
-                .local_delete_messages(&[msg_nid], permanent)
-                .map_err(|e| e.to_string())?;
-            Ok(ActionResult {
-                ok: true,
-                simulated: false,
-                message: format!(
-                    "Deleted NID 0x{msg_nid:X} in local mirror (tombstoned & queued for remote sync)."
-                ),
-            })
-        }
-        OpenStore::RawPst {
-            pst,
-            is_sample,
-            allow_editing,
-            ..
-        } if (*is_sample || *allow_editing) && pst.is_writable() => {
-            if permanent {
-                pst.purge_messages(&[msg_nid])
+    let (resolved_sid, res) = {
+        let mut reg = lock_recover(&state.stores);
+        let sid = reg.resolve_id(store_id.as_deref())?;
+        let store = reg.get_mut(Some(&sid))?;
+        let res = match store {
+            OpenStore::AccountMirror { mirror, .. } => {
+                mirror
+                    .local_delete_messages(&[msg_nid], permanent)
                     .map_err(|e| e.to_string())?;
-                Ok(ActionResult {
+                ActionResult {
                     ok: true,
                     simulated: false,
-                    message: format!("Permanently purged message NID 0x{msg_nid:X}."),
-                })
-            } else {
-                let res = pst
-                    .delete_messages(&[msg_nid])
-                    .map_err(|e| e.to_string())?;
-                let verb = if res.purged > 0 {
-                    "Permanently purged (was in Deleted Items)"
-                } else {
-                    "Moved to Deleted Items"
-                };
-                Ok(ActionResult {
-                    ok: true,
-                    simulated: false,
-                    message: format!("{verb}: NID 0x{msg_nid:X}."),
-                })
+                    message: format!(
+                        "Deleted NID 0x{msg_nid:X} in local mirror (tombstoned & queued for remote sync)."
+                    ),
+                }
             }
-        }
-        _ => Ok(ActionResult {
-            ok: false,
-            simulated: true,
-            message: "Read-only safety mode: delete skipped (real PST untouched).".into(),
-        }),
+            OpenStore::RawPst {
+                pst,
+                is_sample,
+                allow_editing,
+                ..
+            } if (*is_sample || *allow_editing) && pst.is_writable() => {
+                if permanent {
+                    pst.purge_messages(&[msg_nid])
+                        .map_err(|e| e.to_string())?;
+                    ActionResult {
+                        ok: true,
+                        simulated: false,
+                        message: format!("Permanently purged message NID 0x{msg_nid:X}."),
+                    }
+                } else {
+                    let res = pst
+                        .delete_messages(&[msg_nid])
+                        .map_err(|e| e.to_string())?;
+                    let verb = if res.purged > 0 {
+                        "Permanently purged (was in Deleted Items)"
+                    } else {
+                        "Moved to Deleted Items"
+                    };
+                    ActionResult {
+                        ok: true,
+                        simulated: false,
+                        message: format!("{verb}: NID 0x{msg_nid:X}."),
+                    }
+                }
+            }
+            _ => ActionResult {
+                ok: false,
+                simulated: true,
+                message: "Read-only safety mode: delete skipped (real PST untouched).".into(),
+            },
+        };
+        (sid, res)
+    };
+    if res.ok {
+        lock_recover(&state.tray_indicator).mark_seen(&resolved_sid, &[msg_nid]);
+        reconcile_tray_indicator(&app, &state);
     }
+    Ok(res)
 }
 
 #[tauri::command]
@@ -3991,55 +4095,64 @@ fn move_message(
     msg_nid: u32,
     dest_folder_nid: u32,
     state: State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<ActionResult, String> {
-    let mut reg = lock_recover(&state.stores);
-    let store = reg.get_mut(store_id.as_deref())?;
+    let res = {
+        let mut reg = lock_recover(&state.stores);
+        let store = reg.get_mut(store_id.as_deref())?;
 
-    match store {
-        OpenStore::AccountMirror { mirror, .. } => {
-            let dest_folder = mirror
-                .sync_db()
-                .list_folders()
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .find(|f| f.pst_nid == dest_folder_nid)
-                .ok_or_else(|| "Destination folder is not mapped in sync database".to_string())?;
-            mirror
-                .local_move_messages(&[msg_nid], &dest_folder.remote_id)
-                .map_err(|e| e.to_string())?;
-            Ok(ActionResult {
-                ok: true,
-                simulated: false,
+        match store {
+            OpenStore::AccountMirror { mirror, .. } => {
+                let dest_folder = mirror
+                    .sync_db()
+                    .list_folders()
+                    .map_err(|e| e.to_string())?
+                    .into_iter()
+                    .find(|f| f.pst_nid == dest_folder_nid)
+                    .ok_or_else(|| {
+                        "Destination folder is not mapped in sync database".to_string()
+                    })?;
+                mirror
+                    .local_move_messages(&[msg_nid], &dest_folder.remote_id)
+                    .map_err(|e| e.to_string())?;
+                ActionResult {
+                    ok: true,
+                    simulated: false,
+                    message: format!(
+                        "Moved message NID 0x{msg_nid:X} to '{}' & queued remote move.",
+                        dest_folder.display_name
+                    ),
+                }
+            }
+            OpenStore::RawPst {
+                pst,
+                is_sample,
+                allow_editing,
+                ..
+            } if (*is_sample || *allow_editing) && pst.is_writable() => {
+                pst.move_messages(&[msg_nid], dest_folder_nid)
+                    .map_err(|e| e.to_string())?;
+                ActionResult {
+                    ok: true,
+                    simulated: false,
+                    message: format!(
+                        "Moved message NID 0x{msg_nid:X} to folder 0x{dest_folder_nid:X} via opst_msgs_move()."
+                    ),
+                }
+            }
+            _ => ActionResult {
+                ok: false,
+                simulated: true,
                 message: format!(
-                    "Moved message NID 0x{msg_nid:X} to '{}' & queued remote move.",
-                    dest_folder.display_name
+                    "Read-only safety mode: simulated drop of message NID 0x{msg_nid:X} onto folder 0x{dest_folder_nid:X} (real PST untouched)."
                 ),
-            })
+            },
         }
-        OpenStore::RawPst {
-            pst,
-            is_sample,
-            allow_editing,
-            ..
-        } if (*is_sample || *allow_editing) && pst.is_writable() => {
-            pst.move_messages(&[msg_nid], dest_folder_nid)
-                .map_err(|e| e.to_string())?;
-            Ok(ActionResult {
-                ok: true,
-                simulated: false,
-                message: format!(
-                    "Moved message NID 0x{msg_nid:X} to folder 0x{dest_folder_nid:X} via opst_msgs_move()."
-                ),
-            })
-        }
-        _ => Ok(ActionResult {
-            ok: false,
-            simulated: true,
-            message: format!(
-                "Read-only safety mode: simulated drop of message NID 0x{msg_nid:X} onto folder 0x{dest_folder_nid:X} (real PST untouched)."
-            ),
-        }),
+    };
+    if res.ok {
+        reconcile_tray_indicator(&app, &state);
     }
+    Ok(res)
 }
 
 #[tauri::command]
@@ -4048,6 +4161,7 @@ fn delete_messages(
     msg_nids: Vec<u32>,
     permanent: bool,
     state: State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<ActionResult, String> {
     if msg_nids.is_empty() {
         return Ok(ActionResult {
@@ -4056,42 +4170,51 @@ fn delete_messages(
             message: "No messages selected.".into(),
         });
     }
-    let mut reg = lock_recover(&state.stores);
-    let store = reg.get_mut(store_id.as_deref())?;
-    match store {
-        OpenStore::AccountMirror { mirror, .. } => {
-            mirror
-                .local_delete_messages(&msg_nids, permanent)
-                .map_err(|e| e.to_string())?;
-            Ok(ActionResult {
-                ok: true,
-                simulated: false,
-                message: format!("Deleted {} message(s) in local mirror.", msg_nids.len()),
-            })
-        }
-        OpenStore::RawPst {
-            pst,
-            is_sample,
-            allow_editing,
-            ..
-        } if (*is_sample || *allow_editing) && pst.is_writable() => {
-            if permanent {
-                pst.purge_messages(&msg_nids).map_err(|e| e.to_string())?;
-            } else {
-                pst.delete_messages(&msg_nids).map_err(|e| e.to_string())?;
+    let (resolved_sid, res) = {
+        let mut reg = lock_recover(&state.stores);
+        let sid = reg.resolve_id(store_id.as_deref())?;
+        let store = reg.get_mut(Some(&sid))?;
+        let res = match store {
+            OpenStore::AccountMirror { mirror, .. } => {
+                mirror
+                    .local_delete_messages(&msg_nids, permanent)
+                    .map_err(|e| e.to_string())?;
+                ActionResult {
+                    ok: true,
+                    simulated: false,
+                    message: format!("Deleted {} message(s) in local mirror.", msg_nids.len()),
+                }
             }
-            Ok(ActionResult {
-                ok: true,
-                simulated: false,
-                message: format!("Deleted {} message(s).", msg_nids.len()),
-            })
-        }
-        _ => Ok(ActionResult {
-            ok: false,
-            simulated: true,
-            message: "Read-only safety mode: delete skipped (real PST untouched).".into(),
-        }),
+            OpenStore::RawPst {
+                pst,
+                is_sample,
+                allow_editing,
+                ..
+            } if (*is_sample || *allow_editing) && pst.is_writable() => {
+                if permanent {
+                    pst.purge_messages(&msg_nids).map_err(|e| e.to_string())?;
+                } else {
+                    pst.delete_messages(&msg_nids).map_err(|e| e.to_string())?;
+                }
+                ActionResult {
+                    ok: true,
+                    simulated: false,
+                    message: format!("Deleted {} message(s).", msg_nids.len()),
+                }
+            }
+            _ => ActionResult {
+                ok: false,
+                simulated: true,
+                message: "Read-only safety mode: delete skipped (real PST untouched).".into(),
+            },
+        };
+        (sid, res)
+    };
+    if res.ok {
+        lock_recover(&state.tray_indicator).mark_seen(&resolved_sid, &msg_nids);
+        reconcile_tray_indicator(&app, &state);
     }
+    Ok(res)
 }
 
 #[tauri::command]
@@ -4101,6 +4224,7 @@ fn move_messages(
     msg_nids: Vec<u32>,
     dest_folder_nid: u32,
     state: State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<ActionResult, String> {
     if msg_nids.is_empty() {
         return Ok(ActionResult {
@@ -4109,101 +4233,109 @@ fn move_messages(
             message: "No messages selected.".into(),
         });
     }
-    let mut reg = lock_recover(&state.stores);
-    let src_id = reg.resolve_id(store_id.as_deref())?;
-    let dst_id = reg.resolve_id(dest_store_id.as_deref().or(Some(src_id.as_str())))?;
+    let res = {
+        let mut reg = lock_recover(&state.stores);
+        let src_id = reg.resolve_id(store_id.as_deref())?;
+        let dst_id = reg.resolve_id(dest_store_id.as_deref().or(Some(src_id.as_str())))?;
 
-    // Cross-store drag/drop: copy messages from source store into destination writable PST/mirror
-    if src_id != dst_id {
-        let mut dst_entry = reg
-            .mounted
-            .remove(&dst_id)
-            .ok_or_else(|| "Destination store is not open.".to_string())?;
-        let copy_res = (|| -> Result<ActionResult, String> {
-            let src_entry = reg
+        // Cross-store drag/drop: copy messages from source store into destination writable PST/mirror
+        if src_id != dst_id {
+            let mut dst_entry = reg
                 .mounted
-                .get(&src_id)
-                .ok_or_else(|| "Source store is not open.".to_string())?;
-            let dst_pst = match &mut dst_entry.store {
-                OpenStore::AccountMirror { mirror, .. } => mirror.pst_mut(),
-                OpenStore::RawPst {
-                    pst,
-                    is_sample,
-                    allow_editing,
-                    ..
-                } if (*is_sample || *allow_editing) && pst.is_writable() => pst,
-                _ => {
-                    return Ok(ActionResult {
-                        ok: false,
-                        simulated: true,
-                        message: "Destination PST is read-only; cannot copy messages into it."
-                            .into(),
-                    });
-                }
-            };
-            let copied = src_entry
-                .store
-                .pst()
-                .copy_messages_to(&msg_nids, dst_pst, dest_folder_nid)
-                .map_err(|e| e.to_string())?;
-            Ok(ActionResult {
-                ok: true,
-                simulated: false,
-                message: format!(
-                    "Copied {} message(s) from '{}' to '{}'.",
-                    copied.len(),
-                    src_entry.display_name,
-                    dst_entry.display_name
-                ),
-            })
-        })();
-        reg.mounted.insert(dst_id, dst_entry);
-        return copy_res;
-    }
+                .remove(&dst_id)
+                .ok_or_else(|| "Destination store is not open.".to_string())?;
+            let copy_res = (|| -> Result<ActionResult, String> {
+                let src_entry = reg
+                    .mounted
+                    .get(&src_id)
+                    .ok_or_else(|| "Source store is not open.".to_string())?;
+                let dst_pst = match &mut dst_entry.store {
+                    OpenStore::AccountMirror { mirror, .. } => mirror.pst_mut(),
+                    OpenStore::RawPst {
+                        pst,
+                        is_sample,
+                        allow_editing,
+                        ..
+                    } if (*is_sample || *allow_editing) && pst.is_writable() => pst,
+                    _ => {
+                        return Ok(ActionResult {
+                            ok: false,
+                            simulated: true,
+                            message: "Destination PST is read-only; cannot copy messages into it."
+                                .into(),
+                        });
+                    }
+                };
+                let copied = src_entry
+                    .store
+                    .pst()
+                    .copy_messages_to(&msg_nids, dst_pst, dest_folder_nid)
+                    .map_err(|e| e.to_string())?;
+                Ok(ActionResult {
+                    ok: true,
+                    simulated: false,
+                    message: format!(
+                        "Copied {} message(s) from '{}' to '{}'.",
+                        copied.len(),
+                        src_entry.display_name,
+                        dst_entry.display_name
+                    ),
+                })
+            })();
+            reg.mounted.insert(dst_id, dst_entry);
+            return copy_res;
+        }
 
-    let store = reg.get_mut(Some(&src_id))?;
-    match store {
-        OpenStore::AccountMirror { mirror, .. } => {
-            let dest_folder = mirror
-                .sync_db()
-                .list_folders()
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .find(|f| f.pst_nid == dest_folder_nid)
-                .ok_or_else(|| "Destination folder is not mapped in sync database".to_string())?;
-            mirror
-                .local_move_messages(&msg_nids, &dest_folder.remote_id)
-                .map_err(|e| e.to_string())?;
-            Ok(ActionResult {
-                ok: true,
-                simulated: false,
-                message: format!(
-                    "Moved {} message(s) to '{}' in local mirror.",
-                    msg_nids.len(),
-                    dest_folder.display_name
-                ),
-            })
+        let store = reg.get_mut(Some(&src_id))?;
+        match store {
+            OpenStore::AccountMirror { mirror, .. } => {
+                let dest_folder = mirror
+                    .sync_db()
+                    .list_folders()
+                    .map_err(|e| e.to_string())?
+                    .into_iter()
+                    .find(|f| f.pst_nid == dest_folder_nid)
+                    .ok_or_else(|| {
+                        "Destination folder is not mapped in sync database".to_string()
+                    })?;
+                mirror
+                    .local_move_messages(&msg_nids, &dest_folder.remote_id)
+                    .map_err(|e| e.to_string())?;
+                ActionResult {
+                    ok: true,
+                    simulated: false,
+                    message: format!(
+                        "Moved {} message(s) to '{}' in local mirror.",
+                        msg_nids.len(),
+                        dest_folder.display_name
+                    ),
+                }
+            }
+            OpenStore::RawPst {
+                pst,
+                is_sample,
+                allow_editing,
+                ..
+            } if (*is_sample || *allow_editing) && pst.is_writable() => {
+                pst.move_messages(&msg_nids, dest_folder_nid)
+                    .map_err(|e| e.to_string())?;
+                ActionResult {
+                    ok: true,
+                    simulated: false,
+                    message: format!("Moved {} message(s).", msg_nids.len()),
+                }
+            }
+            _ => ActionResult {
+                ok: false,
+                simulated: true,
+                message: "Read-only safety mode: move skipped (real PST untouched).".into(),
+            },
         }
-        OpenStore::RawPst {
-            pst,
-            is_sample,
-            allow_editing,
-            ..
-        } if (*is_sample || *allow_editing) && pst.is_writable() => {
-            pst.move_messages(&msg_nids, dest_folder_nid)
-                .map_err(|e| e.to_string())?;
-            Ok(ActionResult {
-                ok: true,
-                simulated: false,
-                message: format!("Moved {} message(s).", msg_nids.len()),
-            })
-        }
-        _ => Ok(ActionResult {
-            ok: false,
-            simulated: true,
-            message: "Read-only safety mode: move skipped (real PST untouched).".into(),
-        }),
+    };
+    if res.ok {
+        reconcile_tray_indicator(&app, &state);
     }
+    Ok(res)
 }
 
 #[derive(Debug, Serialize)]
@@ -6421,20 +6553,20 @@ async fn send_compose_message(
                         let Some(mut mirror) = maybe_mirror else {
                             continue;
                         };
-                        let imported = sync_engine::refresh_inbox_remote(
+                        let refresh_out = sync_engine::refresh_inbox_remote(
                             rec_acct,
                             &mut mirror,
                             &st.token_mgr,
                             rec_cfg,
                         )
                         .await
-                        .unwrap_or(0);
+                        .unwrap_or_default();
                         {
                             let path = mirror.pst_path().display().to_string();
                             let mut reg = lock_recover(&st.stores);
                             reg.insert_or_replace(
                                 MountedStore {
-                                    store_id: rsid,
+                                    store_id: rsid.clone(),
                                     display_name: rec_acct.email.clone(),
                                     path,
                                     kind: "account".into(),
@@ -6446,7 +6578,15 @@ async fn send_compose_message(
                                 false,
                             );
                         }
-                        if imported > 0 {
+                        if !refresh_out.new_unread_nids.is_empty() {
+                            record_new_inbox_mail(
+                                &app_bg,
+                                &st,
+                                &rsid,
+                                &refresh_out.new_unread_nids,
+                            );
+                        }
+                        if refresh_out.imported > 0 {
                             any_arrived = true;
                         }
                     }
@@ -7369,20 +7509,20 @@ fn spawn_background_sync_scheduler(app: AppHandle) {
                             }
                         };
                         if let Some(mut mirror) = maybe_mirror {
-                            let imported = sync_engine::refresh_inbox_remote(
+                            let refresh_out = sync_engine::refresh_inbox_remote(
                                 &account,
                                 &mut mirror,
                                 &token_mgr,
                                 &provider_cfg,
                             )
                             .await
-                            .unwrap_or(0);
+                            .unwrap_or_default();
                             {
                                 let path = mirror.pst_path().display().to_string();
                                 let mut reg = lock_recover(&state.stores);
                                 reg.insert_or_replace(
                                     MountedStore {
-                                        store_id: sid,
+                                        store_id: sid.clone(),
                                         display_name: account.email.clone(),
                                         path,
                                         kind: "account".into(),
@@ -7394,7 +7534,15 @@ fn spawn_background_sync_scheduler(app: AppHandle) {
                                     false,
                                 );
                             }
-                            if imported > 0 {
+                            if !refresh_out.new_unread_nids.is_empty() {
+                                record_new_inbox_mail(
+                                    &app,
+                                    &state,
+                                    &sid,
+                                    &refresh_out.new_unread_nids,
+                                );
+                            }
+                            if refresh_out.imported > 0 {
                                 let _ = app.emit("store-updated", 0u32);
                             }
                         }
@@ -7428,6 +7576,7 @@ fn spawn_background_sync_scheduler(app: AppHandle) {
                 };
 
                 let mut changed = false;
+                let mut new_unread_inbox_nids: Vec<u32> = Vec::new();
                 let _ = app.emit(
                     "sync-status",
                     format!("⟳ Syncing {}…", account.email),
@@ -7457,6 +7606,7 @@ fn spawn_background_sync_scheduler(app: AppHandle) {
                     if output.summary.imported > 0 || output.summary.updated > 0 {
                         changed = true;
                     }
+                    new_unread_inbox_nids = output.new_unread_inbox_nids;
                     if !output.calendar_events.is_empty() {
                         let mut cal = lock_recover(&state.calendar_events);
                         cal.retain(|e| e.account_id != account.id);
@@ -7477,7 +7627,7 @@ fn spawn_background_sync_scheduler(app: AppHandle) {
                     let mut reg = lock_recover(&state.stores);
                     reg.insert_or_replace(
                         MountedStore {
-                            store_id: sid,
+                            store_id: sid.clone(),
                             display_name: account.email.clone(),
                             path,
                             kind: "account".into(),
@@ -7489,6 +7639,8 @@ fn spawn_background_sync_scheduler(app: AppHandle) {
                         false,
                     );
                 }
+
+                record_new_inbox_mail(&app, &state, &sid, &new_unread_inbox_nids);
 
                 if changed {
                     let _ = app.emit("store-updated", 0u32);
@@ -7605,6 +7757,7 @@ fn spawn_background_sync_scheduler(app: AppHandle) {
                     }
                     drop(reg);
                     if total_moved > 0 {
+                        reconcile_tray_indicator(&app, &state);
                         let _ = app.emit("store-updated", 0u32);
                     }
                 }
@@ -7697,7 +7850,8 @@ fn spawn_background_sync_scheduler(app: AppHandle) {
 }
 
 #[tauri::command]
-fn exit_app(app: AppHandle) {
+fn exit_app(state: State<'_, AppState>, app: AppHandle) {
+    lock_recover(&state.tray_indicator).clear_dock_badge(&app);
     app.exit(0);
 }
 
@@ -7746,6 +7900,29 @@ fn main() {
                 let _ = win.show();
                 let _ = win.unminimize();
                 let _ = win.set_focus();
+            }
+            if let Some(st) = app.try_state::<AppState>() {
+                lock_recover(&st.tray_indicator).start_dock_badge_publisher();
+            }
+            if let Err(err) = tray::setup_tray(
+                app,
+                |app_handle| {
+                    let st = app_handle.try_state::<AppState>()?;
+                    let ind = lock_recover(&st.tray_indicator);
+                    if ind.new_mail_count() > 0 {
+                        ind.latest_store()
+                    } else {
+                        None
+                    }
+                },
+                |app_handle| {
+                    if let Some(st) = app_handle.try_state::<AppState>() {
+                        lock_recover(&st.tray_indicator).clear_all();
+                        reconcile_tray_indicator(app_handle, &st);
+                    }
+                },
+            ) {
+                eprintln!("[openoutlook] tray icon unavailable: {err}");
             }
             spawn_background_sync_scheduler(app.handle().clone());
             Ok(())

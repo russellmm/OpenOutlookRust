@@ -32,7 +32,8 @@ STATE_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/OpenOutlook"
 mkdir -p "$BIN_DIR" "$APP_DIR" \
   "${ICON_BASE}/32x32/apps" \
   "${ICON_BASE}/128x128/apps" \
-  "${ICON_BASE}/256x256/apps"
+  "${ICON_BASE}/256x256/apps" \
+  "${ICON_BASE}/512x512/apps"
 mkdir -p -m 700 "$CFG_DIR" "$DATA_DIR" "$STATE_DIR"
 
 STAGE="$(mktemp -d /tmp/openoutlook-rust-install.XXXXXX)"
@@ -44,32 +45,39 @@ dpkg-deb -x "$DEB_PATH" "$STAGE"
 install -m 0755 "${STAGE}/usr/bin/openoutlook-desktop" "${BIN_DIR}/openoutlook-desktop.new"
 mv -f "${BIN_DIR}/openoutlook-desktop.new" "${BIN_DIR}/openoutlook-desktop"
 
-# Icons
-for sz in 32x32 128x128 256x256; do
+# Icons (install under both openoutlook-desktop.png and openoutlook-rust.png)
+for sz in 32x32 128x128 256x256 512x512; do
   src_icon="${STAGE}/usr/share/icons/hicolor/${sz}/apps/openoutlook-desktop.png"
   if [[ -f "$src_icon" ]]; then
     install -m 0644 "$src_icon" "${ICON_BASE}/${sz}/apps/openoutlook-desktop.png"
+    install -m 0644 "$src_icon" "${ICON_BASE}/${sz}/apps/openoutlook-rust.png"
   fi
 done
 
-# Desktop entry for the Apps menu
-cat > "${APP_DIR}/openoutlook-rust.desktop" <<EOF
+# Desktop entry for the Apps menu (unlink first so GNOME Shell evicts any cached icon actor)
+rm -f "${APP_DIR}/openoutlook-rust.desktop"
+sleep 0.3
+cat > "${APP_DIR}/openoutlook-rust.desktop.tmp" <<EOF
 [Desktop Entry]
 Type=Application
 Name=OpenOutlook Rust
 GenericName=Email Client
 Comment=Classic Outlook desktop email client (Rust + openpst)
 Exec=${BIN_DIR}/openoutlook-desktop %u
-Icon=${ICON_BASE}/256x256/apps/openoutlook-desktop.png
+Icon=openoutlook-rust
 Terminal=false
 Categories=Network;Email;Office;
 Keywords=email;mail;outlook;pst;gmail;hotmail;
 StartupNotify=true
 StartupWMClass=openoutlook-desktop
 EOF
-chmod 0644 "${APP_DIR}/openoutlook-rust.desktop"
+chmod 0644 "${APP_DIR}/openoutlook-rust.desktop.tmp"
+mv -f "${APP_DIR}/openoutlook-rust.desktop.tmp" "${APP_DIR}/openoutlook-rust.desktop"
 
-# Refresh desktop menu & icon caches if tools exist
+# Ensure hicolor index.theme exists for gtk-update-icon-cache, then refresh caches
+if [[ ! -f "${ICON_BASE}/index.theme" && -f /usr/share/icons/hicolor/index.theme ]]; then
+  cp /usr/share/icons/hicolor/index.theme "${ICON_BASE}/index.theme"
+fi
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
 fi
