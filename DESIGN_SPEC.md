@@ -1,6 +1,6 @@
 # OpenOutlookRust — Comprehensive Design Specification
 
-**Version:** `v0.1.7` (`Rev 16`)  
+**Version:** `v0.1.7` (`Rev 27`)  
 **Stack:** Rust (2021) · Statically Linked C11 `openpst` · Tauri v2 (`WebKitGTK` on Linux / `WebView2` on Windows) · Vanilla HTML/CSS/ES2022 Frontend  
 **License:** MIT  
 
@@ -198,7 +198,12 @@ Implements an exact 19-rule inspection suite with separate rule configurations f
 ### 6.6 File Backstage, Account Settings & Outlook Options
 - **File Backstage (`#backstage`):** Classic left blue rail (`Info`, `Open & Export`, `Save As`, `Save Attachments`, `Print` | `Office Account`, `Junk & Security`, `Options`, `Exit`) and Account Information tiles.
 - **Account Settings (4 Tabs):** `Email` (New / Repair / Set Default / Remove / Reorder), `Data Files` (New empty PST / Add / Settings / Allow Editing opt-in / Check & Repair / Remove / Open File Location), `Junk Cleaner`, `Inbox Cleaner`.
-- **Outlook Options:** Classic category rail (`General`, `Mail` + Reading Pane / Editor Options / Signatures sub-dialogs, `Calendar`, `Search`, `Advanced`, `Trust Center`) with `OK / Cancel / Esc`.
+- **Outlook Options:** Classic category rail (`General`, `Mail` + Reading Pane / Editor Options / Signatures sub-dialogs, `Calendar`, `Search`, `Advanced` including **Display & GPU Rendering**, `Trust Center`) with `OK / Cancel / Esc`.
+
+### 6.7 System Tray Indicator, Taskbar/Dock Badge & Linux Multi-GPU Binding
+- **System Tray & New-Mail Indicator (`apps/desktop/src-tauri/src/tray.rs`):** Persistent Tauri v2 tray icon (`libayatana-appindicator3` on Linux, native tray on Windows/macOS) with an anti-aliased top-right red notification badge whenever incremental sync imports unread Inbox mail (`PullStats.imported_unread_nids`), dynamic tooltip, and tray menu (**Open Inbox**, **Send / Receive All**, **Clear New Mail Indicator**, **Quit OpenOutlook**). Automatically clears tracked items when read, deleted, moved, or junked (locally or remotely), and toggles live with `options.taskbar_envelope_icon`.
+- **Taskbar / Dock Unread Badge:** Persistent pure-Rust `zbus` session D-Bus publisher on Linux emitting `com.canonical.Unity.LauncherEntry.Update` (`application://openoutlook-rust.desktop`, `count`, `count-visible`) for live Inbox unread count across mounted accounts; native `set_badge_count` on macOS and `set_overlay_icon` on Windows.
+- **Linux Multi-GPU WebKitGTK Binding (`apps/desktop/src-tauri/src/gpu_select.rs`):** Dynamically discovers `/sys/class/drm/renderD*` and `/proc/driver/nvidia/gpus/*/information` before GTK/WebKit starts — independent of PCIe slot or device numbering. Persists `webkit_gpu_preference` (`"auto"`, `"pci:vvvv:dddd"`, `"uuid:GPU-..."`, `"system"`) and `webkit_disable_dmabuf_on_nvidia_wayland` in `openoutlook-rust-settings.json`, falls back to the active display-connected GPU if a saved GPU is absent, and on multi-GPU NVIDIA hosts sets `WEBKIT_WEB_RENDER_DEVICE_FILE`, `WEBKIT_DISABLE_DMABUF_RENDERER=1`, and `GDK_BACKEND=x11` (clearing `EGL_PLATFORM=wayland`) so `WebKitWebProcess` renders cleanly via XWayland on the desktop GPU while keeping headless compute/LLM GPUs at `0 MiB`.
 
 ---
 
@@ -206,7 +211,7 @@ Implements an exact 19-rule inspection suite with separate rule configurations f
 
 | Domain | Registered Commands (`apps/desktop/src-tauri/src/main.rs`) |
 |---|---|
-| **Environment & Settings** | `get_env_info`, `get_settings`, `save_outlook_options`, `import_original_openoutlook_options`, `exit_app`, `probe_secret_store` |
+| **Environment & Settings** | `get_env_info`, `get_gpu_info`, `get_settings`, `save_outlook_options`, `import_original_openoutlook_options`, `exit_app`, `probe_secret_store` |
 | **Accounts & OAuth** | `list_accounts`, `get_oauth_config_status`, `save_oauth_config`, `start_oauth_signin`, `set_default_account`, `reorder_accounts`, `open_account_mirror`, `remove_account`, `sync_account` |
 | **Stores & PST/OST** | `mount_all_stores`, `list_mounted_stores`, `list_data_files`, `create_new_pst`, `create_sample_pst`, `open_pst_by_path`, `open_pst_readonly`, `set_pst_editable_mode`, `open_file_location`, `repair_pst_store`, `check_pst_health`, `set_active_store`, `reorder_stores`, `detach_store` |
 | **Mail, Folders & Transfer** | `get_folders`, `get_messages`, `search_messages`, `read_message`, `set_message_state`, `delete_message`, `delete_messages`, `move_message`, `move_messages`, `transfer_messages`, `get_folder_orders`, `reorder_child_folders`, `create_folder`, `rename_folder`, `delete_folder`, `empty_deleted_items`, `load_more_folder_messages`, `save_attachment`, `open_attachment`, `export_message_eml`, `get_message_properties`, `get_folder_properties`, `open_message_window`, `open_external_url` |
@@ -220,21 +225,27 @@ Implements an exact 19-rule inspection suite with separate rule configurations f
 
 ### Linux Docker Build (`scripts/build-linux-docker.sh all`)
 Runs hermetically inside an `ubuntu:26.04` builder container with persistent Cargo & target volumes (`openoutlook-cargo-cache`, `openoutlook-target-cache`) so host system packages are never modified:
-1. `cargo test --workspace` (**49 unit tests** across all 10 crates).
+1. `cargo test --workspace` (**54 unit tests** across all 10 crates).
 2. `cargo clippy --workspace --all-targets -- -D warnings` (**0 warnings**).
 3. `cargo build --release -p openoutlook-desktop`.
 4. ELF verification (`readelf -d` / `ldd`): asserts **zero `libopenpst.so`** and **zero `libssl`/`libcrypto`** runtime dependencies.
-5. Debian packaging (`scripts/build-linux-deb.sh`) → `dist/openoutlook-rust_<version>_amd64.deb`.
-6. User-space XDG installation (`scripts/install-linux-user.sh`): atomically upgrades `~/.local/bin/openoutlook-desktop`, desktop icons (`~/.local/share/icons/hicolor/*/apps/openoutlook-desktop.png`), and Apps menu entry (`~/.local/share/applications/openoutlook-rust.desktop`).
+5. Debian packaging (`scripts/build-linux-deb.sh`) → `dist/openoutlook-rust_<version>_amd64.deb` (with `Recommends: libayatana-appindicator3-1 | libappindicator3-1`).
+6. User-space XDG installation (`scripts/install-linux-user.sh`): atomically upgrades `~/.local/bin/openoutlook-desktop`, desktop icons (`~/.local/share/icons/hicolor/*/apps/openoutlook-desktop.png` & `openoutlook-rust.png`), and Apps menu entry (`~/.local/share/applications/openoutlook-rust.desktop`).
 
-### Windows 11 Build (MSVC + WebView2)
+### Windows 11 Build (Native MSVC or Linux Docker MinGW-w64 Cross-Build)
+```bash
+# Cross-compile standalone Windows 11 x64 folder from Linux (OpenOutlook.exe + WebView2Loader.dll + optional openoutlook-oauth.json)
+bash scripts/build-windows-docker.sh [output_dir]
+```
 ```powershell
+# Native Windows 11 MSVC build
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo build --release -p openoutlook-desktop
 ```
 - Window-creating Tauri commands (`open_compose_window`, `open_message_window`, `open_reminders_window`) are strictly `async fn` to avoid deadlocking the WebView2 STA message loop.
 - Custom `oo-img` URI scheme automatically switches to `http://oo-img.localhost` on Windows and `oo-img://localhost` on Linux/macOS.
+- Side-by-side `<exe_dir>/openoutlook-oauth.json` is supported automatically for portable Windows deployments.
 
 ---
 
@@ -243,4 +254,4 @@ cargo build --release -p openoutlook-desktop
 1. Resizable/reorderable message-list columns + **Field Chooser** (`openoutlook-rust-view-layout.json`).
 2. User-configurable keyboard shortcuts (`openoutlook-rust-shortcuts.json`).
 3. Persistent 2 MB rotating `openoutlook-rust.log` + **View Log** window.
-4. Linux Unity D-Bus dock unread badge (`com.canonical.Unity.LauncherEntry.Update`), responsive ribbon collapse, window geometry persistence, and Windows 11 installer packaging.
+4. Responsive ribbon collapse, window geometry persistence, and Windows 11 MSI/NSIS installer packaging.

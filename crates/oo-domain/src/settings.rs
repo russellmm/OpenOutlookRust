@@ -353,6 +353,16 @@ pub struct OutlookOptions {
     pub new_mail_check_minutes: u32,
     #[serde(default)]
     pub empty_deleted_on_exit: bool,
+
+    // Advanced → Display & GPU Rendering (Linux WebKitGTK)
+    /// Preferred GPU for WebKitGTK rendering: `"auto"` (default display GPU),
+    /// `"pci:vvvv:dddd"`, `"uuid:GPU-..."`, or `"system"`. Falls back to the
+    /// default display GPU if the saved GPU is not present.
+    #[serde(default = "default_gpu_auto")]
+    pub webkit_gpu_preference: String,
+    /// Disables WebKitGTK DMABUF renderer on NVIDIA + Wayland to prevent blank white windows.
+    #[serde(default = "default_true")]
+    pub webkit_disable_dmabuf_on_nvidia_wayland: bool,
 }
 
 impl Default for OutlookOptions {
@@ -450,6 +460,8 @@ impl Default for OutlookOptions {
             new_mail_check_enabled: true,
             new_mail_check_minutes: 1,
             empty_deleted_on_exit: false,
+            webkit_gpu_preference: default_gpu_auto(),
+            webkit_disable_dmabuf_on_nvidia_wayland: true,
         }
     }
 }
@@ -482,6 +494,18 @@ impl OutlookOptions {
         self.default_search_scope = match self.default_search_scope.as_str() {
             "folder" | "body" => self.default_search_scope,
             _ => "all".into(),
+        };
+        let pref = self.webkit_gpu_preference.trim();
+        self.webkit_gpu_preference = if pref.is_empty()
+            || pref.eq_ignore_ascii_case("auto")
+        {
+            "auto".into()
+        } else if pref.eq_ignore_ascii_case("system") {
+            "system".into()
+        } else if pref.starts_with("pci:") || pref.starts_with("uuid:") {
+            pref.to_string()
+        } else {
+            "auto".into()
         };
         self
     }
@@ -673,6 +697,9 @@ fn default_work_end() -> String {
 
 fn default_search_scope() -> String {
     "all".into()
+}
+fn default_gpu_auto() -> String {
+    "auto".into()
 }
 
 fn default_1() -> u32 {

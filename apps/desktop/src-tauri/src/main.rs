@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod gpu_select;
 mod remote_img;
 mod sample_pst;
 mod secret_probe;
@@ -7850,6 +7851,11 @@ fn spawn_background_sync_scheduler(app: AppHandle) {
 }
 
 #[tauri::command]
+fn get_gpu_info(state: State<'_, AppState>) -> gpu_select::GpuInventory {
+    gpu_select::get_gpu_inventory(&state.config_files.settings)
+}
+
+#[tauri::command]
 fn exit_app(state: State<'_, AppState>, app: AppHandle) {
     lock_recover(&state.tray_indicator).clear_dock_badge(&app);
     app.exit(0);
@@ -7871,6 +7877,17 @@ fn build_error_response(status: u16, msg: &str) -> tauri::http::Response<Vec<u8>
 }
 
 fn main() {
+    // Load saved GPU preference before GTK/WebKit or worker threads start so WebKitGTK
+    // binds to the chosen GPU (or default display GPU) and avoids headless LLM GPUs.
+    let early_cfg = RustConfigFiles::resolve();
+    let early_opts = AppSettings::load_or_default(&early_cfg.settings)
+        .unwrap_or_default()
+        .options;
+    gpu_select::configure_webkit_render_device(
+        &early_opts.webkit_gpu_preference,
+        early_opts.webkit_disable_dmabuf_on_nvidia_wayland,
+    );
+
     let app_state = AppState::new();
     let cache_for_protocol = Arc::clone(&app_state.image_cache);
 
@@ -8058,6 +8075,7 @@ fn main() {
             save_compose_draft,
             send_compose_message,
             close_compose_window,
+            get_gpu_info,
             exit_app,
             probe_secret_store,
         ])

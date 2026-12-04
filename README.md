@@ -2,17 +2,19 @@
 
 **Classic Microsoft Outlook desktop email, calendar, reminders, and contacts client** built in **Rust + statically linked C11 `openpst` + Tauri v2** (`WebKitGTK` on Linux / `WebView2` on Windows).
 
-- **Tiny native footprint:** ~6.8 MB Linux `.deb`, zero bundled Chromium, zero loose runtime `.so`/`.dll` engine libraries, and **zero OpenSSL runtime dependency** (pure-Rust `rustls` + `oo7` `native_crypto`).
+- **Tiny native footprint:** ~7.1 MB Linux `.deb`, zero bundled Chromium, zero loose runtime `.so`/`.dll` engine libraries, and **zero OpenSSL runtime dependency** (pure-Rust `rustls` + `oo7` `native_crypto`).
 - **Offline-first PST/OST engine:** Statically compiled C11 `openpst` (21 `.c` files) with atomic crash-journaled writes, SCANPST-equivalent integrity checking & repair (`opst_check` / `opst_verify` / `opst_fix`), and simultaneous multi-store mounting of cloud mirrors + local `.pst`/`.ost` archives.
 - **Comprehensive documentation:** See [DESIGN_SPEC.md](DESIGN_SPEC.md) for the complete architecture & technical specification and [HANDOFF.md](HANDOFF.md) for build history and roadmap.
 
 ---
 
-## Highlights (`v0.1.7 / Rev 16`)
+## Highlights (`v0.1.7 / Rev 27`)
 
-### Mail & Multi-Store Management
+### Mail, Tray/Dock Notifications & Multi-Store Management
 - **Microsoft 365 / Outlook.com / Hotmail (Graph API)** and **Google Gmail (REST API)** offline mirrors (`<email>.pst` + SQLite WAL `.sync`), mounted simultaneously alongside read-only-by-default `.pst`/`.ost` archives (with opt-in editing for Unicode-512 `.pst` files).
-- **Classic Microsoft Outlook 3-Pane UI:** Office Light & Dark themes, Ribbon (`File`, `Home`, `Send / Receive`, `Folder`, `View`, `Help`), Backstage `File` menu, 4-tab Account Settings, full `File → Options` dialog, Single-Line Grid & Compact 2-Line views, date grouping, column sorting, and popout message reader.
+- **Classic Microsoft Outlook 3-Pane UI:** Office Light & Dark themes, Ribbon (`File`, `Home`, `Send / Receive`, `Folder`, `View`, `Help`), Backstage `File` menu, 4-tab Account Settings, full `File → Options` dialog, Single-Line Grid & Compact 2-Line views, date grouping, column sorting, search **In Folder** column, reading-pane zoom controls (`50%–200%`), and popout message reader.
+- **System Tray New-Mail Indicator & Taskbar/Dock Unread Badge:** Tauri v2 tray icon with anti-aliased red new-mail badge, dynamic tooltip, and tray menu (`Open Inbox`, `Send / Receive All`, `Clear New Mail Indicator`, `Quit OpenOutlook`), plus persistent Linux Unity D-Bus dock unread count badge (`com.canonical.Unity.LauncherEntry.Update` via pure-Rust `zbus`), macOS dock badge, and Windows taskbar overlay icon — tied live to **File → Options → Mail → Message arrival → Show an envelope icon in the taskbar**.
+- **Linux Multi-GPU WebKitGTK Binding:** Slot-independent GPU selector under **File → Options → Advanced → Display & GPU Rendering** (`Automatic — Default display GPU`, per-GPU `pci:vvvv:dddd` / `uuid:GPU-...`, or `System default`) with automatic fallback to the active display GPU and multi-GPU NVIDIA / XWayland safe rendering (`WEBKIT_DISABLE_DMABUF_RENDERER=1` + `GDK_BACKEND=x11`) so headless compute/LLM GPUs remain at `0 MiB`.
 - **Cross-Store Move / Copy & Drag-and-Drop:** Outlook-style Move/Copy Items modal (`Ctrl+Shift+V` with live `New…` folder creation), right-drag **Move Here / Copy Here**, lossless PST↔PST & cross-cloud RFC 2822 MIME transfers, and child folder drag-to-reorder.
 - **Fast Background Sync:** 4-second detached outbox push (`$batch` of 20 with Graph move ID rebinding), 32-second lightweight Inbox poll, post-send Sent/Inbox refresh, and configurable full sync interval.
 
@@ -47,10 +49,17 @@
 ## Building & Running
 
 ### Linux (Docker Builder — Recommended)
-Runs all 49 workspace unit tests, `clippy -D warnings`, release build, static `openpst` + zero-OpenSSL checks, `.deb` packaging (`dist/openoutlook-rust_<ver>_amd64.deb`), and installs `~/.local/bin/openoutlook-desktop` + Apps menu shortcut:
+Runs all 54 workspace unit tests, `clippy -D warnings`, release build, static `openpst` + zero-OpenSSL checks, `.deb` packaging (`dist/openoutlook-rust_<ver>_amd64.deb`), and installs `~/.local/bin/openoutlook-desktop` + Apps menu shortcut:
 
 ```bash
 bash scripts/build-linux-docker.sh all
+```
+
+### Windows 11 Standalone Cross-Build from Linux (Docker + MinGW-w64)
+Produces a self-contained Windows 11 x64 folder (`OpenOutlook.exe`, `WebView2Loader.dll`, and optional `openoutlook-oauth.json`) with zero MinGW runtime DLL dependencies:
+
+```bash
+bash scripts/build-windows-docker.sh [output_dir]
 ```
 
 ### Linux (Native)
@@ -75,7 +84,7 @@ cargo run -p openoutlook-desktop
 
 No OAuth client IDs or secrets are committed to this repository. To sign in to Microsoft 365 / Outlook.com or Google Gmail accounts, configure your own OAuth app credentials either:
 - Inside the app under **File → Account Information → Configure OAuth Credentials** (saved with `0600` permissions to `~/.config/OpenOutlook/openoutlook-rust-oauth.json` on Linux or `%APPDATA%\OpenOutlook\openoutlook-rust-oauth.json` on Windows), or
-- By placing a local gitignored `openoutlook-oauth.json` in the repo root before building.
+- By placing a local gitignored `openoutlook-oauth.json` in the repo root before building, or side-by-side next to the executable (`<exe_dir>/openoutlook-oauth.json`) for portable Windows/Linux installs.
 
 ## License
 

@@ -1878,6 +1878,22 @@
               <label class="opt-check"><input id="opt-adv-confirm-del" type="checkbox"> <span>Prompt for confirmation before permanently deleting items</span></label>
             </div>
 
+            <div id="opt-gpu-section">
+              <div class="opt-section-title">Display &amp; GPU Rendering</div>
+              <div class="opt-section-rule"></div>
+              <div class="opt-group-grid">
+                <div class="opt-inline-row" style="flex-wrap:wrap;">
+                  <label for="opt-webkit-gpu">WebKit rendering GPU:</label>
+                  <select id="opt-webkit-gpu" class="opt-select" style="min-width:340px;max-width:100%;">
+                    <option value="auto">Automatic — Default display GPU (Recommended)</option>
+                  </select>
+                </div>
+                <label class="opt-check"><input id="opt-webkit-disable-dmabuf" type="checkbox"> <span>Disable WebKit DMABUF renderer on multi-GPU NVIDIA / Wayland (keeps WebKit off compute GPUs and prevents blank screen)</span></label>
+                <p id="opt-webkit-gpu-active" class="opt-hint-block">Active this session: loading…</p>
+                <p class="opt-hint-block">Saved to your OpenOutlook config file and applied automatically on startup (falls back to the default display GPU if the selected GPU is removed or moved). Restart OpenOutlook after changing GPU settings.</p>
+              </div>
+            </div>
+
             <div class="opt-section-title">Diagnostics &amp; Activity Log</div>
             <div class="opt-section-rule"></div>
             <div class="opt-group-grid">

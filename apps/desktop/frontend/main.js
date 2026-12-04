@@ -5748,6 +5748,8 @@ function applyOutlookOptionsToUI(settings) {
   setElVal("opt-new-mail-mins", o.new_mail_check_minutes ?? 3);
   setElChecked("opt-adv-empty-deleted", o.empty_deleted_on_exit);
   setElChecked("opt-adv-confirm-del", settings.confirm_permanent_delete !== false);
+  setElVal("opt-webkit-gpu", o.webkit_gpu_preference || "auto");
+  setElChecked("opt-webkit-disable-dmabuf", o.webkit_disable_dmabuf_on_nvidia_wayland !== false);
 
   // Trust Center -> Automatic Download & Privacy Options
   setElChecked("tc-dont-download-pics", tc.block_external_images !== false);
@@ -5849,6 +5851,8 @@ function collectOutlookOptionsFromUI() {
     new_mail_check_enabled: chk("opt-new-mail-check"),
     new_mail_check_minutes: num("opt-new-mail-mins", 3),
     empty_deleted_on_exit: chk("opt-adv-empty-deleted"),
+    webkit_gpu_preference: val("opt-webkit-gpu", "auto"),
+    webkit_disable_dmabuf_on_nvidia_wayland: chk("opt-webkit-disable-dmabuf"),
   };
 
   const trustCenter = {
@@ -5865,6 +5869,62 @@ function collectOutlookOptionsFromUI() {
   return { options, trustCenter, confirmPermanentDelete };
 }
 
+async function populateGpuOptionsUI(savedPref) {
+  const section = document.getElementById("opt-gpu-section");
+  const select = document.getElementById("opt-webkit-gpu");
+  const activeEl = document.getElementById("opt-webkit-gpu-active");
+  if (!section || !select) return;
+
+  try {
+    const inv = await invoke("get_gpu_info");
+    if (!inv || !inv.supported) {
+      section.classList.add("hidden");
+      return;
+    }
+    section.classList.remove("hidden");
+    const want = savedPref || "auto";
+    const defGpu = (inv.gpus || []).find((g) => g.is_default_display);
+
+    select.innerHTML = "";
+    const autoOpt = document.createElement("option");
+    autoOpt.value = "auto";
+    autoOpt.textContent = defGpu
+      ? `Automatic — Default display GPU (${defGpu.model})`
+      : "Automatic — Default display GPU (Recommended)";
+    select.appendChild(autoOpt);
+
+    let matchedSaved = want === "auto" || want === "system";
+    for (const g of inv.gpus || []) {
+      const opt = document.createElement("option");
+      opt.value = g.id;
+      opt.textContent = g.label;
+      if (g.id === want) matchedSaved = true;
+      select.appendChild(opt);
+    }
+
+    if (!matchedSaved && want) {
+      const staleOpt = document.createElement("option");
+      staleOpt.value = want;
+      staleOpt.textContent = `Saved GPU (${want}) — not detected, falling back to default display GPU`;
+      select.appendChild(staleOpt);
+    }
+
+    const sysOpt = document.createElement("option");
+    sysOpt.value = "system";
+    sysOpt.textContent = "System default (no GPU isolation)";
+    select.appendChild(sysOpt);
+
+    select.value = want;
+
+    if (activeEl) {
+      const dmabufNote = inv.dmabuf_disabled ? " · Multi-GPU safe mode (XWayland / DMABUF off)" : "";
+      activeEl.textContent = `Active this session: ${inv.active_gpu}${dmabufNote}`;
+    }
+  } catch (e) {
+    if (activeEl) activeEl.textContent = `GPU inventory unavailable: ${e}`;
+  }
+}
+
 async function openOutlookOptionsModal(initialCategory = "general") {
   closeBackstage();
   try {
@@ -5875,6 +5935,7 @@ async function openOutlookOptionsModal(initialCategory = "general") {
     log(`Failed loading settings: ${e}`, "err");
     return;
   }
+  await populateGpuOptionsUI(optWorkingSettings?.options?.webkit_gpu_preference || "auto");
   applyOutlookOptionsToUI(optWorkingSettings);
   selectOptionsCategory(initialCategory);
   selectTrustCenterTab("autodownload");
@@ -5933,6 +5994,8 @@ document.getElementById("btn-opt-ok")?.addEventListener("click", async () => {
   if (!optWorkingSettings) return;
   const prevBlock = cachedAppSettings?.trust_center?.block_external_images;
   const prevSafePermit = cachedAppSettings?.trust_center?.permit_safe_senders_download;
+  const prevGpuPref = cachedAppSettings?.options?.webkit_gpu_preference || "auto";
+  const prevDmabuf = cachedAppSettings?.options?.webkit_disable_dmabuf_on_nvidia_wayland !== false;
   const { options, trustCenter, confirmPermanentDelete } = collectOutlookOptionsFromUI();
   try {
     const saved = await invoke("save_outlook_options", {
@@ -5942,8 +6005,16 @@ document.getElementById("btn-opt-ok")?.addEventListener("click", async () => {
     });
     applyRuntimeOptions(saved);
     closeOutlookOptionsModal();
-    setStatus("Outlook Options saved.");
-    log("Saved Outlook Options.", "ok");
+    const gpuChanged =
+      (saved.options?.webkit_gpu_preference || "auto") !== prevGpuPref ||
+      (saved.options?.webkit_disable_dmabuf_on_nvidia_wayland !== false) !== prevDmabuf;
+    if (gpuChanged) {
+      setStatus("Outlook Options saved — restart OpenOutlook to apply GPU rendering changes.");
+      log("Saved Outlook Options (restart OpenOutlook to apply new GPU selection).", "ok");
+    } else {
+      setStatus("Outlook Options saved.");
+      log("Saved Outlook Options.", "ok");
+    }
     // If Trust Center picture policy changed while a message is open, refresh the reading pane live
     if (
       activeMsgNid !== null &&

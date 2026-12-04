@@ -1,10 +1,11 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
-**Last Updated:** 2026-12-03  
-**Current Version:** `v0.1.7 (Rev 16)`  
+**Last Updated:** 2026-12-04  
+**Current Version:** `v0.1.7 (Rev 27)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
-**Built Linux Package:** `dist/openoutlook-rust_0.1.7_amd64.deb` (6.8 MB, gitignored)
+**Built Linux Package:** `dist/openoutlook-rust_0.1.7_amd64.deb` (7.1 MB, gitignored)  
+**Windows 11 Standalone Build:** `scripts/build-windows-docker.sh` → `dist/windows-x64/` (`OpenOutlook.exe` + `WebView2Loader.dll` + `openoutlook-oauth.json`)
 
 ---
 
@@ -14,7 +15,7 @@
 
 - **Zero runtime `.so`/`.dll` engine dependencies:** All 21 C11 files of `native/openpst` are statically compiled into the Rust binary via `openpst-sys`.
 - **Zero OpenSSL runtime dependency:** Pure-Rust TLS (`rustls` + `oo7` `native_crypto`).
-- **All 10 workspace crates compile with zero Clippy warnings (`-D warnings`) and 49/49 passing unit tests.**
+- **All 10 workspace crates compile with zero Clippy warnings (`-D warnings`) and 54/54 passing unit tests.**
 - **Strict isolation from original Avalonia `OpenOutlook`:** All Rust config files live under `~/.config/OpenOutlook/openoutlook-rust-*.json` so original `settings.json`, `options.json`, `reminders-state.json`, `recent-recipients.json`, `folder-order.json`, and `junk-*.json` are never overwritten (read-only import buttons are provided).
 
 ---
@@ -36,14 +37,14 @@ done
 bash scripts/build-linux-docker.sh all
 ```
 The Docker build runs:
-1. `cargo test --workspace` (49 unit tests)
+1. `cargo test --workspace` (54 unit tests)
 2. `cargo clippy --workspace --all-targets -- -D warnings`
 3. `cargo build --release -p openoutlook-desktop`
 4. Static `libopenpst` link check + zero-OpenSSL check
 5. `.deb` packaging to `dist/openoutlook-rust_0.1.7_amd64.deb`
 6. Automatic in-place upgrade via `scripts/install-linux-user.sh` → `~/.local/bin/openoutlook-desktop` + Apps menu shortcut
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `16`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `27`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -61,12 +62,12 @@ The Docker build runs:
 | `crates/oo-mirror/` | Local PST + SQLite WAL (`<address>.pst` + `<address>.sync`) offline mirror, 12-month window, tombstones, optimistic mutations & outbox | `src/lib.rs` |
 | `crates/oo-html/` | HTML email sanitizer, CSP lock-down, `cid:` → `oo-img` rewrite, CSS beacon & 1×1 pixel filter, dark-mode `@media (prefers-color-scheme: dark)` stripper + `color-scheme: light only` | `src/lib.rs`, `src/image.rs` |
 | `crates/oo-junk/` | Exact 19 OpenOutlook Junk Cleaner / Inbox Cleaner rules, Safe/Blocked lists, From-line keywords, Outlook `.txt` import/export, read-only `.ost` junk list importer, cleaner log | `src/config.rs`, `src/rules.rs`, `src/lists.rs`, `src/lib.rs` |
-| `apps/desktop/src-tauri/` | Tauri v2 backend (`main.rs`, `sync_engine.rs`, `remote_img.rs`, `sample_pst.rs`, `secret_probe.rs`), custom `oo-img` URI scheme, single-instance lock, multi-window capabilities | `src/main.rs`, `build.rs`, `capabilities/*.json` |
+| `apps/desktop/src-tauri/` | Tauri v2 backend (`main.rs`, `sync_engine.rs`, `tray.rs`, `gpu_select.rs`, `remote_img.rs`, `sample_pst.rs`, `secret_probe.rs`), custom `oo-img` URI scheme, single-instance lock, system tray + Unity D-Bus dock badge, Linux multi-GPU binding, multi-window capabilities | `src/main.rs`, `src/tray.rs`, `src/gpu_select.rs`, `build.rs`, `capabilities/*.json` |
 | `apps/desktop/frontend/` | Classic Outlook UI: Main window (`index.html`, `styles.css`, `main.js`, `calendar.js`, `people.js`), Popout Reader (`reader.html`, `reader.js`), WYSIWYG Compose (`compose.html`, `compose.js`), Popout Reminders (`reminders.html`, `reminders.js`) | `index.html`, `styles.css`, `main.js`, `calendar.js`, `people.js`, `compose.js`, `reader.js`, `reminders.js` |
 
 ---
 
-## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 16`)
+## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 27`)
 
 ### Foundation & Spike (`v0.1.0 – v0.1.1`, `Rev 1 – 3`)
 - Statically linked `openpst` + pure-Rust TLS + Tauri v2 multi-window desktop shell.
@@ -170,15 +171,30 @@ The Docker build runs:
   - Authentic 4-column Classic Outlook layout: **My Contacts** folder pane (`list_contact_folders`) + vertical **A–Z (`123`, `a`–`z`) quick-jump bar** + contact list (`Search People`, item count, lazily loaded Microsoft Graph contact photos via `get_contact_photo` validated through `oo_html::validate_image` with colored initials fallback, or full-width sortable table in List mode) + right **Contact Details Card** (`82px` avatar, bold Display Name, **Send Email** → prefills Compose `?to=`, **Schedule Meeting** → opens Calendar Meeting modal prefilled with attendee, **Edit**, **Delete**, and clickable contact details).
   - Draggable **Contact Editor** modal (`#contact-editor-modal`) synced live via Microsoft Graph (`save_contact`, `delete_contact`) and automatically keeping Compose recipient autocomplete up to date.
 
+### UI Polish, Tray New-Mail Indicator, Unity Dock Badge, Windows 11 Cross-Build & Multi-GPU Binding (`v0.1.7`, `Rev 17 – 27`)
+- **UI & Icon Polish (`Rev 17 – 21`):** Updated desktop icons (`32×32`, `128×128`, `128×128@2x`, `icon.ico`, `icon.png`, `app-icon.png`), GNOME hicolor icon cache refresh (`install-linux-user.sh`), reading-pane zoom step/reset controls (`50%–200%`), and search **In Folder** column & reader header.
+- **System Tray New-Mail Indicator (`Rev 22` — `apps/desktop/src-tauri/src/tray.rs`):**
+  - Enabled Tauri v2 `tray-icon` (`libayatana-appindicator3` on Linux; `Recommends: libayatana-appindicator3-1 | libappindicator3-1` in `.deb`).
+  - Tracks brand-new unread Inbox NIDs (`PullStats.imported_unread_nids` across incremental full syncs, 32-second Inbox refresh, manual Send/Receive, and post-send refreshes, skipping brand-new account backfill).
+  - Composites a high-contrast anti-aliased red notification badge with white outline onto the tray icon, updates tooltip + tray menu (`Open Inbox`, `Send / Receive All`, `Clear New Mail Indicator`, `Quit OpenOutlook`), auto-clears on local/remote read, delete, move, or junk, and respects **File → Options → Mail → Message arrival → Show an envelope icon in the taskbar** live.
+- **Linux Unity D-Bus Dock Unread Badge & Cross-Platform Taskbar Badges (`Rev 23` — `tray.rs`):**
+  - Persistent pure-Rust `zbus` session D-Bus publisher emitting `com.canonical.Unity.LauncherEntry.Update` for `application://openoutlook-rust.desktop` (`count: i64`, `count-visible: bool`), keeping the connection open for the app lifetime so Ubuntu Dock retains the green unread count badge until unread Inbox count reaches 0 or the app exits.
+  - Native macOS `set_badge_count` and Windows `set_overlay_icon` support; updates live on startup mount, sync, read/unread toggle (`Ctrl+Q`/`Ctrl+U`), delete, move, junk, and options save.
+- **Windows 11 Standalone Cross-Build (`scripts/build-windows-docker.sh`):**
+  - Reusable Ubuntu 26.04 + MinGW-w64 Docker cross-compiler targeting `x86_64-pc-windows-gnu` with static MinGW linking (zero `libgcc`/`libwinpthread` DLLs), `__USE_MINGW_ANSI_STDIO=1` in `openpst-sys/build.rs`, automatic `WebView2Loader.dll` bundling, and side-by-side `<exe_dir>/openoutlook-oauth.json` lookup in `StoredOAuthConfig::load_with_embedded`.
+- **In-App Linux Multi-GPU Selector & Multi-GPU NVIDIA Protection (`Rev 24 – 27` — `apps/desktop/src-tauri/src/gpu_select.rs`):**
+  - Added **File → Options → Advanced → Display & GPU Rendering** with dynamic GPU dropdown (`Automatic — Default display GPU`, per-GPU slot-independent `pci:vvvv:dddd` / `uuid:GPU-...`, or `System default`), **Disable WebKit DMABUF renderer on multi-GPU NVIDIA / Wayland** toggle, and live active-session GPU status — persisted to `openoutlook-rust-settings.json` (`webkit_gpu_preference`, `webkit_disable_dmabuf_on_nvidia_wayland`) with automatic fallback to the display-connected GPU if a saved GPU is moved or removed.
+  - On multi-GPU NVIDIA workstations (e.g., headless RTX PRO 6000 LLM cards alongside a desktop RTX 5060 Ti), sets `WEBKIT_WEB_RENDER_DEVICE_FILE`, `WEBKIT_DISABLE_DMABUF_RENDERER=1`, and `GDK_BACKEND=x11` (clearing `EGL_PLATFORM=wayland`) before GTK/WebKit starts — avoiding both Ubuntu AppArmor nested-`bwrap` breakage and WebKitGTK 2.48+ Wayland non-DMABUF blank viewports while keeping headless compute/LLM GPUs verified at `0 MiB` in `nvidia-smi`.
+
 ---
 
 ## 5. Remaining Roadmap (What to Build Next)
 
-1. **Phase F (`v0.1.8 / Rev 17`) — Power-User Polish & Cross-Platform Packaging** *(Next recommended phase!)*
+1. **Phase F (`v0.1.8`) — Power-User Polish & Installers** *(Next recommended phase!)*
    - Resizable/movable message-list columns + **Field Chooser** (`openoutlook-rust-view-layout.json`).
    - Configurable keyboard shortcuts (`openoutlook-rust-shortcuts.json`).
-   - Persistent 2 MB rotating `openoutlook.log` + **View Log** window.
-   - Linux Unity D-Bus dock unread badge (`com.canonical.Unity.LauncherEntry.Update`), responsive ribbon collapse, window geometry restore, and Windows 11 + Linux release packaging.
+   - Persistent 2 MB rotating `openoutlook-rust.log` + **View Log** window.
+   - Responsive ribbon collapse, window geometry restore, and Windows 11 MSI/NSIS installer packaging.
 
 ---
 
