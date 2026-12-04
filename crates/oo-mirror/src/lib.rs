@@ -1,0 +1,350 @@
+pub mod error;
+pub mod mirror;
+pub mod sync_db;
+
+pub use error::{MirrorError, Result};
+pub use mirror::{
+    AccountMirror, DEFAULT_SYNC_WINDOW_MONTHS, MAX_MIRROR_ATTACHMENT_BYTES, PullStats,
+    RemoteMirrorAttachment, RemoteMirrorMessage, RemoteMirrorRecipient, sanitize_mirror_stem,
+    sync_window_cutoff_unix, unix_to_filetime,
+};
+pub use sync_db::{
+    MappedFolder, MappedMessage, PendingOp, PendingOpPayload, SYNC_SCHEMA_VERSION, SyncDb,
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use oo_domain::{FlagStatus, FolderRole};
+
+    struct TempDirGuard(PathBuf);
+
+    impl TempDirGuard {
+        fn new(tag: &str) -> Self {
+            static SEQ: AtomicU64 = AtomicU64::new(1);
+            let n = SEQ.fetch_add(1, Ordering::Relaxed);
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let dir = std::env::temp_dir().join(format!(
+                "openoutlook_mirror_{tag}_{}_{}_{}",
+                std::process::id(),
+                n,
+                nanos
+            ));
+            let _ = std::fs::remove_dir_all(&dir);
+            Self(dir)
+        }
+    }
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn now_secs() -> i64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64
+    }
+
+    #[test]
+    fn sanitize_stem_and_time_helpers() {
+        assert_eq!(
+            sanitize_mirror_stem("  User+Tag@Hotmail.COM ").unwrap(),
+            "user_tag@hotmail.com"
+        );
+        assert!(sanitize_mirror_stem("   ").is_err());
+        assert!(sanitize_mirror_stem("..").is_err());
+
+        // 2026-01-01T00:00:00Z = 1767225600 -> roundtrip through openpst::filetime_to_unix
+        let unix = 1_767_225_600i64;
+        let ft = unix_to_filetime(unix);
+        assert_eq!(openpst::filetime_to_unix(ft), unix);
+
+        let cutoff = sync_window_cutoff_unix(unix, 12);
+        assert!(cutoff < unix);
+        assert!(unix - cutoff > 360 * 86_400);
+    }
+
+    #[test]
+    fn full_mirror_pull_optimistic_mutations_tombstones_and_caps() {
+        let tmp = TempDirGuard::new("lifecycle");
+        let now = now_secs();
+
+        let mut mirror = AccountMirror::open_or_create(
+            &tmp.0,
+            "acct-ms-1",
+            "alice@example.com",
+            "Personal Hotmail",
+            DEFAULT_SYNC_WINDOW_MONTHS,
+        )
+        .expect("open_or_create mirror");
+
+        // Second concurrent open on same account must fail due to .lck guard!
+        let lock_err = AccountMirror::open_or_create(
+            &tmp.0,
+            "acct-ms-1",
+            "alice@example.com",
+            "Personal Hotmail",
+            DEFAULT_SYNC_WINDOW_MONTHS,
+        )
+        .err()
+        .expect("second open must fail while locked");
+        assert!(matches!(lock_err, MirrorError::Pst(openpst::Error::Locked { .. })));
+
+        let inbox_nid = mirror
+            .ensure_folder_mapping("graph-inbox", "Inbox", None, FolderRole::Inbox)
+            .expect("map inbox");
+        let archive_nid = mirror
+            .ensure_folder_mapping("graph-archive", "Archive", None, FolderRole::Archive)
+            .expect("map archive");
+        assert_ne!(inbox_nid, archive_nid);
+
+        // Pull 3 messages: 1 recent normal with 1 small + 1 oversized (>25 MB) attachment,
+        // 1 recent unread, and 1 older than 12 months (should be skipped when window enforced).
+        let msg_recent = RemoteMirrorMessage {
+            remote_id: "rm-1".into(),
+            internet_message_id: Some("<rm-1@example.com>".into()),
+            etag: Some("etag-1".into()),
+            subject: "Recent Newsletter".into(),
+            sender_name: "News".into(),
+            sender_email: "news@example.com".into(),
+            body_text: Some("Hello from mirror".into()),
+            body_html: Some("<html><body><p>Hello from mirror</p></body></html>".into()),
+            transport_headers: None,
+            sent_unix: now - 3600,
+            received_unix: now - 3600,
+            importance: 1,
+            is_read: false,
+            flag_status: FlagStatus::None,
+            size_bytes: 2048,
+            recipients: vec![RemoteMirrorRecipient {
+                name: "Alice".into(),
+                email: "alice@example.com".into(),
+                kind: 1,
+            }],
+            attachments: vec![
+                RemoteMirrorAttachment {
+                    filename: "small.txt".into(),
+                    mime: Some("text/plain".into()),
+                    content_id: None,
+                    data: b"hello".to_vec(),
+                    hidden: false,
+                },
+                RemoteMirrorAttachment {
+                    filename: "huge.bin".into(),
+                    mime: Some("application/octet-stream".into()),
+                    content_id: None,
+                    data: vec![0u8; MAX_MIRROR_ATTACHMENT_BYTES + 1],
+                    hidden: false,
+                },
+            ],
+        };
+        let msg_second = RemoteMirrorMessage {
+            remote_id: "rm-2".into(),
+            internet_message_id: Some("<rm-2@example.com>".into()),
+            etag: Some("etag-2".into()),
+            subject: "To Be Deleted".into(),
+            sender_name: "Spam".into(),
+            sender_email: "spam@example.com".into(),
+            body_text: Some("Delete me".into()),
+            body_html: None,
+            transport_headers: None,
+            sent_unix: now - 1800,
+            received_unix: now - 1800,
+            importance: 1,
+            is_read: false,
+            flag_status: FlagStatus::Flagged,
+            size_bytes: 512,
+            recipients: Vec::new(),
+            attachments: Vec::new(),
+        };
+        let msg_old = RemoteMirrorMessage {
+            remote_id: "rm-old".into(),
+            internet_message_id: None,
+            etag: None,
+            subject: "Ancient Mail".into(),
+            sender_name: "Old".into(),
+            sender_email: "old@example.com".into(),
+            body_text: Some("2 years ago".into()),
+            body_html: None,
+            transport_headers: None,
+            sent_unix: now - 700 * 86_400,
+            received_unix: now - 700 * 86_400,
+            importance: 1,
+            is_read: true,
+            flag_status: FlagStatus::None,
+            size_bytes: 256,
+            recipients: Vec::new(),
+            attachments: Vec::new(),
+        };
+
+        let pull1 = mirror
+            .apply_remote_messages("graph-inbox", &[msg_recent.clone(), msg_second.clone(), msg_old], true)
+            .expect("pull1");
+        assert_eq!(pull1.imported, 2);
+        assert_eq!(pull1.skipped_outside_window, 1);
+        assert_eq!(pull1.attachments_skipped_oversize, 1);
+        assert_eq!(mirror.sync_db().message_count().unwrap(), 2);
+
+        // Verify small attachment made it into PST and huge attachment was dropped
+        let mapped1 = mirror
+            .sync_db()
+            .get_message_by_remote_id("rm-1")
+            .unwrap()
+            .expect("rm-1 mapped");
+        {
+            let m = mirror.pst().open_message(mapped1.pst_nid).unwrap();
+            let atts = m.attachments().unwrap();
+            assert_eq!(atts.len(), 1);
+            assert_eq!(atts[0].filename, "small.txt");
+        }
+
+        // Optimistic local mark-read + move rm-1 -> Archive, and delete rm-2
+        let mapped2 = mirror
+            .sync_db()
+            .get_message_by_remote_id("rm-2")
+            .unwrap()
+            .expect("rm-2 mapped");
+        mirror
+            .local_set_state(&[mapped1.pst_nid], Some(true), Some(FlagStatus::Flagged))
+            .expect("local_set_state");
+        mirror
+            .local_move_messages(&[mapped1.pst_nid], "graph-archive")
+            .expect("local_move_messages");
+        mirror
+            .local_delete_messages(&[mapped2.pst_nid], true)
+            .expect("local_delete_messages");
+
+        // Outbox must contain 3 ops in order: SetState, MoveMessage, DeleteMessage
+        let ops = mirror.pending_ops(10).expect("pending_ops");
+        assert_eq!(ops.len(), 3);
+        assert_eq!(ops[0].op_kind, "set_state");
+        assert_eq!(ops[1].op_kind, "move_message");
+        assert_eq!(ops[2].op_kind, "delete_message");
+
+        // Simulate retry failure then success on op 0
+        mirror.mark_op_failed(ops[0].id, "HTTP 429").unwrap();
+        let after_fail = mirror.pending_ops(1).unwrap();
+        assert_eq!(after_fail[0].attempts, 1);
+        assert_eq!(after_fail[0].last_error.as_deref(), Some("HTTP 429"));
+        for op in &ops {
+            mirror.mark_op_done(op.id).unwrap();
+        }
+        assert!(mirror.pending_ops(10).unwrap().is_empty());
+
+        // Re-pulling rm-2 must NOT resurrect it because it's tombstoned!
+        let pull2 = mirror
+            .apply_remote_messages("graph-inbox", &[msg_second], true)
+            .expect("pull2");
+        assert_eq!(pull2.imported, 0);
+        assert_eq!(pull2.skipped_tombstoned, 1);
+
+        // Server-side update on rm-1 (mark unread again) updates existing PST row cleanly
+        let mut msg1_server_unread = msg_recent;
+        msg1_server_unread.is_read = false;
+        let pull3 = mirror
+            .apply_remote_messages("graph-archive", &[msg1_server_unread], true)
+            .expect("pull3");
+        assert_eq!(pull3.imported, 0);
+        assert_eq!(pull3.updated_existing, 1);
+
+        // SCANPST-equivalent integrity check on the mirrored PST must have 0 problems!
+        let (rep, txt) = mirror.check_pst().expect("check_pst");
+        assert_eq!(rep.problems, 0, "mirror PST check problems:\n{txt}");
+
+        // Drop releases .lck, allowing a clean reopen
+        drop(mirror);
+        let reopened = AccountMirror::open_or_create(
+            &tmp.0,
+            "acct-ms-1",
+            "alice@example.com",
+            "Personal Hotmail",
+            DEFAULT_SYNC_WINDOW_MONTHS,
+        )
+        .expect("reopen mirror");
+        assert_eq!(reopened.sync_db().message_count().unwrap(), 1);
+    }
+
+    #[test]
+    fn graph_move_reassigned_remote_id_does_not_duplicate_message() {
+        let tmp = TempDirGuard::new("graph_move_dedup");
+        let mut mirror = AccountMirror::open_or_create(
+            &tmp.0,
+            "acct-ms-2",
+            "user@hotmail.com",
+            "Hotmail",
+            DEFAULT_SYNC_WINDOW_MONTHS,
+        )
+        .expect("open_or_create");
+        let _inbox_nid = mirror
+            .ensure_folder_mapping("inbox-id", "Inbox", None, FolderRole::Inbox)
+            .unwrap();
+        let active_nid = mirror
+            .ensure_folder_mapping("active-id", "Active_emails", None, FolderRole::Custom)
+            .unwrap();
+
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        let orig = RemoteMirrorMessage {
+            remote_id: "graph-old-id".into(),
+            internet_message_id: Some("<unique-123@gmail.com>".into()),
+            etag: None,
+            subject: "Re: test msg".into(),
+            sender_name: "Bob".into(),
+            sender_email: "bob@example.com".into(),
+            body_text: Some("hello".into()),
+            body_html: None,
+            transport_headers: None,
+            sent_unix: now - 60,
+            received_unix: now - 60,
+            importance: 1,
+            is_read: true,
+            flag_status: FlagStatus::None,
+            size_bytes: 512,
+            recipients: Vec::new(),
+            attachments: Vec::new(),
+        };
+        mirror
+            .apply_remote_messages("inbox-id", std::slice::from_ref(&orig), true)
+            .unwrap();
+        let mapped = mirror
+            .sync_db()
+            .get_message_by_remote_id("graph-old-id")
+            .unwrap()
+            .unwrap();
+
+        // User moves locally to Active_emails
+        mirror
+            .local_move_messages(&[mapped.pst_nid], "active-id")
+            .unwrap();
+
+        // Exchange Online returns the moved message under a brand-new Graph ID during next sync
+        let mut moved_from_server = orig;
+        moved_from_server.remote_id = "graph-brand-new-id".into();
+        let stats = mirror
+            .apply_remote_messages("active-id", &[moved_from_server], true)
+            .unwrap();
+
+        assert_eq!(stats.imported, 0, "must NOT import a duplicate copy");
+        assert_eq!(mirror.pst().messages(active_nid).unwrap().len(), 1);
+        assert!(
+            mirror
+                .sync_db()
+                .get_message_by_remote_id("graph-brand-new-id")
+                .unwrap()
+                .is_some(),
+            "remote_id must be rebound to the new Graph ID"
+        );
+    }
+}

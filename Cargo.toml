@@ -1,0 +1,47 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/openpst-sys",
+    "crates/openpst",
+    "crates/oo-html",
+    "crates/oo-domain",
+    "crates/oo-auth",
+    "crates/oo-mirror",
+    "crates/oo-graph",
+    "crates/oo-gmail",
+    "crates/oo-junk",
+    "apps/desktop/src-tauri",
+]
+
+[workspace.package]
+version = "0.1.7"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+openpst-sys = { path = "crates/openpst-sys" }
+openpst = { path = "crates/openpst" }
+oo-html = { path = "crates/oo-html" }
+oo-domain = { path = "crates/oo-domain" }
+oo-auth = { path = "crates/oo-auth" }
+oo-mirror = { path = "crates/oo-mirror" }
+oo-graph = { path = "crates/oo-graph" }
+oo-gmail = { path = "crates/oo-gmail" }
+oo-junk = { path = "crates/oo-junk" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+base64 = "0.22"
+regex = "1"
+url = "2"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+all = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

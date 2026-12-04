@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Message — OpenOutlook</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="compose-body-root">
+  <!-- CLASSIC OUTLOOK MESSAGE READER RIBBON -->
+  <section class="ribbon-shell" aria-label="Message Ribbon" style="padding-top:4px;">
+    <div class="ribbon-tabs">
+      <button class="ribbon-tab active" type="button">Message</button>
+    </div>
+
+    <div class="ribbon-card">
+      <div class="ribbon-panel">
+        <div class="ribbon-group">
+          <div class="ribbon-group-body">
+            <button id="r-reply" class="rib-lg" type="button" title="Reply">
+              <svg class="ic ic-lg ic-purple" viewBox="0 0 24 24"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>
+              <span>Reply</span>
+            </button>
+            <button id="r-reply-all" class="rib-lg" type="button" title="Reply All">
+              <svg class="ic ic-lg ic-purple" viewBox="0 0 24 24"><polyline points="7 17 2 12 7 7"/><polyline points="13 17 8 12 13 7"/><path d="M22 18v-2a4 4 0 0 0-4-4H8"/></svg>
+              <span>Reply All</span>
+            </button>
+            <button id="r-forward" class="rib-lg" type="button" title="Forward">
+              <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><polyline points="15 17 20 12 15 7"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/></svg>
+              <span>Forward</span>
+            </button>
+          </div>
+          <div class="ribbon-group-label">Respond</div>
+        </div>
+
+        <div class="ribbon-group">
+          <div class="ribbon-group-body">
+            <button id="r-delete" class="rib-lg" type="button" title="Delete message">
+              <svg class="ic ic-lg ic-red" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+              <span>Delete</span>
+            </button>
+            <button id="r-export-eml" class="rib-lg" type="button" title="Export message as .eml">
+              <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>Export<br>EML</span>
+            </button>
+          </div>
+          <div class="ribbon-group-label">Actions</div>
+        </div>
+
+        <div class="ribbon-group">
+          <div class="ribbon-group-body">
+            <button id="r-plaintext" class="rib-lg" type="button" title="Toggle Plain Text / HTML">
+              <svg class="ic ic-lg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+              <span>Plain<br>Text</span>
+            </button>
+            <button id="r-close" class="rib-lg" type="button" title="Close window (Esc)">
+              <svg class="ic ic-lg" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              <span>Close</span>
+            </button>
+          </div>
+          <div class="ribbon-group-label">View</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="reader-header" style="border-top:1px solid var(--border);">
+    <div class="reader-subject-row">
+      <div class="reader-subject" id="r-subject">Loading…</div>
+    </div>
+    <div class="reader-sender-row">
+      <div class="sender-identity">
+        <div id="r-avatar" class="sender-avatar">?</div>
+        <div class="sender-lines">
+          <div id="r-from" class="sender-name-line"></div>
+          <div class="sender-to-line">To: <span id="r-to"></span></div>
+        </div>
+      </div>
+      <div id="r-date" class="reader-date-right"></div>
+    </div>
+    <div id="r-attachments" class="reader-attachments hidden"></div>
+    <div id="r-trust-banner" class="infobar infobar-warn hidden">
+      <span id="r-trust-text">External images were blocked.</span>
+      <div class="infobar-actions">
+        <button id="r-load-ext" class="btn btn-small" type="button">Download Pictures</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="reader-body-wrap">
+    <iframe id="r-frame" class="reader-frame" sandbox="" referrerpolicy="no-referrer" title="Popout message body"></iframe>
+    <pre id="r-plain" class="reader-plaintext hidden"></pre>
+  </div>
+
+  <footer class="status-bar">
+    <div id="r-status" class="status-left">Loading message…</div>
+    <div class="status-right">OpenOutlook Reader</div>
+  </footer>
+
+  <div id="popup-menu" class="popup-menu hidden" role="menu"></div>
+  <script src="reader.js"></script>
+</body>
+</html>

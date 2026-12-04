@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Default capability for main and compose windows in the OpenOutlookRust spike","local":true,"windows":["main","compose-*"],"permissions":["core:default","core:event:default","core:window:default","dialog:allow-open","opener:allow-open-url"]}}

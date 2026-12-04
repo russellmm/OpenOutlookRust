@@ -1,0 +1,23 @@
+[package]
+name = "oo-graph"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Microsoft Graph Mail ($batch, delta, PR_MESSAGE_SIZE, MIME), Calendar, and Contacts client for OpenOutlookRust"
+
+[dependencies]
+oo-domain = { workspace = true }
+oo-mirror = { workspace = true }
+base64 = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+url = { workspace = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "io-util"] }
+
+[lints]
+workspace = true

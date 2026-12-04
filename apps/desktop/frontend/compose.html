@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Message — OpenOutlook</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="compose-body-root">
+  <!-- CLASSIC OUTLOOK 4-TAB COMPOSE RIBBON -->
+  <section class="ribbon-shell" aria-label="Compose Ribbon" style="padding-top:4px;">
+    <div class="ribbon-tabs" role="tablist">
+      <button class="ribbon-tab active" type="button" data-compose-tab="message" role="tab" aria-selected="true">Message</button>
+      <button class="ribbon-tab" type="button" data-compose-tab="insert" role="tab" aria-selected="false">Insert</button>
+      <button class="ribbon-tab" type="button" data-compose-tab="format" role="tab" aria-selected="false">Format Text</button>
+      <button class="ribbon-tab" type="button" data-compose-tab="options" role="tab" aria-selected="false">Options</button>
+    </div>
+
+    <div class="ribbon-card compose-toolbar">
+      <!-- MESSAGE TAB -->
+      <div class="ribbon-panel" id="cr-message">
+        <div class="ribbon-group">
+          <div class="ribbon-group-body">
+            <button id="btn-save-draft" class="rib-lg" type="button" title="Save Draft to mailbox & server (Ctrl+S)">
+              <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+              <span>Save<br>Draft</span>
+            </button>
+            <button id="btn-discard" class="rib-lg" type="button" title="Close without sending">
+              <svg class="ic ic-lg ic-red" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+              <span>Discard</span>
+            </button>
+          </div>
+          <div class="ribbon-group-label">Actions</div>
+        </div>
+
+        <div class="ribbon-group">
+          <div class="ribbon-group-body" style="align-items:center;gap:4px;">
+            <div class="rib-stack">
+              <div class="compose-fmt-row">
+                <select id="fmt-font" class="compose-select html-only" title="Font Family">
+                  <option value="Calibri">Calibri</option>
+                  <option value="Aptos">Aptos</option>
+                  <option value="Arial">Arial</option>
+                  <option value="Segoe UI">Segoe UI</option>
+                  <option value="Cambria">Cambria</option>
+                  <option value="Georgia">Georgia</option>
+                  <option value="Tahoma">Tahoma</option>
+                  <option value="Times New Roman">Times New Roman</option>
+                  <option value="Verdana">Verdana</option>
+                  <option value="Courier New">Courier New</option>
+                </select>
+                <select id="fmt-size" class="compose-select compose-select-sm html-only" title="Font Size (pt)">
+                  <option value="8">8</option>
+                  <option value="9">9</option>
+                  <option value="10">10</option>
+                  <option value="11" selected>11</option>
+                  <option value="12">12</option>
+                  <option value="14">14</option>
+                  <option value="16">16</option>
+                  <option value="18">18</option>
+                  <option value="20">20</option>
+                  <option value="24">24</option>
+                  <option value="28">28</option>
+                  <option value="36">36</option>
+                </select>
+                <button class="btn btn-small html-only" type="button" data-font-step="1" title="Increase Font Size">A&#9652;</button>
+                <button class="btn btn-small html-only" type="button" data-font-step="-1" title="Decrease Font Size">A&#9662;</button>
+                <button class="btn btn-small html-only" type="button" data-cmd="removeFormat" title="Clear All Formatting">Clear</button>
+              </div>
+              <div class="compose-fmt-row" style="margin-top:3px;">
+                <button class="btn btn-small html-only" type="button" data-cmd="bold" title="Bold (Ctrl+B)"><strong>B</strong></button>
+                <button class="btn btn-small html-only" type="button" data-cmd="italic" title="Italic (Ctrl+I)"><em>I</em></button>
+                <button class="btn btn-small html-only" type="button" data-cmd="underline" title="Underline (Ctrl+U)"><u>U</u></button>
+                <button class="btn btn-small html-only" type="button" data-cmd="strikeThrough" title="Strikethrough"><s>S</s></button>
+                <label class="btn btn-small html-only compose-color-btn" title="Text Highlight Color">
+                  <span style="background:#fff59d;color:#111;padding:0 3px;border-radius:2px;font-weight:700;">ab</span>
+                  <input id="hl-picker" type="color" value="#ffff00" class="compose-color-input">
+                </label>
+                <label class="btn btn-small html-only compose-color-btn" title="Font Color">
+                  <span style="font-weight:700;border-bottom:2px solid #0f6cbd;line-height:1.1;">A</span>
+                  <input id="color-picker" type="color" value="#0f6cbd" class="compose-color-input">
+                </label>
+                <span class="compose-vsep"></span>
+                <button class="btn btn-small html-only" type="button" data-cmd="insertUnorderedList" title="Bulleted List">&bull;</button>
+                <button class="btn btn-small html-only" type="button" data-cmd="insertOrderedList" title="Numbered List">1.</button>
+                <button class="btn btn-small html-only" type="button" data-cmd="outdent" title="Decrease Indent">&#8676;</button>
+                <button class="btn btn-small html-only" type="button" data-cmd="indent" title="Increase Indent">&#8677;</button>
+                <button class="btn btn-small html-only" type="button" data-cmd="justifyLeft" title="Align Left">&#8801;</button>
+                <button class="btn btn-small html-only" type="button" data-cmd="justifyCenter" title="Center">&#8803;</button>
+                <button class="btn btn-small html-only" type="button" data-cmd="justifyRight" title="Align Right">&#8802;</button>
+              </div>
+            </div>
+          </div>
+          <div class="ribbon-group-label">Basic Text</div>
+        </div>
+
+        <div class="ribbon-group">
+          <div class="ribbon-group-body">
+            <button id="btn-address-book" class="rib-lg" type="button" data-action="address-book" title="Select Names from Contacts &amp; Recent Recipients">
+              <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><circle cx="12" cy="9" r="2.2"/><path d="M9 14c.6-1.5 1.8-2.2 3-2.2s2.4.7 3 2.2"/></svg>
+              <span>Address<br>Book</span>
+            </button>
+            <button id="btn-check-names" class="rib-lg" type="button" data-action="check-names" title="Resolve display names to email addresses (Ctrl+K)">
+              <svg class="ic ic-lg ic-green" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg>
+              <span>Check<br>Names</span>
+            </button>
+          </div>
+          <div class="ribbon-group-label">Names</div>
+        </div>
+
+        <div class="ribbon-group">
+          <div class="ribbon-group-body">
+            <button id="btn-attach-file" class="rib-lg" type="button" data-action="attach-file" title="Attach file(s) from disk">
+              <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+              <span>Attach<br>File</span>
+            </button>
+            <label class="rib-lg html-only" style="cursor:pointer;" title="Insert Inline Image from disk">
+              <svg class="ic ic-lg ic-green" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              <span>Inline<br>Picture</span>
+              <input id="input-img" type="file" accept="image/png,image/jpeg,image/gif,image/webp" class="hidden">
+            </label>
+            <button id="btn-insert-sig" class="rib-lg" type="button" data-action="insert-sig" title="Insert default signature">
+              <svg class="ic ic-lg" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+              <span>Signature</span>
+            </button>
+          </div>
+          <div class="ribbon-group-label">Include</div>
+        </div>
+      </div>
+
+      <!-- INSERT TAB -->
+      <div class="ribbon-panel hidden" id="cr-insert">
+        <div class="ribbon-group">
+          <div class="ribbon-group-body">
+            <button class="rib-lg" type="button" data-action="attach-file" title="Attach file(s) from disk">
+              <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+              <span>Attach<br>File</span>
+            </button>
+            <button class="rib-lg" type="button" data-action="insert-sig" title="Insert default signature">
+              <svg class="ic ic-lg" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+              <span>Signature</span>
+            </button>
+          </div>
+          <div class="ribbon-group-label">Include</div>
+        </div>
+
+        <div class="ribbon-group">
+          <div class="ribbon-group-body">
+            <button id="btn-insert-table" class="rib-lg html-only" type="button" title="Insert a formatted table">
+              <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+              <span>Table</span>
+            </button>
+          </div>
+          <div class="ribbon-group-label">Tables</div>
+        </div>
+
+        <div class="ribbon-group">
+          <div class="ribbon-group-body">
+            <button class="rib-lg html-only" type="button" data-action="inline-img" title="Insert Inline Picture from disk">
+              <svg class="ic ic-lg ic-green" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              <span>Pictures</span>
+            </button>
+          </div>
+          <div class="ribbon-group-label">Illustrations</div>
+        </div>
+
+        <div class="ribbon-group">
+          <div class="ribbon-group-body">
+            <button id="btn-link" class="rib-lg html-only" type="button" title="Insert Hyperlink (http/https/mailto)">
+              <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+              <span>Link</span>
+            </button>
+          </div>
+          <div class="ribbon-group-label">Links</div>
+        </div>
+
+        <div class="ribbon-group">
+          <div class="ribbon-group-body">
+            <button id="btn-insert-hr" class="rib-lg html-only" type="button" title="Insert Horizontal Line">
+              <svg class="ic ic-lg" viewBox="0 0 24 24"><line x1="3" y1="12" x2="21" y2="12" stroke-width="2.5"/></svg>
+              <span>Horizontal<br>Line</span>
+            </button>
+            <button id="btn-insert-datetime" class="rib-lg" type="button" title="Insert Current Date &amp; Time">
+              <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              <span>Date &amp;<br>Time</span>
+            </button>
+          </div>
+          <div class="ribbon-group-label">Text</div>
+        </div>
+      </div>
+
+      <!-- FORMAT TEXT TAB -->
+      <div class="ribbon-panel hidden" id="cr-format">
+        <div class="ribbon-group">
+          <div class="ribbon-group-body">
+            <button id="btn-fmt-html" class="rib-lg pressed" type="button" title="Format message as rich HTML">
+              <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h14"/></svg>
+              <span>HTML</span>
+            </button>
+            <button id="btn-fmt-plain" class="rib-lg" type="button" title="Format message as Plain Text">
+              <svg class="ic ic-lg" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h12"/></svg>
+              <span>Plain<br>Text</span>
+            </button>
+          </div>
+          <div class="ribbon-group-label">Format</div>
+        </div>
+
+        <div class="ribbon-group">
+          <div class="ribbon-group-body" style="align-items:center;gap:4px;">
+            <div class="rib-stack">
+              <div class="compose-fmt-row">
+                <select id="fmt-font-2" class="compose-select html-only" title="Font Family">
+                  <option value="Calibri">Calibri</option>
+                  <option value="Aptos">Aptos</option>
+                  <option value="Arial">Arial</option>
+                  <option value="Segoe UI">Segoe UI</option>
+                  <option value="Cambria">Cambria</option>
+                  <option value="Georgia">Georgia</option>
+                  <option value="Tahoma">Tahoma</option>
+                  <option value="Times New Roman">Times New Roman</option>
+                  <option value="Verdana">Verdana</option>
+                  <option value="Courier New">Courier New</option>
+                </select>
+                <select id="fmt-size-2" class="compose-select compose-select-sm html-only" title="Font Size (pt)">
+                  <option value="8">8</option>
+                  <option value="9">9</option>
+                  <option value="10">10</option>
+                  <option value="11" selected>11</option>
+                  <option value="12">12</option>
+                  <option value="14">14</option>
+                  <option value="16">16</option>
+                  <option value="18">18</option>
+                  <option value="20">20</option>
+                  <option value="24">24</option>
+                  <option value="28">28</option>
+                  <option value="36">36</option>
+                </select>
+                <button class="btn btn-small html-only" type="button" data-cmd="subscript" title="Subscript">x<sub>2</sub></button>
+                <button class="btn btn-small html-only" type="button" data-cmd="superscript" title="Superscript">x<sup>2</sup></button>
+              </div>
+              <div class="compose-fmt-row" style="margin-top:3px;">
+                <button class="btn btn-small html-only" type="button" data-cmd="bold" title="Bold (Ctrl+B)"><strong>B</strong></button>
+                <button class="btn btn-small html-only" type="button" data-cmd="italic" title="Italic (Ctrl+I)"><em>I</em></button>
+                <button class="btn btn-small html-only" type="button" data-cmd="underline" title="Underline (Ctrl+U)"><u>U</u></button>
+                <button class="btn btn-small html-only" type="button" data-cmd="strikeThrough" title="Strikethrough"><s>S</s></button>
+                <label class="btn btn-small html-only compose-color-btn" title="Text Highlight Color">
+                  <span style="background:#fff59d;color:#111;padding:0 3px;border-radius:2px;font-weight:700;">ab</span>
+                  <input id="hl-picker-2" type="color" value="#ffff00" class="compose-color-input">
+                </label>
+                <label class="btn btn-small html-only compose-color-btn" title="Font Color">
+                  <span style="font-weight:700;border-bottom:2px solid #0f6cbd;line-height:1.1;">A</span>
+                  <input id="color-picker-2" type="color" value="#0f6cbd" class="compose-color-input">
+                </label>
+                <button class="btn btn-small html-only" type="button" data-cmd="removeFormat" title="Clear Formatting">Clear</button>
+              </div>
+            </div>
+          </div>
+          <div class="ribbon-group-label">Font</div>
+        </div>
+
+        <div class="ribbon-group">
+          <div class="ribbon-group-body" style="align-items:center;gap:4px;">
+            <div class="rib-stack">
+              <div class="compose-fmt-row">
+                <button class="btn btn-small html-only" type="button" data-cmd="insertUnorderedList" title="Bullets">&bull; List</button>
+                <button class="btn btn-small html-only" type="button" data-cmd="insertOrderedList" title="Numbering">1. List</button>
+                <button class="btn btn-small html-only" type="button" data-cmd="outdent" title="Decrease Indent">&#8676;</button>
+                <button class="btn btn-small html-only" type="button" data-cmd="indent" title="Increase Indent">&#8677;</button>
+              </div>
+              <div class="compose-fmt-row" style="margin-top:3px;">
+                <button class="btn btn-small html-only" type="button" data-cmd="justifyLeft" title="Align Left">Left</button>
+                <button class="btn btn-small html-only" type="button" data-cmd="justifyCenter" title="Center">Center</button>
+                <button class="btn btn-small html-only" type="button" data-cmd="justifyRight" title="Align Right">Right</button>
+                <button class="btn btn-small html-only" type="button" data-cmd="justifyFull" title="Justify">Justify</button>
+              </div>
+            </div>
+          </div>
+          <div class="ribbon-group-label">Paragraph</div>
+        </div>
+
+        <div class="ribbon-group">
+          <div class="ribbon-group-body" style="align-items:center;gap:4px;">
+            <div class="rib-stack">
+              <div class="compose-fmt-row">
+                <button class="btn btn-small html-only" type="button" data-style="p" title="Normal paragraph">Normal</button>
+                <button class="btn btn-small html-only" type="button" data-style="h1" title="Heading 1"><strong>H1</strong></button>
+                <button class="btn btn-small html-only" type="button" data-style="h2" title="Heading 2"><strong>H2</strong></button>
+                <button class="btn btn-small html-only" type="button" data-style="h3" title="Heading 3"><strong>H3</strong></button>
+              </div>
+              <div class="compose-fmt-row" style="margin-top:3px;">
+                <button class="btn btn-small html-only" type="button" data-style="blockquote" title="Quote block">&#10077; Quote</button>
+                <button class="btn btn-small html-only" type="button" data-style="pre" title="Monospace code block">&lt;/&gt; Code</button>
+              </div>
+            </div>
+          </div>
+          <div class="ribbon-group-label">Styles</div>
+        </div>
+
+        <div class="ribbon-group">
+          <div class="ribbon-group-body">
+            <button id="btn-toggle-html" class="rib-lg html-only" type="button" title="Inspect raw HTML source">
+              <svg class="ic ic-lg" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+              <span>HTML<br>Source</span>
+            </button>
+          </div>
+          <div class="ribbon-group-label">View</div>
+        </div>
+      </div>
+
+      <!-- OPTIONS TAB -->
+      <div class="ribbon-panel hidden" id="cr-options">
+        <div class="ribbon-group">
+          <div class="ribbon-group-body">
+            <button id="btn-toggle-bcc" class="rib-lg" type="button" title="Show or hide the Bcc recipient row">
+              <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              <span>Bcc</span>
+            </button>
+          </div>
+          <div class="ribbon-group-label">Show Fields</div>
+        </div>
+
+        <div class="ribbon-group">
+          <div class="ribbon-group-body">
+            <button id="btn-imp-high" class="rib-lg" type="button" title="Mark this message as High Importance">
+              <svg class="ic ic-lg ic-red" viewBox="0 0 24 24"><line x1="12" y1="4" x2="12" y2="15" stroke-width="2.6"/><circle cx="12" cy="19.5" r="1.4" fill="currentColor"/></svg>
+              <span>High<br>Importance</span>
+            </button>
+            <button id="btn-imp-low" class="rib-lg" type="button" title="Mark this message as Low Importance">
+              <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="7 14 12 19 17 14"/></svg>
+              <span>Low<br>Importance</span>
+            </button>
+          </div>
+          <div class="ribbon-group-label">Importance</div>
+        </div>
+
+        <div class="ribbon-group">
+          <div class="ribbon-group-body">
+            <button class="rib-lg" type="button" data-action="check-names" title="Resolve display names (Ctrl+K)">
+              <svg class="ic ic-lg ic-green" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg>
+              <span>Check<br>Names</span>
+            </button>
+            <button class="rib-lg" type="button" data-action="address-book" title="Open Select Names: Contacts">
+              <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+              <span>Address<br>Book</span>
+            </button>
+          </div>
+          <div class="ribbon-group-label">Names</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CLASSIC OUTLOOK HEADER: TALL LEFT SEND BUTTON + FROM / TO / CC / BCC / SUBJECT / ATTACHED -->
+  <section class="compose-header-grid">
+    <button id="btn-send" class="outlook-send-btn" type="button" title="Send message (Ctrl+Enter)">
+      <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+      <span>Send</span>
+    </button>
+
+    <div class="compose-addr-rows">
+      <div class="compose-addr-row">
+        <span class="addr-label-btn addr-label-static">From</span>
+        <select id="f-account" title="Choose sending account">
+          <option value="">Offline Sample Mailbox (Sent Items)</option>
+        </select>
+        <span id="imp-badge" class="compose-imp-badge hidden"></span>
+        <button id="btn-quick-bcc" class="btn btn-small" type="button" title="Show/Hide Bcc field">Bcc</button>
+      </div>
+      <div class="compose-addr-row">
+        <button id="btn-pick-to" class="addr-label-btn" type="button" title="Select To recipients from Address Book">To…</button>
+        <input id="f-to" type="text" autocomplete="off" spellcheck="false" placeholder="Type a name or email address…">
+      </div>
+      <div class="compose-addr-row">
+        <button id="btn-pick-cc" class="addr-label-btn" type="button" title="Select Cc recipients from Address Book">Cc…</button>
+        <input id="f-cc" type="text" autocomplete="off" spellcheck="false" placeholder="Optional Cc recipients">
+      </div>
+      <div class="compose-addr-row hidden" id="row-bcc">
+        <button id="btn-pick-bcc" class="addr-label-btn" type="button" title="Select Bcc recipients from Address Book">Bcc…</button>
+        <input id="f-bcc" type="text" autocomplete="off" spellcheck="false" placeholder="Blind carbon copy recipients">
+      </div>
+      <div class="compose-addr-row">
+        <span class="addr-label-plain">Subject</span>
+        <input id="f-subject" type="text" placeholder="Add a subject">
+      </div>
+      <div class="compose-addr-row compose-att-row hidden" id="row-attachments">
+        <span class="addr-label-plain">Attached</span>
+        <div id="compose-att-list" class="compose-att-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- WYSIWYG HTML / PLAIN TEXT MESSAGE BODY -->
+  <main class="compose-editor-wrap" id="compose-editor-wrap">
+    <div id="editor" class="compose-editor" contenteditable="true" spellcheck="true">
+      <div><br></div>
+    </div>
+    <textarea id="plain-editor" class="compose-plain-editor hidden" spellcheck="true" placeholder="Type your plain-text message…"></textarea>
+    <pre id="html-preview" class="compose-html-preview hidden"></pre>
+    <div id="compose-drop-overlay" class="compose-drop-overlay hidden">
+      <div class="compose-drop-card">Drop files here to attach to this message</div>
+    </div>
+  </main>
+
+  <footer class="status-bar">
+    <div id="status-left" class="status-left">Ready — Ctrl+K to Check Names, drag files to attach, or Ctrl+V to paste screenshots</div>
+    <div id="status-right" class="status-right">HTML Format</div>
+  </footer>
+
+  <!-- RECIPIENT AUTOCOMPLETE DROPDOWN -->
+  <div id="recip-suggest-popup" class="recip-suggest-popup hidden" role="listbox" aria-label="Recipient suggestions"></div>
+
+  <!-- SELECT NAMES: CONTACTS MODAL -->
+  <div id="select-names-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="sn-title">
+    <div class="modal-card select-names-card">
+      <div class="modal-header">
+        <strong id="sn-title">Select Names: Contacts</strong>
+        <button type="button" class="btn btn-small" id="btn-sn-close" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body select-names-body">
+        <div class="sn-top-bar">
+          <div class="sn-search-group">
+            <div class="sn-search-radios">
+              <span class="sn-label">Search:</span>
+              <label><input type="radio" name="sn-mode" value="all" checked> All columns</label>
+              <label><input type="radio" name="sn-mode" value="name"> Name only</label>
+            </div>
+            <div class="sn-search-input-row">
+              <input id="sn-search" type="text" placeholder="Filter by name or email…">
+              <button type="button" class="btn btn-small" id="btn-sn-clear" title="Clear search">✕</button>
+            </div>
+          </div>
+          <div class="sn-book-group">
+            <label class="sn-label" for="sn-book">Address Book:</label>
+            <select id="sn-book">
+              <option value="contacts">Contacts</option>
+              <option value="recent">Recent recipients</option>
+              <option value="all">All Contacts &amp; Recent</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="sn-list-wrap">
+          <div class="sn-list-header">
+            <span>Name</span>
+            <span>Display Name</span>
+            <span>Email Address</span>
+          </div>
+          <div id="sn-list" class="sn-list" tabindex="0"></div>
+        </div>
+
+        <div class="sn-fields-grid">
+          <button type="button" class="btn btn-small sn-add-btn" data-sn-target="to">To -&gt;</button>
+          <input id="sn-to" type="text" autocomplete="off">
+          <button type="button" class="btn btn-small sn-add-btn" data-sn-target="cc">Cc -&gt;</button>
+          <input id="sn-cc" type="text" autocomplete="off">
+          <button type="button" class="btn btn-small sn-add-btn" data-sn-target="bcc">Bcc -&gt;</button>
+          <input id="sn-bcc" type="text" autocomplete="off">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span id="sn-count" class="muted" style="margin-right:auto;font-size:12px;"></span>
+        <button type="button" class="btn btn-primary" id="btn-sn-ok">OK</button>
+        <button type="button" class="btn" id="btn-sn-cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CHECK NAMES RESOLUTION MODAL -->
+  <div id="check-names-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cn-title">
+    <div class="modal-card" style="width:min(560px,94vw);">
+      <div class="modal-header">
+        <strong id="cn-title">Check Names</strong>
+        <button type="button" class="btn btn-small" id="btn-cn-close" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" id="cn-body" style="max-height:60vh;overflow-y:auto;"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn" id="btn-cn-addrbook">Address Book…</button>
+        <button type="button" class="btn btn-primary" id="btn-cn-done">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- INSERT TABLE MODAL -->
+  <div id="insert-table-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="it-title">
+    <div class="modal-card" style="width:320px;">
+      <div class="modal-header">
+        <strong id="it-title">Insert Table</strong>
+        <button type="button" class="btn btn-small" id="btn-it-close" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;">
+        <label style="display:flex;justify-content:space-between;align-items:center;font-size:13px;">
+          <span>Number of columns:</span>
+          <input id="it-cols" type="number" min="1" max="10" value="3" style="width:74px;padding:4px 6px;">
+        </label>
+        <label style="display:flex;justify-content:space-between;align-items:center;font-size:13px;">
+          <span>Number of rows:</span>
+          <input id="it-rows" type="number" min="1" max="20" value="3" style="width:74px;padding:4px 6px;">
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px;">
+          <input id="it-header" type="checkbox" checked> Include shaded header row
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" id="btn-it-ok">Insert</button>
+        <button type="button" class="btn" id="btn-it-cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="compose.js"></script>
+</body>
+</html>

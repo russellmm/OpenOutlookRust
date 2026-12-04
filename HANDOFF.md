@@ -1,0 +1,190 @@
+# OpenOutlookRust — Project Status & Reboot Handoff
+
+**Last Updated:** 2026-12-03  
+**Current Version:** `v0.1.7 (Rev 16)`  
+**Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
+**Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
+**Built Linux Package:** `dist/openoutlook-rust_0.1.7_amd64.deb` (6.8 MB, gitignored)
+
+---
+
+## 1. Executive Summary
+
+`OpenOutlookRust` is a daily-driver desktop email client built with **Rust + statically linked C11 `openpst` + Tauri v2 (WebKitGTK on Linux / WebView2 on Windows)** delivering Classic Microsoft Outlook GUI fidelity and feature parity with the original Avalonia `OpenOutlook`.
+
+- **Zero runtime `.so`/`.dll` engine dependencies:** All 21 C11 files of `native/openpst` are statically compiled into the Rust binary via `openpst-sys`.
+- **Zero OpenSSL runtime dependency:** Pure-Rust TLS (`rustls` + `oo7` `native_crypto`).
+- **All 10 workspace crates compile with zero Clippy warnings (`-D warnings`) and 49/49 passing unit tests.**
+- **Strict isolation from original Avalonia `OpenOutlook`:** All Rust config files live under `~/.config/OpenOutlook/openoutlook-rust-*.json` so original `settings.json`, `options.json`, `reminders-state.json`, `recent-recipients.json`, `folder-order.json`, and `junk-*.json` are never overwritten (read-only import buttons are provided).
+
+---
+
+## 2. How to Resume After Reboot
+
+### Launch the Installed App Immediately
+Launch **OpenOutlook Rust** from your **Apps menu**, or run directly from the installed path:
+```bash
+~/.local/bin/openoutlook-desktop
+```
+> **Permanent Install & Upgrade Convention:** `scripts/install-linux-user.sh` installs the binary to `~/.local/bin/openoutlook-desktop`, icons to `~/.local/share/icons/hicolor/*/apps/openoutlook-desktop.png`, and the Apps menu shortcut to `~/.local/share/applications/openoutlook-rust.desktop`. `scripts/build-linux-docker.sh all` automatically upgrades this installation in-place on every build!
+
+### Rebuild, Test, Lint, Package & Auto-Install (Docker — Never Touch Host `apt`)
+```bash
+for f in main.js calendar.js people.js reminders.js compose.js reader.js; do
+  node --check "apps/desktop/frontend/$f"
+done
+bash scripts/build-linux-docker.sh all
+```
+The Docker build runs:
+1. `cargo test --workspace` (49 unit tests)
+2. `cargo clippy --workspace --all-targets -- -D warnings`
+3. `cargo build --release -p openoutlook-desktop`
+4. Static `libopenpst` link check + zero-OpenSSL check
+5. `.deb` packaging to `dist/openoutlook-rust_0.1.7_amd64.deb`
+6. Automatic in-place upgrade via `scripts/install-linux-user.sh` → `~/.local/bin/openoutlook-desktop` + Apps menu shortcut
+
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `16`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+
+---
+
+## 3. Architecture & Workspace Inventory
+
+| Crate / Path | Role | Key Files |
+|---|---|---|
+| `native/openpst/` | Vendored plain-C11 SCANPST-clean PST/OST engine (21 `.c` files) | `include/openpst.h`, `src/*.c` |
+| `crates/openpst-sys/` | Raw C11 FFI bindings + `cc::Build` static compilation | `build.rs`, `src/lib.rs` |
+| `crates/openpst/` | Safe Rust wrapper (`Pst`, `FolderInfo`, `MsgRow`, `check`, `verify`, `fix`, `copy_messages_to`, `create_ex`, `.lck` lock) | `src/lib.rs` |
+| `crates/oo-domain/` | Shared domain models, `AppSettings`, `TrustCenterSettings`, `OutlookOptions`, atomic `0600` persistence | `src/models.rs`, `src/settings.rs`, `src/paths.rs` |
+| `crates/oo-auth/` | OAuth 2.0 PKCE + loopback callback (`localhost/callback` MS, `127.0.0.1/callback` Google) + OS Credential Store (`oo7` / Windows CredMan chunking) | `src/lib.rs` |
+| `crates/oo-graph/` | Microsoft Graph client (`$batch` of 20, `Retry-After`, Mail, Calendar, Contacts, `list_folder_messages_before`, `PermanentDeleteGuard`) | `src/lib.rs` |
+| `crates/oo-gmail/` | Gmail REST API client + RFC 2822 MIME builder (inline `cid:` & 25 MB cap) | `src/lib.rs` |
+| `crates/oo-mirror/` | Local PST + SQLite WAL (`<address>.pst` + `<address>.sync`) offline mirror, 12-month window, tombstones, optimistic mutations & outbox | `src/lib.rs` |
+| `crates/oo-html/` | HTML email sanitizer, CSP lock-down, `cid:` → `oo-img` rewrite, CSS beacon & 1×1 pixel filter, dark-mode `@media (prefers-color-scheme: dark)` stripper + `color-scheme: light only` | `src/lib.rs`, `src/image.rs` |
+| `crates/oo-junk/` | Exact 19 OpenOutlook Junk Cleaner / Inbox Cleaner rules, Safe/Blocked lists, From-line keywords, Outlook `.txt` import/export, read-only `.ost` junk list importer, cleaner log | `src/config.rs`, `src/rules.rs`, `src/lists.rs`, `src/lib.rs` |
+| `apps/desktop/src-tauri/` | Tauri v2 backend (`main.rs`, `sync_engine.rs`, `remote_img.rs`, `sample_pst.rs`, `secret_probe.rs`), custom `oo-img` URI scheme, single-instance lock, multi-window capabilities | `src/main.rs`, `build.rs`, `capabilities/*.json` |
+| `apps/desktop/frontend/` | Classic Outlook UI: Main window (`index.html`, `styles.css`, `main.js`, `calendar.js`, `people.js`), Popout Reader (`reader.html`, `reader.js`), WYSIWYG Compose (`compose.html`, `compose.js`), Popout Reminders (`reminders.html`, `reminders.js`) | `index.html`, `styles.css`, `main.js`, `calendar.js`, `people.js`, `compose.js`, `reader.js`, `reminders.js` |
+
+---
+
+## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 16`)
+
+### Foundation & Spike (`v0.1.0 – v0.1.1`, `Rev 1 – 3`)
+- Statically linked `openpst` + pure-Rust TLS + Tauri v2 multi-window desktop shell.
+- Embedded `openoutlook-oauth.json` (gitignored, compiled into `OUT_DIR/embedded_oauth.json` with local override support).
+- Simultaneous mounting of all connected Microsoft (Hotmail/Outlook.com) and Google (Gmail) offline mirrors plus user `.pst`/`.ost` files via `StoreRegistry`, with drag-to-reorder stores.
+- Classic Microsoft Outlook 3-pane workspace, Office Light & Dark themes, Ribbon (`File`, `Home`, `Send / Receive`, `Folder`, `View`, `Help`), Single-Line Grid & Compact 2-Line views, date grouping, column sorting, zoom slider, sandboxed `<iframe>` reading pane, and WYSIWYG compose window with inline image resize.
+
+### Phase A — Daily-Driver Mail, Sync, Popout Reader, Attachments, EML & Properties (`v0.1.2`, `Rev 4 – 5`)
+- **Detached 4-second silent outbox push** (`sync_engine::push_pending_ops_detached`) for Microsoft Graph and Gmail — local deletes/moves/read/flag push silently without unmounting mirrors, triggering full syncs, or flickering the UI.
+- **Periodic background sync** (now configurable 1–60 min via **Options → Advanced**; default 3 min).
+- **"Load 100 more older items from server"** footer bar on Hotmail & Gmail folders (`load_more_folder_messages`).
+- **Standalone Popout Message Reader** (`reader.html` / `reader.js` / `open_message_window`) on double-click with Reply, Reply All, Forward, Delete, Export EML, and Plain Text toggle.
+- **Attachments & EML:** Clickable attachment chips (**Save As…** and **Open** blocking 29 risky executable extensions), Home ribbon **Save Attachment** & **Export EML** (RFC 2822 `.eml`).
+- **Properties & Integrity:** **Message Properties** modal (full metadata + raw Internet Headers + Copy), **Folder Properties** modal, and **PST Integrity Report** modal (`opst_check` + `opst_verify` real counts & full text log).
+- **Triage Ergonomics:** Right-click context menus on messages, folders, and store roots; **Empty Deleted Items** with confirmation; **Select-Next-Row** after delete/move/archive; `↑`/`↓`/`Space`/`Del`/`F9`/`Ctrl+N`/`Ctrl+R`/`Ctrl+Q`/`Ctrl+U`/`Ctrl+F` keyboard shortcuts.
+
+### Phase B — Exact 19 OpenOutlook Junk Cleaner & Inbox Cleaner Suite (`v0.1.3`, `Rev 6 – 7`)
+- Ported all **19 exact rules** for Hotmail/Outlook junk and inbox inspection:
+  - Core 6: `NotToMe`, `MissingTo`, `WithBcc`, `OnBehalfOf`, `HighImportance`, `Flagged`.
+  - Header/Subject 13: `Unauthenticated`, `FakeSenderAddress`, `Impersonation` (32 `DEFAULT_BRANDS`), `HiddenText`, `Invitations`, `Crowd`, `ForeignScript`, `UsernameInSubject`, `EmojiSubject`, `Bulk`, `FreeMail`, `RandomCode`, `RandomMailer`.
+- Immediate-match semantics on any enabled rule or From-line keyword; separate **Junk Cleaner** vs **Inbox Cleaner** rule sets; Safe Senders/Recipients/Contacts always bypass first; Blocked Senders/Domains/TLDs match immediately.
+- Wired full MAPI/MIME message facts (`own_address`, `cc`, `bcc` `0x0E02`, `representing` `0x0042/0x0065`, `importance` `0x0017`, `is_flagged` `0x1090`, `transport_headers`).
+- **5-Tab Junk E-mail Options** modal (`Options`, `Safe Senders`, `Safe Recipients`, `Blocked Senders`, `International` with Outlook `.txt` Import/Export).
+- **Clean Junk Now** tick-box preview modal, **Automatic Inbox Spam Check** with hover reason tooltips & `openoutlook-rust-inbox-spam-check.json` exceptions, 5-min background Safe/Blocked enforcement + optional scheduled auto-clean, `openoutlook-rust-junk-cleaner.log`, and 1-click read-only **Import Original OpenOutlook Rules & Keywords** (`import_original_openoutlook_junk`).
+- Made **all `.modal-card` popup windows draggable** by their `.modal-header` (`initDraggableModals`).
+
+### Light-Mode / System-Dark-Mode Email Color Fix (`v0.1.3`, `Rev 8`)
+- Fixed white-on-white / washed-out gray text on Slickdeals and marketing emails when Ubuntu OS is in Dark Mode while OpenOutlookRust is in Light Mode:
+  - `crates/oo-html/src/lib.rs` strips `@media (prefers-color-scheme: dark)` blocks (`is_dark_color_scheme_media`) and injects `<meta name="color-scheme" content="light only">` + `:root, html, body { color-scheme: light only; background:#fff; color:#000; }`.
+  - Covered by unit test `strips_dark_color_scheme_media_queries_to_prevent_white_on_white`.
+
+### Classic Microsoft 365 Outlook `File` Backstage (`v0.1.3`, `Rev 9`)
+- Redesigned `#backstage` to match Classic Microsoft Outlook & original OpenOutlook:
+  - Left rail with top group (`Info`, `Open & Export`, `Save As`, `Save as Adobe PDF` [disabled], `Save Attachments`, `Print`) and bottom-docked group (`Office Account`, `Junk & Security`, `Options`, `Exit`).
+  - `Account Information` page with account dropdown, profile avatar box, and iconic square white action tiles (`Account Settings ▾`, `Junk & Rules`, `Tools`, `Check & Verify`).
+
+### 4-Tab Account Settings & Data Files + Opt-In Editable PSTs (`v0.1.4`, `Rev 10`)
+- Draggable **Account Settings** modal (`Email | Data Files | Junk Cleaner | Inbox Cleaner`) matching original OpenOutlook.
+- **Email tab:** `New…`, `Repair…`, `Set as Default`, `Remove`, `↑`/`↓` reorder.
+- **Data Files tab:** Lists all account mirrors and mounted `.pst`/`.ost` files with live sizes & status (`up to date` / `read-only` / `editable`); toolbar buttons `New…` (creates SCANPST-clean Unicode-512 empty PST), `Add…`, `Add by path…`, `Settings…`, `Remove`, `Open File Location…`.
+- **Data File Settings & Check/Repair sub-modal:** Newly added `.pst`/`.ost` files open **Read-Only by default**; Unicode-512 `.pst` files support explicit opt-in **Allow Editing** (with optional `.bak` backup before enabling writes) and live **Scan Integrity / Repair Issues (`opst_fix` R1–R13)**; `.ost` files remain strictly read-only.
+
+### Classic Microsoft Outlook `File → Options` (`v0.1.4`, `Rev 11`)
+- Draggable **Outlook Options** dialog with the exact Classic Outlook left category rail (`General`, `Mail`, `Calendar`, `Groups`, `People`, `Tasks`, `Search`, `Language`, `Accessibility`, `Advanced` | `Customize Ribbon`, `Quick Access Toolbar` | `Add-ins`, `Trust Center`) and **OK / Cancel / Esc** semantics.
+- **General:** Office Theme (Light/Dark), Interface Text Size (`Small`/`Normal`/`Large`), confirm permanent delete, PST `.bak` backup toggle, quick links to Data Files / Check Archive, and 1-click read-only **Import Original OpenOutlook Options** (`~/.config/OpenOutlook/options.json`).
+- **Mail:** Full 9-section classic page (*Compose messages*, *Outlook panes*, *Message arrival*, *Conversation Clean Up*, *Replies and forwards*, *Save messages*, *Send messages*, *Tracking*, *Message format*, *Other*) + draggable sub-dialogs:
+  - **Reading Pane…** (also reachable via **View → Reading Pane ▾ → Options…**) — wired live to mark-as-read delay timer, mark-read-on-selection-change, and single-key spacebar reading.
+  - **Editor Options…** (Proofing / Accessibility / Advanced).
+  - **Signatures…** — wired live to `compose.js` (alongside `always_use_default_account`, `ctrl_enter_sends`, and reply/forward original-text policy).
+- **Calendar, Search, Advanced:** Live default search scope (`#search-scope`), live automatic Send/Receive interval (`1–60` min driving `spawn_background_sync_scheduler`), Calendar work hours & Reminders config, and Diagnostics & Activity Log jump.
+- **Trust Center:** Classic nested 2-column card with **Automatic Download** (*Pictures* blocking toggle, live *Permit downloads from Safe Senders and Safe Recipients*, encrypted/signed toggle, `64/128/256 MP` memory dropdown) and **Privacy Options** (tracking-pixel / CSS-beacon toggles + live Trusted Senders & Trusted Domains list with **Remove**).
+
+### Phase C — Outlook Compose & Recipient Intelligence (`v0.1.5`, `Rev 12`)
+- **Recipient Intelligence & Autocomplete (`crates/oo-domain/src/recipients.rs`):**
+  - Atomic `0600` `openoutlook-rust-recent-recipients.json` (max 500 per account), lazily seeded from `Sent Items` across mounted accounts/PSTs and updated on every send.
+  - Classic Outlook autocomplete popup on `To`, `Cc`, and `Bcc` with colored initials avatars, word-start & multi-word matching (`"bryan petri"` → `"Petri, Bryan"`), `↑`/`↓`/`Enter`/`Tab`/`Esc` navigation, `Contact`/`Recent` badges, hover `×` to remove stale entries, and respect for `options.use_auto_complete_list`.
+- **Select Names: Contacts Modal:**
+  - Clickable `To…`, `Cc…`, `Bcc…` buttons and ribbon **Address Book** open a draggable Outlook-style **Select Names: Contacts** dialog (`All columns` / `Name only` search, Address Book selector for Contacts / Recent / All, multi-select 3-column grid, `To ->` / `Cc ->` / `Bcc ->` buttons).
+- **Check Names (`Ctrl+K` + ribbon + pre-Send):**
+  - Resolves display names to addresses across `To`/`Cc`/`Bcc` (exact name match first, then unique prefix/word match) and opens a draggable **Check Names** resolution dialog with 1-click candidate selection for ambiguous entries.
+- **File Attachments, Graph Upload Sessions > 3 MB & Forward Preservation:**
+  - Native multi-file **Attach File** picker (`dialog:allow-open` in `capabilities/compose.json`) + drag-and-drop overlay (both native Tauri `tauri://drag-drop` disk paths and DOM file drops) + attachment chip strip with remove buttons & optional missing-attachment reminder.
+  - **Forward** & **Edit Draft** automatically preserve non-inline file attachments directly from the PST without base64 IPC overhead; **Reply All** merges original `To` + `Cc` excluding own address.
+  - **Microsoft Graph** server-side drafts (`create_draft` / `update_draft` / `send_draft`) + automatic `createUploadSession` 3.2 MiB chunked `PUT` (`Content-Range`, no Bearer on pre-auth `uploadUrl`) for attachments > 3 MiB (verified by unit test `large_attachment_uses_draft_upload_session_and_send`).
+  - **Gmail** server-side drafts (`save_draft` / `send_draft`) + RFC 2822 MIME with `Bcc` and attachments up to 25 MB.
+- **Full 4-Tab Classic Outlook Compose Ribbon & Immediate Sent Items Refresh:**
+  - Tabs: **Message**, **Insert** (Table modal, Pictures, Link, Horizontal Line, Date & Time, Signature), **Format Text** (HTML / Plain Text mode toggle, Font family & pt size, Grow/Shrink, Sub/Superscript, Highlight & Font color, Indents, Alignment, Quick Styles `Normal/H1/H2/H3/Quote/Code`, HTML Source), and **Options** (**Bcc** row toggle, **High/Low Importance** toggles).
+  - Sending via Graph or Gmail automatically records recent recipients, deletes replaced local draft, and triggers a fast targeted `refresh_sent_items_remote` so **Sent Items** refreshes immediately.
+
+### Phase D Remainder — Cross-Store Move/Copy & Folder Reorder (`v0.1.6`, `Rev 13`)
+- **Outlook-Style Move / Copy Items Modal (`#move-copy-modal`):**
+  - Reachable via Home ribbon **Move ▾ → Other Folder… (`Ctrl+Shift+V`)** / **Copy to Folder…** and message right-click **Move to Folder…** / **Copy to Folder…**.
+  - Lists all mounted writable accounts & PSTs in exact folder-pane order with live filter search, double-click confirm, and **New…** folder creation (creating folders live on Microsoft Graph, Gmail labels, or editable PSTs and selecting them immediately).
+- **Full Cross-Store Transfer Engine (`transfer_messages` / `MailTransfer`):**
+  - **Same-store Move / Copy:** Native mirror move (outbox-queued), Graph `POST /me/messages/{id}/copy`, Gmail label add, and writable PST copy/move.
+  - **Any Source → Local Writable PST:** Uses `openpst::Pst::copy_messages_to` for full MAPI & attachment fidelity.
+  - **Any Source → Microsoft Graph / Gmail:** Downloads exact original MIME (`graph.download_mime` / `gmail.get_message_raw`) or builds RFC 2822 MIME from PST, imports via `POST /me/mailFolders/{id}/messages` (`text/plain` base64 MIME + `isRead`) or Gmail `POST /users/me/messages/import?internalDateSource=dateHeader&neverMarkSpam=true`, and immediately updates destination local mirror + `sync_db`.
+  - **Strict Move Safety Invariant:** Commits destination copy FIRST; removes originals from source ONLY for messages whose destination commit succeeded (cloud moves send originals to Deleted Items / Trash, never permanent delete).
+- **Right-Drag Move Here / Copy Here & Child Folder Drag-to-Reorder:**
+  - Right-dragging selected message(s) onto any folder in the tree opens an Outlook-style **Move Here / Copy Here / Cancel** popup at the cursor; `Ctrl+Left-Drag` copies directly.
+  - Dragging any sibling folder within the same mailbox/parent reorders it with crisp drop indicator lines and persists atomically (`0600`) to `openoutlook-rust-folder-order.json` (`FolderOrderStore` in `crates/oo-domain/src/folder_order.rs`).
+- **Live Testing Polish (`Rev 14`):**
+  - Single-spaced Compose editor & outgoing HTML (`defaultParagraphSeparator = div`, zero default `<p>`/`<div>` margin) plus cleaner `From` dropdown labels.
+  - Clicking a mailbox/PST root name selects the top-level store root (so **Folder → New Folder** creates a top-level folder inside it), while clicking the chevron `›`/`⌄` (or double-clicking) expands/collapses independently.
+  - Lightweight 32-second `refresh_inbox_remote` background Inbox polling + automatic targeted Inbox refresh on matching local recipient accounts (+4s/+12s) right after Send; default `new_mail_check_minutes` set to 1 min.
+- **Microsoft Graph Move Duplicate Fix (`Rev 15`):**
+  - Exchange Online assigns a brand-new opaque `id` whenever a message is moved via `/move` (including moves to `Deleted Items` or another Hotmail folder). Fixed at two layers: `push_pending_ops` now captures the returned new `id` and rebinds `sync_db` immediately (`update_message_remote_id`), AND `AccountMirror::apply_remote_messages` deduplicates by `internet_message_id` when a server move changed `remote_id` (verified by unit test `graph_move_reassigned_remote_id_does_not_duplicate_message`).
+
+### Phase E — Full Calendar, Reminders & People (`v0.1.7`, `Rev 16`)
+- **Classic Microsoft Outlook Calendar Workspace (`calendar.js` + contextual Calendar ribbon `#rib-cal-home`):**
+  - Contextual Classic Outlook Calendar ribbon (**New**: New Appointment, New Meeting | **Go To**: Today, Next 7 Days | **Arrange**: Day, Work Week, Week, Month | **Update**: Refresh, Reminders with live count).
+  - Left 248px sidebar with **two stacked mini-month calendars** (`‹`/`›` month arrows, bold days with events, blue Today outline & active date/week highlight) + **My Calendars** (Microsoft account selector + color-coded calendar list from `GET /me/calendars`).
+  - Interactive **Month** grid (Today blue top accent & circular badge, left-striped event pills, `+N more` jump to Day) and **Day / Work Week / Week / Next 7 Days** timed grids (sticky day headers, All-Day strip, 24-hour grid with `calendar_work_start`/`calendar_work_end` work-hours shading, live red current-time bar, side-by-side overlap column layout, click to edit, double-click slot to create).
+  - Draggable **Appointment / Meeting Editor** modal (`#cal-editor-modal`) synced live via Microsoft Graph (`create_calendar_event`, `update_calendar_event`, `delete_calendar_event`) with UTC normalization (`Prefer: outlook.timezone="UTC"`), All Day toggle, Attendees, Location, Reminder selector, Show As (`Busy`/`Free`/`Tentative`/`Working Elsewhere`/`Out of Office`), and Notes.
+- **Microsoft Graph Reminders & Standalone Popout Reminders Window (`reminders.html`, `reminders.js`, `crates/oo-domain/src/reminders.rs`):**
+  - Periodic background `reminderView` poller in `spawn_background_sync_scheduler` respecting `options.show_reminders`, `options.reminder_check_minutes`, and `options.reminder_look_back_days` (default 30-day look-back).
+  - Atomic `0600` `openoutlook-rust-reminders-state.json` persistence (`RemindersStateStore`) tracking dismissed keys & snooze deadlines with 120-day pruning (verified by unit tests `reminders_state_store_dismiss_snooze_and_roundtrip` and `reminders_view_dismiss_and_snooze_work`).
+  - Always-on-top singleton **Reminders** popout window (`540×430`) with bell header, Subject / Due-in list (live 1-min countdown/overdue refresh), **Dismiss All**, **Open Item** (focuses main window & jumps Calendar to that date), **Dismiss**, and **Snooze** (`5 minutes` … `1 week`), plus clickable `🔔 N Reminders` badge in the bottom status bar.
+- **Classic Microsoft Outlook People (Contacts) Workspace (`people.js` + contextual People ribbon `#rib-ppl-home`):**
+  - Contextual People ribbon (**New**: New Contact | **Current View**: People Card vs sortable List table | **Communicate**: E-mail, Meeting | **Actions**: Edit, Delete, Refresh).
+  - Authentic 4-column Classic Outlook layout: **My Contacts** folder pane (`list_contact_folders`) + vertical **A–Z (`123`, `a`–`z`) quick-jump bar** + contact list (`Search People`, item count, lazily loaded Microsoft Graph contact photos via `get_contact_photo` validated through `oo_html::validate_image` with colored initials fallback, or full-width sortable table in List mode) + right **Contact Details Card** (`82px` avatar, bold Display Name, **Send Email** → prefills Compose `?to=`, **Schedule Meeting** → opens Calendar Meeting modal prefilled with attendee, **Edit**, **Delete**, and clickable contact details).
+  - Draggable **Contact Editor** modal (`#contact-editor-modal`) synced live via Microsoft Graph (`save_contact`, `delete_contact`) and automatically keeping Compose recipient autocomplete up to date.
+
+---
+
+## 5. Remaining Roadmap (What to Build Next)
+
+1. **Phase F (`v0.1.8 / Rev 17`) — Power-User Polish & Cross-Platform Packaging** *(Next recommended phase!)*
+   - Resizable/movable message-list columns + **Field Chooser** (`openoutlook-rust-view-layout.json`).
+   - Configurable keyboard shortcuts (`openoutlook-rust-shortcuts.json`).
+   - Persistent 2 MB rotating `openoutlook.log` + **View Log** window.
+   - Linux Unity D-Bus dock unread badge (`com.canonical.Unity.LauncherEntry.Update`), responsive ribbon collapse, window geometry restore, and Windows 11 + Linux release packaging.
+
+---
+
+## 6. Non-Negotiable Safety & Configuration Invariants
+
+- **Config file isolation:** Only ever write `openoutlook-rust-*.json` / `openoutlook-rust-*.log` in `~/.config/OpenOutlook/`. Never write to original OpenOutlook's `settings.json`, `options.json`, `junk-lists.json`, `junk-keywords.json`, or `junk-cleaner.json` (read-only import only).
+- **PST safety:** User `.pst`/`.ost` files always open **Read-Only by default**. Editing requires explicit opt-in via **Account Settings → Data Files → Settings → Allow Editing** (Unicode-512 `.pst` only; `.ost` and ANSI PST stay strictly read-only).
+- **Secrets hygiene:** OAuth tokens stay exclusively in the OS Credential Store (`oo7` Linux Secret Service / Windows Credential Manager). Never commit `openoutlook-oauth.json`, tokens, logs, or real PSTs.
+- **Permanent install path:** Every build automatically installs over the top into `~/.local/bin/openoutlook-desktop` + `~/.local/share/applications/openoutlook-rust.desktop` via `scripts/install-linux-user.sh`.

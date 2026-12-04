@@ -1,0 +1,2270 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OpenOutlook</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- TOP QUICK ACCESS TOOLBAR + CENTERED OUTLOOK SEARCH -->
+  <header class="top-bar">
+    <div class="qat-group">
+      <div class="app-brand-icon" title="OpenOutlook">O</div>
+      <button id="qat-sync" class="qat-btn" title="Send/Receive All Folders (F9)">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.5 6.3"/><path d="M3 12a9 9 0 0 1 15.5-6.3"/><polyline points="21 3 21 9 15 9"/><polyline points="3 21 3 15 9 15"/></svg>
+      </button>
+      <button id="qat-new" class="qat-btn" title="New Email (Ctrl+N)">
+        <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3 7 12 13 21 7"/></svg>
+      </button>
+      <button id="qat-delete" class="qat-btn" title="Delete (Del)">
+        <svg class="ic" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+      </button>
+    </div>
+
+    <div class="outlook-search" role="search">
+      <input id="search-input" type="search" placeholder="Search" title="Search mail (Ctrl+F)">
+      <select id="search-scope" class="search-scope-select" title="Search scope">
+        <option value="all">All data and mailboxes</option>
+        <option value="folder">Current folder</option>
+        <option value="body">Include message bodies</option>
+      </select>
+      <button id="btn-search-clear" class="search-icon-btn hidden" title="Clear search (Esc)">✕</button>
+      <button id="btn-search-go" class="search-icon-btn" title="Search (Enter)">
+        <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      </button>
+    </div>
+
+    <div class="top-right">
+      <button id="btn-theme-top" class="top-pill-btn" title="Toggle Light / Dark Office Theme">
+        <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        <span id="theme-top-label">Light</span>
+      </button>
+      <button id="btn-avatar-accounts" class="user-avatar-btn" title="Account Settings & Backstage (File)">?</button>
+    </div>
+  </header>
+
+  <div class="workspace-shell">
+    <!-- FAR-LEFT CLASSIC OUTLOOK NAVIGATION RAIL -->
+    <nav class="nav-rail" aria-label="Outlook modules">
+      <div class="rail-top">
+        <button class="rail-btn active" data-view="mail" title="Mail">
+          <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3 7 12 13 21 7"/></svg>
+        </button>
+        <button class="rail-btn" data-view="calendar" title="Calendar">
+          <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        </button>
+        <button class="rail-btn" data-view="people" title="People / Contacts">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        </button>
+        <button class="rail-btn" data-view="flagged" title="To Do / Flagged Messages">
+          <svg class="ic" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+        </button>
+      </div>
+      <div class="rail-bottom">
+        <button id="rail-btn-file" class="rail-btn" title="File & Account Settings">
+          <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </nav>
+
+    <div class="main-column">
+      <!-- CLASSIC MICROSOFT OUTLOOK RIBBON -->
+      <section class="ribbon-shell" aria-label="Outlook Ribbon">
+        <div class="ribbon-tabs" role="tablist">
+          <button id="tab-file" class="ribbon-tab ribbon-tab-file" role="tab">File</button>
+          <button class="ribbon-tab active" data-ribbon="home" data-mod="mail" role="tab">Home</button>
+          <button class="ribbon-tab" data-ribbon="send" data-mod="mail" role="tab">Send / Receive</button>
+          <button class="ribbon-tab" data-ribbon="folder" data-mod="mail" role="tab">Folder</button>
+          <button class="ribbon-tab" data-ribbon="view" data-mod="mail" role="tab">View</button>
+          <button class="ribbon-tab" data-ribbon="help" data-mod="mail" role="tab">Help</button>
+          <button class="ribbon-tab hidden" data-ribbon="cal-home" data-mod="calendar" role="tab">Home</button>
+          <button class="ribbon-tab hidden" data-ribbon="ppl-home" data-mod="people" role="tab">Home</button>
+        </div>
+
+        <div class="ribbon-card">
+          <!-- HOME TAB -->
+          <div id="rib-home" class="ribbon-panel">
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-new-email" class="rib-lg" title="New Email (Ctrl+N)">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3 7 12 13 21 7"/></svg>
+                  <span>New Email</span>
+                </button>
+                <button id="rib-new-items" class="rib-lg" title="New Items & PST Data">
+                  <svg class="ic ic-lg ic-purple" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+                  <span>New Items ▾</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">New</div>
+            </div>
+
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <div class="rib-stack">
+                  <button id="rib-scan-junk" class="rib-sm" title="Scan current folder with 19-rule Hotmail Junk Cleaner">
+                    <svg class="ic ic-sm ic-red" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>
+                    <span>Junk Scan</span>
+                  </button>
+                  <button id="rib-junk-menu" class="rib-sm" title="Junk E-mail actions & 5-tab Junk Options">
+                    <svg class="ic ic-sm ic-amber" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="9" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="9" y2="15"/></svg>
+                    <span>Junk ▾</span>
+                  </button>
+                  <button id="rib-block-sender" class="rib-sm" title="Block selected sender and move to Junk Email">
+                    <svg class="ic ic-sm ic-red" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>
+                    <span>Block Sender</span>
+                  </button>
+                  <button id="rib-safe-sender" class="rib-sm" title="Never block selected sender">
+                    <svg class="ic ic-sm ic-green" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+                    <span>Safe Sender</span>
+                  </button>
+                </div>
+                <button id="rib-delete" class="rib-lg" title="Delete selected message(s) (Del)">
+                  <svg class="ic ic-lg" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                  <span>Delete</span>
+                </button>
+                <button id="rib-archive" class="rib-lg" title="Move selected message(s) to Archive">
+                  <svg class="ic ic-lg ic-green" viewBox="0 0 24 24"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>
+                  <span>Archive</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">Delete</div>
+            </div>
+
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-reply" class="rib-lg" title="Reply to sender">
+                  <svg class="ic ic-lg ic-purple" viewBox="0 0 24 24"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>
+                  <span>Reply</span>
+                </button>
+                <button id="rib-reply-all" class="rib-lg" title="Reply All">
+                  <svg class="ic ic-lg ic-purple" viewBox="0 0 24 24"><polyline points="7 17 2 12 7 7"/><polyline points="13 17 8 12 13 7"/><path d="M22 18v-2a4 4 0 0 0-4-4H8"/></svg>
+                  <span>Reply All</span>
+                </button>
+                <button id="rib-forward" class="rib-lg" title="Forward message">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><polyline points="15 17 20 12 15 7"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/></svg>
+                  <span>Forward</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">Respond</div>
+            </div>
+
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-move" class="rib-lg" title="Move selected message(s) to another folder">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="12 11 16 14 12 17"/><line x1="8" y1="14" x2="16" y2="14"/></svg>
+                  <span>Move ▾</span>
+                </button>
+                <button id="rib-rules" class="rib-lg" title="Junk Lists & Rules">
+                  <svg class="ic ic-lg ic-amber" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1.5"/><circle cx="4" cy="12" r="1.5"/><circle cx="4" cy="18" r="1.5"/></svg>
+                  <span>Rules</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">Move</div>
+            </div>
+
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-unread-read" class="rib-lg" title="Toggle Read / Unread (Ctrl+Q / Ctrl+U)">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22 6 12 13 2 6"/></svg>
+                  <span>Unread /<br>Read</span>
+                </button>
+                <div class="rib-stack">
+                  <button id="rib-flag" class="rib-sm" title="Flag for Follow Up">
+                    <svg class="ic ic-sm ic-red" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+                    <span>Follow Up</span>
+                  </button>
+                  <button id="rib-clear-flag" class="rib-sm" title="Clear Follow Up Flag">
+                    <svg class="ic ic-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    <span>Clear Flag</span>
+                  </button>
+                </div>
+              </div>
+              <div class="ribbon-group-label">Tags</div>
+            </div>
+
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-save-att" class="rib-lg" title="Save attachment from selected message">
+                  <svg class="ic ic-lg" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                  <span>Save<br>Attachment</span>
+                </button>
+                <button id="rib-export-eml" class="rib-lg" title="Export selected message as .eml">
+                  <svg class="ic ic-lg" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><polyline points="9 15 12 18 15 15"/><line x1="12" y1="12" x2="12" y2="18"/></svg>
+                  <span>Export<br>EML</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">Save</div>
+            </div>
+
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <div class="rib-stack">
+                  <button id="rib-address-book" class="rib-sm" title="Open People / Contacts">
+                    <svg class="ic ic-sm ic-blue" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                    <span>Address Book</span>
+                  </button>
+                  <button id="rib-filter-unread" class="rib-sm" title="Filter Unread Mail">
+                    <svg class="ic ic-sm" viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                    <span>Filter Email</span>
+                  </button>
+                </div>
+              </div>
+              <div class="ribbon-group-label">Find</div>
+            </div>
+          </div>
+
+          <!-- SEND / RECEIVE TAB -->
+          <div id="rib-send" class="ribbon-panel hidden">
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-sync-all" class="rib-lg" title="Sync active cloud account now">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.5 6.3"/><path d="M3 12a9 9 0 0 1 15.5-6.3"/><polyline points="21 3 21 9 15 9"/><polyline points="3 21 3 15 9 15"/></svg>
+                  <span>Send/Receive<br>All Folders</span>
+                </button>
+                <button id="rib-update-folder" class="rib-lg" title="Refresh active folder list">
+                  <svg class="ic ic-lg ic-green" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                  <span>Update<br>Folder</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">Send &amp; Receive</div>
+            </div>
+
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-add-ms" class="rib-lg" title="Sign in with Microsoft 365 / Outlook.com / Hotmail">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8"/><rect x="13" y="3" width="8" height="8"/><rect x="3" y="13" width="8" height="8"/><rect x="13" y="13" width="8" height="8"/></svg>
+                  <span>Add Microsoft<br>Account</span>
+                </button>
+                <button id="rib-add-google" class="rib-lg" title="Sign in with Google / Gmail">
+                  <svg class="ic ic-lg ic-red" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+                  <span>Add Google<br>Account</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">Accounts</div>
+            </div>
+
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-account-settings" class="rib-lg" title="Open Account Settings in Backstage">
+                  <svg class="ic ic-lg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                  <span>Account<br>Settings</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">Preferences</div>
+            </div>
+          </div>
+
+          <!-- FOLDER TAB -->
+          <div id="rib-folder" class="ribbon-panel hidden">
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-new-folder" class="rib-lg" title="Create a new folder in the open writable mailbox">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+                  <span>New<br>Folder</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">New</div>
+            </div>
+
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-mark-all-read" class="rib-lg" title="Mark all messages in current folder as read">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+                  <span>Mark All<br>as Read</span>
+                </button>
+                <button id="rib-folder-scan-junk" class="rib-lg" title="Scan current folder for Hotmail/Outlook junk">
+                  <svg class="ic ic-lg ic-red" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>
+                  <span>Scan Folder<br>for Junk</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">Actions</div>
+            </div>
+
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-open-pst" class="rib-lg" title="Open an existing .pst or .ost file read-only">
+                  <svg class="ic ic-lg ic-amber" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                  <span>Open PST<br>(Read-Only)</span>
+                </button>
+                <button id="rib-sample-pst" class="rib-lg" title="Create or open the writable sample test PST">
+                  <svg class="ic ic-lg ic-green" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+                  <span>Sample<br>PST</span>
+                </button>
+                <button id="rib-verify-pst" class="rib-lg" title="Run SCANPST-equivalent integrity check">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+                  <span>Verify PST<br>Integrity</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">PST Data</div>
+            </div>
+          </div>
+
+          <!-- VIEW TAB -->
+          <div id="rib-view" class="ribbon-panel hidden">
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-density-grid" class="rib-lg active-toggle" title="Classic Single-Line Grid (From, Subject, Received, Size)">
+                  <svg class="ic ic-lg" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+                  <span>Single-Line<br>Grid</span>
+                </button>
+                <button id="rib-density-compact" class="rib-lg" title="Compact Two-Line List">
+                  <svg class="ic ic-lg" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="1"/><rect x="3" y="13" width="18" height="7" rx="1"/></svg>
+                  <span>Compact<br>2-Line</span>
+                </button>
+                <button id="rib-toggle-theme" class="rib-lg" title="Switch between Classic Light and Office Dark theme">
+                  <svg class="ic ic-lg ic-amber" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
+                  <span>Switch<br>Theme</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">Current View</div>
+            </div>
+
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <div class="rib-stack">
+                  <button class="rib-sm" data-sort-pick="date">Sort by Date</button>
+                  <button class="rib-sm" data-sort-pick="sender">Sort by From</button>
+                  <button class="rib-sm" data-sort-pick="subject">Sort by Subject</button>
+                </div>
+                <div class="rib-stack">
+                  <button class="rib-sm" data-sort-pick="size">Sort by Size</button>
+                  <button class="rib-sm" data-sort-pick="flagged">Sort by Flagged</button>
+                  <button id="rib-reverse-sort" class="rib-sm">Reverse Sort (↓/↑)</button>
+                </div>
+                <button id="rib-group-date" class="rib-lg active-toggle" title="Toggle Today / Yesterday / Last Week date grouping">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="4" rx="1"/><line x1="5" y1="12" x2="19" y2="12"/><line x1="5" y1="16" x2="19" y2="16"/><line x1="5" y1="20" x2="14" y2="20"/></svg>
+                  <span>Show in<br>Groups</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">Arrangement</div>
+            </div>
+
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-toggle-folders" class="rib-lg active-toggle" title="Show or hide the Folder Pane">
+                  <svg class="ic ic-lg" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+                  <span>Folder<br>Pane</span>
+                </button>
+                <button id="rib-toggle-reader" class="rib-lg active-toggle" title="Show/hide Reading Pane or open Reading Pane Options">
+                  <svg class="ic ic-lg" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+                  <span>Reading<br>Pane ▾</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">Layout</div>
+            </div>
+          </div>
+
+          <!-- HELP TAB -->
+          <div id="rib-help" class="ribbon-panel hidden">
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-about" class="rib-lg" title="About OpenOutlook (Version &amp; Build Revision)">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                  <span>About<br>OpenOutlook</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">About</div>
+            </div>
+
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-open-diag" class="rib-lg" title="View Diagnostics Log & Engine Info">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                  <span>Diagnostics<br>Log</span>
+                </button>
+                <button id="rib-secret-probe" class="rib-lg" title="Verify OS Credential Store (Secret Service / CredMan)">
+                  <svg class="ic ic-lg ic-green" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                  <span>Secret Store<br>Probe</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">Support &amp; Tools</div>
+            </div>
+          </div>
+
+          <!-- CALENDAR HOME TAB (CLASSIC OUTLOOK) -->
+          <div id="rib-cal-home" class="ribbon-panel hidden">
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-cal-new-appt" class="rib-lg" title="Create a new appointment">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="12" y1="13" x2="12" y2="19"/><line x1="9" y1="16" x2="15" y2="16"/></svg>
+                  <span>New<br>Appointment</span>
+                </button>
+                <button id="rib-cal-new-meeting" class="rib-lg" title="Create a new meeting and invite attendees">
+                  <svg class="ic ic-lg ic-purple" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                  <span>New<br>Meeting</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">New</div>
+            </div>
+
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-cal-today" class="rib-lg" title="Jump to today">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><circle cx="12" cy="16" r="2.5"/></svg>
+                  <span>Today</span>
+                </button>
+                <button id="rib-cal-next7" class="rib-lg" title="Show next 7 days">
+                  <svg class="ic ic-lg ic-green" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><polyline points="9 15 11 17 16 13"/></svg>
+                  <span>Next 7<br>Days</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">Go To</div>
+            </div>
+
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-cal-day" class="rib-lg cal-mode-rib" data-cal-mode="day" title="Day view">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><line x1="4" y1="10" x2="20" y2="10"/></svg>
+                  <span>Day</span>
+                </button>
+                <button id="rib-cal-workweek" class="rib-lg cal-mode-rib" data-cal-mode="workweek" title="Work Week (Mon–Fri)">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="8" y1="9" x2="8" y2="20"/><line x1="12" y1="9" x2="12" y2="20"/><line x1="16" y1="9" x2="16" y2="20"/></svg>
+                  <span>Work<br>Week</span>
+                </button>
+                <button id="rib-cal-week" class="rib-lg cal-mode-rib" data-cal-mode="week" title="Full Week (Sun–Sat)">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="7" y1="9" x2="7" y2="20"/><line x1="11" y1="9" x2="11" y2="20"/><line x1="15" y1="9" x2="15" y2="20"/><line x1="18" y1="9" x2="18" y2="20"/></svg>
+                  <span>Week</span>
+                </button>
+                <button id="rib-cal-month" class="rib-lg cal-mode-rib active" data-cal-mode="month" title="Month grid view">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="14" x2="21" y2="14"/><line x1="9" y1="9" x2="9" y2="20"/><line x1="15" y1="9" x2="15" y2="20"/></svg>
+                  <span>Month</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">Arrange</div>
+            </div>
+
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-cal-refresh" class="rib-lg" title="Refresh calendar events from Microsoft Graph">
+                  <svg class="ic ic-lg ic-green" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.5 6.3"/><path d="M3 12a9 9 0 0 1 15.5-6.3"/><polyline points="21 3 21 9 15 9"/><polyline points="3 21 3 15 9 15"/></svg>
+                  <span>Refresh</span>
+                </button>
+                <button id="rib-cal-reminders" class="rib-lg" title="Open Reminders popout window">
+                  <svg class="ic ic-lg ic-amber" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                  <span id="rib-cal-rem-label">Reminders</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">Update</div>
+            </div>
+          </div>
+
+          <!-- PEOPLE HOME TAB (CLASSIC OUTLOOK) -->
+          <div id="rib-ppl-home" class="ribbon-panel hidden">
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-ppl-new" class="rib-lg" title="Create a new contact">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+                  <span>New<br>Contact</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">New</div>
+            </div>
+
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-ppl-view-people" class="rib-lg ppl-mode-rib active" data-ppl-mode="people" title="People card view">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="11" r="2.5"/><path d="M6 17c.6-2 2-3 3-3s2.4 1 3 3"/><line x1="14" y1="10" x2="18" y2="10"/><line x1="14" y1="14" x2="18" y2="14"/></svg>
+                  <span>People</span>
+                </button>
+                <button id="rib-ppl-view-list" class="rib-lg ppl-mode-rib" data-ppl-mode="list" title="Sortable List / Table view">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                  <span>List</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">Current View</div>
+            </div>
+
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <button id="rib-ppl-email" class="rib-lg" title="Send email to selected contact">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3 7 12 13 21 7"/></svg>
+                  <span>E-mail</span>
+                </button>
+                <button id="rib-ppl-meeting" class="rib-lg" title="Schedule a meeting with selected contact">
+                  <svg class="ic ic-lg ic-purple" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                  <span>Meeting</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">Communicate</div>
+            </div>
+
+            <div class="ribbon-group">
+              <div class="ribbon-group-body">
+                <div class="rib-stack">
+                  <button id="rib-ppl-edit" class="rib-sm" title="Edit selected contact">
+                    <svg class="ic ic-sm ic-blue" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                    <span>Edit</span>
+                  </button>
+                  <button id="rib-ppl-delete" class="rib-sm" title="Delete selected contact">
+                    <svg class="ic ic-sm ic-red" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                    <span>Delete</span>
+                  </button>
+                </div>
+                <button id="rib-ppl-refresh" class="rib-lg" title="Refresh contacts from Microsoft Graph">
+                  <svg class="ic ic-lg ic-green" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.5 6.3"/><path d="M3 12a9 9 0 0 1 15.5-6.3"/><polyline points="21 3 21 9 15 9"/><polyline points="3 21 3 15 9 15"/></svg>
+                  <span>Refresh</span>
+                </button>
+              </div>
+              <div class="ribbon-group-label">Actions</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- MAIL VIEW (CLASSIC OUTLOOK 3 RESIZABLE PANES) -->
+      <main id="view-mail" class="view-panel three-pane">
+        <!-- LEFT: FOLDER PANE -->
+        <aside id="pane-folders" class="pane pane-folders">
+          <div class="folder-pane-header">
+            <span>Folders</span>
+            <div style="display:flex;align-items:center;gap:2px;">
+              <button id="btn-folders-add-pst" class="search-icon-btn" title="Add PST / OST data file to folder tree (Read-Only)" style="width:auto;padding:0 5px;font-size:11px;font-weight:600;">+ PST</button>
+              <button id="btn-folders-collapse" class="search-icon-btn" title="Hide Folder Pane">«</button>
+            </div>
+          </div>
+          <div id="folder-tree" class="folder-tree">
+            <div class="empty-state">
+              <p>No mailbox loaded yet.</p>
+              <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">
+                <button id="btn-empty-sample" class="btn btn-primary">Open Sample Mailbox</button>
+                <button id="btn-empty-file" class="btn">Add Account / Open PST…</button>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <div id="split-folders-list" class="pane-splitter" title="Drag to resize Folders pane"></div>
+
+        <!-- MIDDLE: MESSAGE LIST PANE -->
+        <section id="pane-list" class="pane pane-list">
+          <div class="list-top-bar">
+            <div class="list-filter-tabs">
+              <button id="filter-tab-all" class="filter-tab active">All</button>
+              <button id="filter-tab-unread" class="filter-tab">Unread</button>
+            </div>
+            <button id="btn-sort-menu" class="list-sort-btn" title="Change sort order">
+              <span id="sort-menu-label">By date</span>
+              <span id="sort-menu-arrow">▾</span>
+            </button>
+          </div>
+
+          <div id="spam-infobar" class="spam-infobar hidden">
+            <span id="spam-infobar-text">1 message looks like spam and is ticked. Untick if it is not spam.</span>
+            <div class="spam-infobar-actions">
+              <button id="btn-spam-block-delete" class="btn btn-small">Block &amp; Delete</button>
+              <button id="btn-spam-primary" class="btn btn-small">Move to Junk</button>
+              <button id="btn-spam-delete" class="btn btn-small">Delete</button>
+              <button id="btn-spam-menu" class="btn btn-small" title="Spam check options">···</button>
+              <button id="btn-spam-dismiss" class="btn btn-small" title="Dismiss banner">✕</button>
+            </div>
+          </div>
+
+          <div id="msg-col-header" class="msg-col-header">
+            <div class="col-chk"><input id="chk-select-all" type="checkbox" title="Select all visible messages" style="width:13px;height:13px;accent-color:var(--accent);cursor:pointer;"></div>
+            <div class="col-icons" title="Attachments & Flags">📎</div>
+            <button class="msg-col-btn" data-col-sort="sender">From <span class="col-sort-ind"></span></button>
+            <button class="msg-col-btn" data-col-sort="subject">Subject <span class="col-sort-ind"></span></button>
+            <button class="msg-col-btn sorted" data-col-sort="date">Received <span class="col-sort-ind">↓</span></button>
+            <button class="msg-col-btn" data-col-sort="size" style="justify-content:flex-end;">Size <span class="col-sort-ind"></span></button>
+          </div>
+
+          <div id="message-list" class="message-list">
+            <div class="empty-state">Select a folder to view messages.</div>
+          </div>
+
+          <div id="load-more-bar" class="load-more-bar hidden">
+            <span>Older messages may be available on the server.</span>
+            <button id="btn-load-more" class="btn btn-small">Load 100 more</button>
+          </div>
+        </section>
+
+        <div id="split-list-reader" class="pane-splitter" title="Drag to resize Message List pane"></div>
+
+        <!-- RIGHT: READING PANE -->
+        <section id="pane-reader" class="pane pane-reader">
+          <div id="reader-utility-bar" class="reader-utility-bar hidden">
+            <button id="btn-toggle-plaintext" class="util-pill" title="Toggle Plain Text / HTML view">Plain text</button>
+            <button id="btn-open-popout" class="util-pill" title="Open message in its own window">Open window</button>
+            <button id="btn-edit-draft" class="util-pill hidden" title="Edit this draft in Compose window">Edit draft</button>
+            <button id="btn-reader-more" class="util-pill" title="More message actions">More ▾</button>
+          </div>
+
+          <div id="reader-header" class="reader-header hidden">
+            <div class="reader-subject-row">
+              <div class="reader-subject" id="hdr-subject"></div>
+              <div class="reader-respond-btns">
+                <button id="btn-reply" class="respond-btn" title="Reply">
+                  <svg class="ic ic-sm ic-purple" viewBox="0 0 24 24"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>
+                  <span>Reply</span>
+                </button>
+                <button id="btn-reply-all" class="respond-btn" title="Reply All">
+                  <svg class="ic ic-sm ic-purple" viewBox="0 0 24 24"><polyline points="7 17 2 12 7 7"/><polyline points="13 17 8 12 13 7"/><path d="M22 18v-2a4 4 0 0 0-4-4H8"/></svg>
+                  <span>Reply All</span>
+                </button>
+                <button id="btn-forward" class="respond-btn" title="Forward">
+                  <svg class="ic ic-sm ic-blue" viewBox="0 0 24 24"><polyline points="15 17 20 12 15 7"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/></svg>
+                  <span>Forward</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="reader-sender-row">
+              <div class="sender-identity">
+                <div id="hdr-avatar" class="sender-avatar">?</div>
+                <div class="sender-lines">
+                  <div id="hdr-from" class="sender-name-line"></div>
+                  <div class="sender-to-line">To: <span id="hdr-to"></span></div>
+                </div>
+              </div>
+              <div id="hdr-date" class="reader-date-right"></div>
+            </div>
+
+            <div id="hdr-attachments" class="reader-attachments hidden"></div>
+
+            <div id="trust-banner" class="infobar infobar-warn hidden">
+              <span id="trust-text">To help protect your privacy, some pictures in this message were blocked.</span>
+              <div class="infobar-actions">
+                <button id="btn-load-external" class="btn btn-small">Download Pictures</button>
+                <button id="btn-trust-sender" class="btn btn-small">Trust Sender</button>
+                <button id="btn-trust-domain" class="btn btn-small">Trust Domain</button>
+              </div>
+            </div>
+
+            <div id="junk-bar" class="infobar infobar-danger hidden">
+              <span id="junk-summary"></span>
+              <div class="infobar-actions">
+                <button id="btn-safe-sender" class="btn btn-small">Not Junk (Safe Sender)</button>
+                <button id="btn-block-sender" class="btn btn-small btn-danger">Block Sender</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="reader-body-wrap">
+            <iframe id="reader-frame" class="reader-frame hidden" sandbox="" referrerpolicy="no-referrer" title="Message reading pane"></iframe>
+            <pre id="reader-plaintext" class="reader-plaintext hidden"></pre>
+            <div id="reader-placeholder" class="reader-placeholder">
+              <svg class="ic" style="width:42px;height:42px;opacity:0.35;" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3 7 12 13 21 7"/></svg>
+              <div>Select an item to read</div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- CLASSIC MICROSOFT OUTLOOK CALENDAR VIEW -->
+      <section id="view-calendar" class="cal-workspace hidden">
+        <!-- LEFT SIDEBAR: TWO MINI-MONTH CALENDARS + MY CALENDARS -->
+        <aside class="cal-sidebar">
+          <div class="cal-mini-stack">
+            <div id="cal-mini-1" class="cal-mini-month"></div>
+            <div id="cal-mini-2" class="cal-mini-month"></div>
+          </div>
+          <div class="cal-sidebar-divider"></div>
+          <div class="cal-my-section">
+            <div class="cal-section-title">My Calendars</div>
+            <select id="cal-account-select" class="cal-account-select" title="Select Microsoft account"></select>
+            <div id="cal-calendars-list" class="cal-calendars-list"></div>
+          </div>
+        </aside>
+
+        <!-- MAIN CALENDAR SURFACE -->
+        <div class="cal-main">
+          <div class="cal-toolbar">
+            <div class="cal-toolbar-left">
+              <button id="btn-cal-today" class="btn btn-small" title="Go to Today">Today</button>
+              <button id="btn-cal-prev" class="cal-nav-arrow" title="Previous">‹</button>
+              <button id="btn-cal-next" class="cal-nav-arrow" title="Next">›</button>
+              <h2 id="cal-heading" class="cal-heading">Calendar</h2>
+            </div>
+            <div class="cal-toolbar-right">
+              <div class="cal-view-pills" role="group" aria-label="Calendar view mode">
+                <button class="cal-view-pill" data-cal-mode="day">Day</button>
+                <button class="cal-view-pill" data-cal-mode="workweek">Work Week</button>
+                <button class="cal-view-pill" data-cal-mode="week">Week</button>
+                <button class="cal-view-pill active" data-cal-mode="month">Month</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="cal-surface" class="cal-surface">
+            <div class="empty-state">Sign in to a Microsoft account in <strong>File → Account Information</strong> to view and manage your Calendar.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CLASSIC MICROSOFT OUTLOOK PEOPLE / CONTACTS VIEW -->
+      <section id="view-people" class="ppl-workspace hidden">
+        <!-- 1. LEFT: MY CONTACTS FOLDERS -->
+        <aside class="ppl-folder-pane">
+          <div class="ppl-pane-header">My Contacts</div>
+          <select id="ppl-account-select" class="cal-account-select" title="Select Microsoft account"></select>
+          <div id="ppl-folders-list" class="ppl-folders-list"></div>
+        </aside>
+
+        <!-- 2. VERTICAL A-Z QUICK-JUMP BAR -->
+        <div id="ppl-alpha-bar" class="ppl-alpha-bar" aria-label="Alphabetical quick jump"></div>
+
+        <!-- 3. CONTACT LIST (PEOPLE VIEW) OR FULL SORTABLE TABLE (LIST VIEW) -->
+        <section id="ppl-list-pane" class="ppl-list-pane">
+          <div class="ppl-search-bar">
+            <input id="ppl-search" type="search" placeholder="Search People…" autocomplete="off">
+            <span id="ppl-count-badge" class="ppl-count-badge">0</span>
+          </div>
+          <div id="ppl-list-body" class="ppl-list-body">
+            <div class="empty-state">Sign in to a Microsoft account in <strong>File → Account Information</strong> to view People.</div>
+          </div>
+        </section>
+
+        <!-- 4. RIGHT: CLASSIC OUTLOOK CONTACT DETAILS CARD -->
+        <section id="ppl-detail-pane" class="ppl-detail-pane">
+          <div id="ppl-detail-body" class="ppl-detail-body">
+            <div class="ppl-detail-empty">
+              <svg class="ic" style="width:44px;height:44px;opacity:0.3;" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+              <div>Select a contact to view details</div>
+            </div>
+          </div>
+        </section>
+      </section>
+    </div>
+  </div>
+
+  <!-- CLASSIC OUTLOOK BOTTOM STATUS BAR -->
+  <footer class="status-bar">
+    <div id="status-left" class="status-left">Ready</div>
+    <div class="status-right">
+      <button id="status-reminders-btn" class="status-rem-pill hidden" title="Open Calendar Reminders">🔔 0 Reminders</button>
+      <span id="status-items">Items: 0</span>
+      <span id="status-sync" class="status-sync-ok">✓ Ready</span>
+      <div class="zoom-control" title="Reading pane zoom">
+        <span>−</span>
+        <input id="reader-zoom" type="range" min="75" max="150" step="5" value="100">
+        <span>+</span>
+        <span id="reader-zoom-pct" style="min-width:34px;text-align:right;">100%</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- CLASSIC MICROSOFT OUTLOOK BACKSTAGE ("FILE" MENU OVERLAY) -->
+  <div id="backstage" class="backstage-overlay hidden" role="dialog" aria-label="File Backstage">
+    <nav class="backstage-rail">
+      <button id="btn-backstage-close" class="backstage-back" title="Return to Mail (Esc)">
+        <svg class="ic" style="width:18px;height:18px;" viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+      </button>
+
+      <div class="backstage-nav-top">
+        <button class="backstage-nav-btn active" data-bs="accounts">
+          <svg class="bs-nav-ic" viewBox="0 0 24 24"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
+          <span>Info</span>
+        </button>
+        <button class="backstage-nav-btn" data-bs="open">
+          <svg class="bs-nav-ic" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          <span>Open &amp; Export</span>
+        </button>
+        <button class="backstage-nav-btn" data-bs="saveas">
+          <svg class="bs-nav-ic" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+          <span>Save As</span>
+        </button>
+        <button class="backstage-nav-btn" disabled title="PDF export is planned for a future update">
+          <svg class="bs-nav-ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          <span>Save as Adobe PDF</span>
+        </button>
+        <button class="backstage-nav-btn" data-bs="attachments">
+          <svg class="bs-nav-ic" viewBox="0 0 24 24"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+          <span>Save Attachments</span>
+        </button>
+        <button class="backstage-nav-btn" data-bs="print">
+          <svg class="bs-nav-ic" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          <span>Print</span>
+        </button>
+      </div>
+
+      <div class="backstage-nav-bottom">
+        <div class="backstage-nav-sep"></div>
+        <button class="backstage-nav-btn" data-bs="officeaccount">
+          <svg class="bs-nav-ic" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <span>Office Account</span>
+        </button>
+        <button class="backstage-nav-btn" data-bs="security">
+          <svg class="bs-nav-ic" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>Junk &amp; Security</span>
+        </button>
+        <button id="btn-backstage-options" class="backstage-nav-btn">
+          <svg class="bs-nav-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Options</span>
+        </button>
+        <button id="btn-backstage-exit" class="backstage-nav-btn">
+          <svg class="bs-nav-ic" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          <span>Exit</span>
+        </button>
+      </div>
+    </nav>
+
+    <div class="backstage-content">
+      <!-- BACKSTAGE: INFO / ACCOUNT INFORMATION (CLASSIC OUTLOOK LAYOUT) -->
+      <section id="bs-accounts" class="backstage-section">
+        <div class="bs-info-header">
+          <div class="bs-info-header-left">
+            <h1>Account Information</h1>
+            <div class="bs-account-picker-wrap">
+              <div class="app-brand-icon" style="width:26px;height:26px;font-size:13px;">O</div>
+              <select id="bs-account-select" class="bs-account-select" aria-label="Selected mailbox account"></select>
+            </div>
+            <div class="bs-info-top-actions">
+              <button id="bs-btn-add-account-toggle" class="bs-action-btn" type="button">
+                <span style="color:#217346;font-weight:700;font-size:15px;line-height:1;">+</span>
+                <span>Add Account</span>
+              </button>
+              <button id="bs-btn-info-datafiles" class="bs-action-btn" type="button">
+                <span>Data Files…</span>
+              </button>
+            </div>
+          </div>
+          <div class="bs-profile-box">
+            <div class="bs-profile-frame">
+              <div id="bs-profile-initials" class="bs-profile-initials">O</div>
+            </div>
+            <div id="bs-profile-label" class="bs-profile-label">OpenOutlook</div>
+          </div>
+        </div>
+
+        <!-- INLINE ADD ACCOUNT / CONNECTED MAILBOXES DRAWER -->
+        <div id="bs-manage-accounts-drawer" class="bs-card hidden" style="margin-top:16px;">
+          <h3>Add Account &amp; Connected Mailboxes</h3>
+          <p class="bs-desc">Sign in via OAuth 2.0 PKCE. Tokens are stored exclusively in your OS Credential Store (Linux Secret Service / Windows Credential Manager) and each account syncs to its own local PST + SQLite offline mirror.</p>
+          <div class="bs-row">
+            <input id="signin-email-hint" type="text" placeholder="Optional email hint (e.g. you@hotmail.com or you@gmail.com)">
+            <button id="btn-signin-ms" class="btn btn-primary">Sign In with Microsoft</button>
+            <button id="btn-signin-google" class="btn btn-primary">Sign In with Google</button>
+          </div>
+          <div id="accounts-list"></div>
+          <details style="margin-top:10px;">
+            <summary style="cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text-secondary);">OAuth App Credentials Override</summary>
+            <div style="margin-top:8px;">
+              <p class="bs-desc" id="oauth-config-status-text">Checking embedded &amp; local OAuth configuration…</p>
+              <div class="bs-row">
+                <input id="oauth-ms-client" type="text" placeholder="Microsoft Client ID (UUID)">
+                <input id="oauth-ms-tenant" type="text" placeholder="Tenant (consumers / common)" style="max-width:200px;">
+              </div>
+              <div class="bs-row">
+                <input id="oauth-google-client" type="text" placeholder="Google Client ID">
+                <input id="oauth-google-secret" type="password" placeholder="Google Client Secret (leave blank to keep existing)">
+                <button id="btn-save-oauth" class="btn">Save Override</button>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- ICONIC CLASSIC OUTLOOK SQUARE-TILE ACTION ROWS -->
+        <div class="bs-tile-list">
+          <div class="bs-tile-row">
+            <button id="bs-tile-account-settings" class="bs-square-tile" type="button">
+              <svg class="bs-tile-ic ic-blue" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span>Account<br>Settings ▾</span>
+            </button>
+            <div class="bs-tile-info">
+              <div class="bs-tile-title">Account Settings</div>
+              <div class="bs-tile-desc">Change settings for this account or set up more connections.</div>
+              <div class="bs-tile-links">
+                <div>Access this account on the web:</div>
+                <button id="bs-weblink-btn" class="bs-link-btn" type="button">https://outlook.live.com/owa/</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="bs-tile-row">
+            <button id="bs-tile-junk-rules" class="bs-square-tile" type="button">
+              <svg class="bs-tile-ic ic-amber" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+              <span>Junk &amp;<br>Rules</span>
+            </button>
+            <div class="bs-tile-info">
+              <div class="bs-tile-title">Junk Cleaner, Inbox Cleaner &amp; Junk Lists</div>
+              <div class="bs-tile-desc">Configure your 19 OpenOutlook detection rules, Safe/Blocked Senders, From-line keywords, and scheduled Junk folder cleanup.</div>
+              <div class="bs-row" style="margin-top:8px;margin-bottom:0;">
+                <button id="bs-info-clean-junk" class="btn btn-small" type="button">Clean Junk Now…</button>
+                <button id="bs-info-junk-opts" class="btn btn-small" type="button">Junk E-mail Options…</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="bs-tile-row">
+            <button id="bs-tile-tools" class="bs-square-tile" type="button">
+              <svg class="bs-tile-ic ic-green" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              <span>Tools</span>
+            </button>
+            <div class="bs-tile-info">
+              <div class="bs-tile-title">Mailbox Settings &amp; Data Files</div>
+              <div class="bs-tile-desc" id="bs-mailbox-storage-summary">Manage mounted mailboxes, open read-only PST/OST archives, and inspect local storage.</div>
+            </div>
+          </div>
+
+          <div class="bs-tile-row">
+            <button id="bs-tile-check-repair" class="bs-square-tile" type="button">
+              <svg class="bs-tile-ic ic-blue" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+              <span>Check &amp;<br>Verify</span>
+            </button>
+            <div class="bs-tile-info">
+              <div class="bs-tile-title">Check and Verify Archive</div>
+              <div class="bs-tile-desc">Scan the active mailbox copy or PST archive with <code>opst_check</code> and <code>opst_verify</code> for structural and CRC issues.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- BACKSTAGE: OPEN & EXPORT -->
+      <section id="bs-open" class="backstage-section hidden">
+        <h1>Open and Export</h1>
+        <div class="bs-open-actions">
+          <button id="bs-btn-open-pst" class="bs-action-btn bs-action-wide" type="button">
+            <svg class="ic ic-sm ic-blue" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            <span>Open Outlook Data File (.pst / .ost — Read-Only)…</span>
+          </button>
+          <button id="bs-btn-sample-pst" class="bs-action-btn bs-action-wide" type="button">
+            <svg class="ic ic-sm ic-green" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+            <span>Create / Open Writable Sample Test PST</span>
+          </button>
+          <button id="bs-btn-verify-pst" class="bs-action-btn bs-action-wide" type="button">
+            <svg class="ic ic-sm ic-blue" viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            <span>Verify Active PST Integrity (opst_check + opst_verify)</span>
+          </button>
+          <button id="bs-open-btn-import-oo" class="bs-action-btn bs-action-wide" type="button">
+            <svg class="ic ic-sm ic-amber" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Import Rules, Keywords &amp; Lists from Original OpenOutlook (Read-Only)</span>
+          </button>
+        </div>
+        <p class="bs-desc" style="margin-top:18px;max-width:620px;">User-selected <code>.pst</code> / <code>.ost</code> archives are opened strictly Read-Only by default so your original Outlook files are never modified.</p>
+      </section>
+
+      <!-- BACKSTAGE: SAVE AS (.EML) -->
+      <section id="bs-saveas" class="backstage-section hidden">
+        <h1>Save As</h1>
+        <p class="bs-desc" id="bs-saveas-summary">Save the currently selected message as a standard RFC 2822 <code>.eml</code> file readable by other mail programs.</p>
+        <button id="bs-btn-save-eml" class="bs-action-btn" type="button">
+          <svg class="ic ic-sm ic-blue" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/></svg>
+          <span>Save As (.eml)…</span>
+        </button>
+      </section>
+
+      <!-- BACKSTAGE: SAVE ATTACHMENTS -->
+      <section id="bs-attachments" class="backstage-section hidden">
+        <h1>Save Attachments</h1>
+        <p class="bs-desc" id="bs-atts-summary">Save or open attachments from the currently selected message.</p>
+        <div id="bs-atts-list" class="bs-open-actions"></div>
+      </section>
+
+      <!-- BACKSTAGE: PRINT -->
+      <section id="bs-print" class="backstage-section hidden">
+        <h1>Print</h1>
+        <p class="bs-desc" id="bs-print-summary">Open the selected message in a standalone Message window or print the current view.</p>
+        <div class="bs-row">
+          <button id="bs-btn-print-popout" class="bs-action-btn" type="button">
+            <svg class="ic ic-sm ic-blue" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/></svg>
+            <span>Open Message in Standalone Window</span>
+          </button>
+          <button id="bs-btn-print-now" class="bs-action-btn" type="button">
+            <svg class="ic ic-sm" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            <span>Print Current View…</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- BACKSTAGE: OFFICE ACCOUNT / PRODUCT INFORMATION -->
+      <section id="bs-officeaccount" class="backstage-section hidden">
+        <h1>Account</h1>
+        <div class="bs-office-grid">
+          <div class="bs-card" style="margin:0;">
+            <h3>User Information</h3>
+            <div id="bs-office-users" style="margin-bottom:14px;"></div>
+            <h3>Office Theme</h3>
+            <p class="bs-desc">Applies independently of your Linux/Windows system dark mode.</p>
+            <select id="bs-theme-select" style="height:30px;padding:0 10px;border:1px solid var(--border-strong);border-radius:4px;background:var(--bg-surface);color:var(--text);font-size:12.5px;">
+              <option value="light">Colorful / Office Light</option>
+              <option value="dark">Black / Office Dark</option>
+            </select>
+          </div>
+          <div class="bs-card" style="margin:0;">
+            <h3>Product Information</h3>
+            <div style="display:flex;align-items:center;gap:12px;margin:10px 0 14px;">
+              <div class="app-brand-icon" style="width:42px;height:42px;font-size:21px;">O</div>
+              <div>
+                <div style="font-size:16px;font-weight:600;">OpenOutlook (Rust)</div>
+                <div id="bs-office-ver-line" style="font-size:12.5px;color:var(--accent);font-weight:600;">Version 0.1.3</div>
+              </div>
+            </div>
+            <div id="bs-office-details" style="font-size:12.5px;color:var(--text-secondary);line-height:1.65;margin-bottom:12px;"></div>
+            <div class="bs-row" style="margin-bottom:0;">
+              <button id="bs-office-about-btn" class="btn btn-small" type="button">About OpenOutlook…</button>
+              <button id="bs-office-diag-btn" class="btn btn-small" type="button">Diagnostics &amp; Log</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- BACKSTAGE: JUNK & SECURITY -->
+      <section id="bs-security" class="backstage-section hidden">
+        <h1>Junk Cleaner, Inbox Cleaner &amp; Junk E-mail Options</h1>
+
+        <div class="bs-card">
+          <h3>Junk Cleaner &amp; Automatic Inbox Spam Check</h3>
+          <p class="bs-desc">Uses your exact 19 OpenOutlook Junk Cleaner / Inbox Cleaner rules + From-line keywords. Any enabled rule or keyword matches immediately (Safe Senders, Safe Recipients, and Contacts are always skipped).</p>
+          <div class="bs-row" style="margin-bottom:10px;">
+            <button id="btn-clean-junk-now" class="btn btn-primary">Clean Junk Now…</button>
+            <button id="btn-open-junk-options" class="btn">Junk E-mail Options (5 Tabs)…</button>
+            <button id="btn-import-orig-oo" class="btn">Import Original OpenOutlook Rules &amp; Keywords</button>
+            <button id="btn-import-ost-junk" class="btn">Import .ost / .pst Junk Lists…</button>
+          </div>
+          <div id="junk-stats-summary" class="bs-row" style="margin-bottom:12px;"></div>
+
+          <div class="jc-check-grid">
+            <label class="jc-check"><input id="jc-enabled" type="checkbox"> Enable Junk Cleaner &amp; Rules Engine</label>
+            <label class="jc-check"><input id="jc-inbox-check" type="checkbox"> Automatic Inbox Spam Check (newest 200 messages)</label>
+            <label class="jc-check"><input id="jc-inbox-use-kw" type="checkbox"> Inbox Spam Check also uses Junk Cleaner From-line keywords</label>
+            <label class="jc-check"><input id="jc-auto-enforce" type="checkbox"> Enforce Safe &amp; Blocked lists automatically every 5 minutes</label>
+            <label class="jc-check">
+              <input id="jc-auto-clean" type="checkbox"> Auto-clean Junk Email to Deleted Items every
+              <input id="jc-interval-mins" type="number" min="1" max="60" value="15" style="width:56px;height:24px;padding:0 6px;margin:0 4px;"> min
+              (max 500 moves/run)
+            </label>
+          </div>
+
+          <div id="jc-accounts-wrap" style="margin-top:10px;">
+            <div style="font-size:12px;font-weight:600;color:var(--text-secondary);margin-bottom:4px;">Enabled Accounts</div>
+            <div id="jc-accounts-list" class="bs-row"></div>
+          </div>
+
+          <div class="bs-row" style="margin-top:10px;">
+            <button id="btn-save-cleaner-cfg" class="btn btn-primary">Save Cleaner Settings</button>
+          </div>
+        </div>
+
+        <div class="bs-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:6px;">
+            <h3 style="margin:0;">19 OpenOutlook Detection Rules</h3>
+            <div class="bs-row" style="gap:4px;">
+              <button id="btn-rules-tab-junk" class="btn btn-small btn-primary" type="button">Junk Cleaner Rules</button>
+              <button id="btn-rules-tab-inbox" class="btn btn-small" type="button">Inbox Cleaner Rules</button>
+            </div>
+          </div>
+          <p class="bs-desc" id="jc-rules-tab-desc">Rules applied to your Junk Email folder (Clean Junk Now, Junk Email marks, and automatic cleaning). Any checked rule matches immediately.</p>
+          <div class="bs-row" style="margin-bottom:8px;">
+            <label style="font-size:12px;color:var(--text-secondary);">Crowd size (To+Cc ≥):
+              <input id="jc-crowd-size" type="number" min="2" max="100" value="10" style="width:60px;height:26px;margin-left:4px;">
+            </label>
+            <label style="font-size:12px;color:var(--text-secondary);">Bulk rating (BCL ≥):
+              <input id="jc-bulk-level" type="number" min="1" max="9" value="5" style="width:54px;height:26px;margin-left:4px;">
+            </label>
+          </div>
+          <div id="jc-rules-grid" class="jc-rules-grid"></div>
+          <div class="bs-row" style="margin-top:10px;">
+            <button id="btn-rules-all-on" class="btn btn-small">Check All 19</button>
+            <button id="btn-rules-defaults" class="btn btn-small">Reset Defaults</button>
+            <button id="btn-save-rules" class="btn btn-primary btn-small">Save Rule Toggles</button>
+          </div>
+        </div>
+
+        <div class="bs-card">
+          <h3>Shared From-Line Keywords (<code>openoutlook-rust-junk-keywords.json</code>)</h3>
+          <p class="bs-desc" id="jk-path-label">Case-insensitive substrings matched against the visible From line (sender name, address, representing, From: header). Enter comma-separated phrases or add individually.</p>
+          <div class="bs-row" style="margin-bottom:8px;">
+            <button id="btn-jk-save" class="btn btn-primary btn-small">Save Keywords</button>
+            <button id="btn-jk-reload" class="btn btn-small">Reload</button>
+            <button id="btn-jk-open-file" class="btn btn-small">Open File</button>
+            <button id="btn-jk-import-legacy" class="btn btn-small">Import config.json / junk-keywords.json…</button>
+          </div>
+          <textarea id="jk-comma-input" rows="3" placeholder="Comma-separated From-line keywords (e.g. debt_relief, jacuzzi, brinks, andersen, endurance, loans, affiliate)…" style="width:100%;padding:7px 9px;border:1px solid var(--border-strong);border-radius:4px;background:var(--bg-surface);color:var(--text);font-size:12.5px;margin-bottom:8px;resize:vertical;"></textarea>
+          <div class="bs-row" style="margin-bottom:8px;">
+            <input id="jk-new-phrase" type="text" placeholder="Or add a single keyword / phrase">
+            <button id="btn-jk-add" class="btn btn-small">Add Keyword</button>
+          </div>
+          <div id="jk-list" class="jk-list-box"></div>
+        </div>
+
+        <div class="bs-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+            <h3 style="margin:0;">Junk Cleaner Activity Log</h3>
+            <button id="btn-jc-refresh-log" class="btn btn-small">Refresh Log</button>
+          </div>
+          <div id="jc-log-box" class="diag-log-box" style="max-height:190px;"></div>
+        </div>
+      </section>
+
+      <!-- BACKSTAGE: DIAGNOSTICS & TOOLS -->
+      <section id="bs-diagnostics" class="backstage-section hidden">
+        <h1>Diagnostics &amp; Tools</h1>
+        <div class="bs-card">
+          <h3>Runtime Environment</h3>
+          <div class="bs-row">
+            <span id="badge-store" class="pill-badge">No mailbox open</span>
+            <span id="badge-env" class="pill-badge">Loading…</span>
+            <span id="badge-single" class="pill-badge">Single-instance: 0</span>
+          </div>
+          <div class="bs-row" style="margin-top:8px;">
+            <button id="bs-btn-secret-probe" class="btn">Probe OS Credential Store</button>
+            <button id="bs-btn-clear-log" class="btn">Clear Log</button>
+          </div>
+        </div>
+        <div class="bs-card">
+          <h3>Activity Log</h3>
+          <div id="diag-log" class="diag-log-box"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- SHARED FLOATING POPUP MENU (Move to folder, Sort by, New Items, More) -->
+  <div id="popup-menu" class="popup-menu hidden" role="menu"></div>
+
+  <!-- HELP -> ABOUT OPENOUTLOOK MODAL -->
+  <div id="about-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="About OpenOutlook">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="about-brand-row">
+          <div class="app-brand-icon" style="width:36px;height:36px;font-size:18px;">O</div>
+          <div>
+            <div class="about-title">OpenOutlook</div>
+            <div id="about-version-line" class="about-subtitle">Version 0.1.1 (Rev 1)</div>
+          </div>
+        </div>
+        <button id="btn-about-x" class="search-icon-btn" title="Close (Esc)">✕</button>
+      </div>
+      <div class="modal-body">
+        <table class="about-table">
+          <tbody>
+            <tr><td>Version</td><td id="about-ver">—</td></tr>
+            <tr><td>Revision</td><td id="about-rev">—</td></tr>
+            <tr><td>Build Time</td><td id="about-time">—</td></tr>
+            <tr><td>PST Engine</td><td id="about-openpst">—</td></tr>
+            <tr><td>Platform</td><td id="about-platform">—</td></tr>
+            <tr><td>Display Session</td><td id="about-session">—</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-about-copy" class="btn">Copy Version Info</button>
+        <button id="btn-about-ok" class="btn btn-primary">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PROPERTIES MODAL (Message Properties + Raw Internet Headers / Folder Properties) -->
+  <div id="props-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Properties">
+    <div class="modal-card" style="width:620px;">
+      <div class="modal-header">
+        <div class="about-title" id="props-title">Properties</div>
+        <button id="btn-props-x" class="search-icon-btn" title="Close (Esc)">✕</button>
+      </div>
+      <div class="modal-body">
+        <table class="about-table" id="props-table"><tbody></tbody></table>
+        <div id="props-headers-wrap" class="hidden" style="margin-top:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;">
+            <strong style="font-size:12px;color:var(--text-secondary);">Internet Headers</strong>
+            <button id="btn-props-copy-headers" class="btn btn-small" type="button">Copy Headers</button>
+          </div>
+          <pre id="props-headers" class="headers-box"></pre>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-props-ok" class="btn btn-primary">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5-TAB JUNK E-MAIL OPTIONS MODAL -->
+  <div id="junk-options-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Junk E-mail Options">
+    <div class="modal-card" style="width:650px;">
+      <div class="modal-header">
+        <div class="about-title">Junk E-mail Options</div>
+        <button id="btn-jo-x" class="search-icon-btn" title="Close (Esc)">✕</button>
+      </div>
+      <div class="jo-tabs">
+        <button class="jo-tab active" data-jo-tab="options">Options</button>
+        <button class="jo-tab" data-jo-tab="safe_senders">Safe Senders</button>
+        <button class="jo-tab" data-jo-tab="safe_recipients">Safe Recipients</button>
+        <button class="jo-tab" data-jo-tab="blocked_senders">Blocked Senders</button>
+        <button class="jo-tab" data-jo-tab="blocked_tlds">International</button>
+      </div>
+      <div class="modal-body" style="min-height:330px;">
+        <!-- TAB 1: OPTIONS -->
+        <div id="jo-pane-options" class="jo-pane">
+          <div style="font-weight:600;margin-bottom:8px;">Choose the level of junk e-mail protection you want:</div>
+          <div class="jo-radio-list">
+            <label><input type="radio" name="jo-level" value="no_auto_filter"> <strong>No Automatic Filtering</strong> — Mail from blocked senders and blocked TLDs is still moved to Junk.</label>
+            <label><input type="radio" name="jo-level" value="low" checked> <strong>Low</strong> — Move the most obvious junk e-mail to the Junk E-mail folder (Recommended).</label>
+            <label><input type="radio" name="jo-level" value="high"> <strong>High</strong> — Most junk e-mail is caught (30% stricter threshold), but some regular mail may be caught.</label>
+            <label><input type="radio" name="jo-level" value="safe_lists_only"> <strong>Safe Lists Only</strong> — Only mail from people or domains on your Safe Senders, Safe Recipients, or Contacts is delivered to Inbox.</label>
+          </div>
+          <hr style="border:none;border-top:1px solid var(--border);margin:12px 0;">
+          <div class="jc-check-grid">
+            <label class="jc-check"><input id="jo-trust-contacts" type="checkbox"> Also trust e-mail from my Contacts</label>
+            <label class="jc-check"><input id="jo-auto-add-emailed" type="checkbox"> Automatically add people I e-mail to the Safe Senders List</label>
+            <label class="jc-check"><input id="jo-perm-delete" type="checkbox"> Permanently delete suspected junk e-mail instead of moving it to Junk E-mail</label>
+          </div>
+        </div>
+
+        <!-- SHARED LIST PANE FOR TABS 2-5 -->
+        <div id="jo-pane-list" class="jo-pane hidden">
+          <p id="jo-list-desc" class="bs-desc" style="margin-bottom:8px;"></p>
+          <div class="bs-row" style="margin-bottom:8px;">
+            <input id="jo-list-search" type="search" placeholder="Filter entries…" style="flex:1;">
+            <button id="btn-jo-add" class="btn btn-primary btn-small">Add…</button>
+            <button id="btn-jo-remove" class="btn btn-danger btn-small">Remove</button>
+            <button id="btn-jo-import" class="btn btn-small">Import .txt…</button>
+            <button id="btn-jo-export" class="btn btn-small">Export .txt…</button>
+          </div>
+          <select id="jo-list-select" size="11" multiple class="jo-listbox"></select>
+          <div id="jo-list-count" style="font-size:11px;color:var(--text-muted);margin-top:4px;"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-jo-cancel" class="btn">Cancel</button>
+        <button id="btn-jo-save" class="btn btn-primary">OK (Save)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CLEAN JUNK NOW PREVIEW MODAL -->
+  <div id="clean-junk-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Clean Junk Now">
+    <div class="modal-card" style="width:720px;">
+      <div class="modal-header">
+        <div>
+          <div class="about-title" id="cj-title">Clean Junk Now</div>
+          <div class="about-subtitle" id="cj-subtitle">Scanning Junk Email folder…</div>
+        </div>
+        <button id="btn-cj-x" class="search-icon-btn" title="Close (Esc)">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="bs-row" style="margin-bottom:8px;">
+          <button id="btn-cj-all" class="btn btn-small">Tick All</button>
+          <button id="btn-cj-none" class="btn btn-small">Untick All</button>
+          <span id="cj-selected-count" style="font-size:12px;color:var(--text-secondary);margin-left:auto;"></span>
+        </div>
+        <div id="cj-list" class="cj-list-box"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cj-cancel" class="btn">Cancel</button>
+        <button id="btn-cj-run" class="btn btn-danger">Move Selected to Deleted Items</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4-TAB ACCOUNT SETTINGS MODAL (Matches Classic Outlook / Original OpenOutlook Screenshots!) -->
+  <div id="account-settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Account Settings">
+    <div class="modal-card" style="width:860px;max-width:95vw;">
+      <div class="modal-header as-modal-header">
+        <div>
+          <div class="as-modal-title">Account Settings</div>
+          <div class="as-modal-subtitle">Your connected accounts, and the files that hold your mail on this computer.</div>
+        </div>
+        <button id="btn-as-x" class="search-icon-btn" title="Close (Esc)">✕</button>
+      </div>
+
+      <div class="as-tabs">
+        <button class="as-tab active" data-as-tab="email" type="button">Email</button>
+        <button class="as-tab" data-as-tab="datafiles" type="button">Data Files</button>
+        <button class="as-tab" data-as-tab="junk" type="button">Junk Cleaner</button>
+        <button class="as-tab" data-as-tab="inbox" type="button">Inbox Cleaner</button>
+      </div>
+
+      <div class="modal-body" style="min-height:390px;max-height:68vh;overflow-y:auto;">
+        <!-- TAB 1: EMAIL -->
+        <div id="as-pane-email" class="as-pane">
+          <div class="as-toolbar">
+            <button id="as-email-new" class="as-tb-btn" type="button">
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+              <span>New…</span>
+            </button>
+            <button id="as-email-repair" class="as-tb-btn" type="button" disabled>
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              <span>Repair…</span>
+            </button>
+            <button id="as-email-change" class="as-tb-btn" type="button" disabled>
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span>Sync Now</span>
+            </button>
+            <button id="as-email-default" class="as-tb-btn" type="button" disabled>
+              <svg class="ic ic-sm ic-red" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+              <span>Set as Default</span>
+            </button>
+            <button id="as-email-remove" class="as-tb-btn" type="button" disabled>
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+              <span>Remove</span>
+            </button>
+            <button id="as-email-up" class="as-tb-btn as-tb-icon" type="button" title="Move account up" disabled>↑</button>
+            <button id="as-email-down" class="as-tb-btn as-tb-icon" type="button" title="Move account down" disabled>↓</button>
+          </div>
+          <div class="as-hint">Select an account to repair its sign-in, make it the default, or remove it.</div>
+          <div class="as-table-wrap">
+            <table class="as-table" id="as-email-table">
+              <thead>
+                <tr>
+                  <th style="width:48%;">Name</th>
+                  <th>Type</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TAB 2: DATA FILES -->
+        <div id="as-pane-datafiles" class="as-pane hidden">
+          <div class="as-toolbar">
+            <button id="as-df-new" class="as-tb-btn" type="button">
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              <span>New…</span>
+            </button>
+            <button id="as-df-add" class="as-tb-btn" type="button">
+              <svg class="ic ic-sm ic-blue" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+              <span>Add…</span>
+            </button>
+            <button id="as-df-add-path" class="as-tb-btn" type="button">
+              <svg class="ic ic-sm ic-blue" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="12 11 12 17"/></svg>
+              <span>Add by path…</span>
+            </button>
+            <button id="as-df-settings" class="as-tb-btn" type="button" disabled>
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span>Settings…</span>
+            </button>
+            <button id="as-df-default" class="as-tb-btn" type="button" disabled>
+              <svg class="ic ic-sm ic-red" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+              <span>Set as Default</span>
+            </button>
+            <button id="as-df-remove" class="as-tb-btn" type="button" disabled>
+              <svg class="ic ic-sm ic-red" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="9" y1="12" x2="15" y2="16"/><line x1="15" y1="12" x2="9" y2="16"/></svg>
+              <span>Remove</span>
+            </button>
+            <button id="as-df-open-loc" class="as-tb-btn" type="button" disabled>
+              <svg class="ic ic-sm ic-blue" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="12 16 12 10"/><polyline points="9 13 12 10 15 13"/></svg>
+              <span>Open File Location…</span>
+            </button>
+          </div>
+          <div class="as-hint">Select a data file, then click Settings for more details (including opt-in Allow Editing) or Open File Location to show the folder that contains it.</div>
+          <div class="as-table-wrap">
+            <table class="as-table" id="as-df-table">
+              <thead>
+                <tr>
+                  <th style="width:27%;">Name</th>
+                  <th style="width:44%;">Location</th>
+                  <th style="width:13%;">Size</th>
+                  <th style="width:16%;">Status</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TAB 3: JUNK CLEANER (EMBEDDED QUICK ACCESS) -->
+        <div id="as-pane-junk" class="as-pane hidden">
+          <div class="as-hint" style="margin-top:0;">Configure Junk Email Cleaner rules, From-line keywords, Safe/Blocked lists, and run Clean Junk Now.</div>
+          <div class="bs-row" style="margin-bottom:10px;">
+            <button id="as-junk-clean-now" class="btn btn-primary btn-small" type="button">Clean Junk Now…</button>
+            <button id="as-junk-options-btn" class="btn btn-small" type="button">Junk E-mail Options (5 Tabs)…</button>
+            <button id="as-junk-import-oo" class="btn btn-small" type="button">Import Original OpenOutlook Rules &amp; Keywords</button>
+            <button id="as-junk-full-settings" class="btn btn-small" type="button">Open Full Keywords &amp; Log View…</button>
+          </div>
+          <div id="as-junk-rules-grid" class="jc-rules-grid" style="max-height:270px;"></div>
+          <div class="bs-row" style="margin-top:10px;margin-bottom:0;">
+            <button id="as-junk-save-rules" class="btn btn-primary btn-small" type="button">Save Junk Cleaner Rules</button>
+          </div>
+        </div>
+
+        <!-- TAB 4: INBOX CLEANER (EMBEDDED QUICK ACCESS) -->
+        <div id="as-pane-inbox" class="as-pane hidden">
+          <div class="as-hint" style="margin-top:0;">Rules used by Automatic Inbox Spam Check (separate from Junk Cleaner). Matching Inbox items are ticked for review — nothing moves without a click.</div>
+          <div class="bs-row" style="margin-bottom:10px;">
+            <label class="jc-check"><input id="as-inbox-enabled" type="checkbox"> Enable Automatic Inbox Spam Check</label>
+            <label class="jc-check" style="margin-left:12px;"><input id="as-inbox-use-kw" type="checkbox"> Also check From-line keywords</label>
+          </div>
+          <div id="as-inbox-rules-grid" class="jc-rules-grid" style="max-height:270px;"></div>
+          <div class="bs-row" style="margin-top:10px;margin-bottom:0;">
+            <button id="as-inbox-save-rules" class="btn btn-primary btn-small" type="button">Save Inbox Cleaner Rules</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button id="btn-as-close" class="btn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- DATA FILE SETTINGS & CHECK/REPAIR SUB-MODAL -->
+  <div id="datafile-settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Outlook Data File Settings">
+    <div class="modal-card" style="width:580px;">
+      <div class="modal-header">
+        <div class="about-title" id="dfs-title">Outlook Data File Settings</div>
+        <button id="btn-dfs-x" class="search-icon-btn" title="Close (Esc)">✕</button>
+      </div>
+      <div class="modal-body">
+        <table class="about-table" id="dfs-table"><tbody></tbody></table>
+
+        <div id="dfs-edit-box" class="bs-card hidden" style="margin-top:12px;margin-bottom:0;padding:12px 14px;">
+          <h3 style="margin:0 0 6px;font-size:13.5px;">Write Access Safety Toggle</h3>
+          <p class="bs-desc" style="margin-bottom:8px;">User PST files open <strong>Read-Only by default</strong> so your archives are never modified unexpectedly. Opt in below to allow moving, deleting, or organizing items inside this Unicode-512 <code>.pst</code> file.</p>
+          <div class="jc-check-grid">
+            <label class="jc-check"><input id="dfs-allow-editing" type="checkbox"> <strong>Allow Editing</strong> on this PST file</label>
+            <label class="jc-check"><input id="dfs-create-bak" type="checkbox" checked> Create a <code>.bak</code> backup copy before enabling editing (if none exists)</label>
+          </div>
+          <div class="bs-row" style="margin-top:10px;margin-bottom:0;">
+            <button id="btn-dfs-apply-edit" class="btn btn-primary btn-small" type="button">Apply Access Mode</button>
+          </div>
+        </div>
+
+        <div class="bs-card" style="margin-top:12px;margin-bottom:0;padding:12px 14px;">
+          <h3 style="margin:0 0 6px;font-size:13.5px;">Check &amp; Repair (SCANPST Stand-In)</h3>
+          <p class="bs-desc" style="margin-bottom:8px;">Scan structural integrity and CRC blocks (<code>opst_check</code> + <code>opst_verify</code>), or repair fixable R1–R13 issues on writable files.</p>
+          <div class="bs-row" style="margin-bottom:6px;">
+            <button id="btn-dfs-scan" class="btn btn-small" type="button">Scan Integrity (Read-Only)</button>
+            <button id="btn-dfs-repair" class="btn btn-danger btn-small" type="button">Repair Issues (opst_fix)</button>
+            <button id="btn-dfs-open-loc" class="btn btn-small" type="button">Open File Location…</button>
+          </div>
+          <pre id="dfs-repair-log" class="headers-box hidden" style="max-height:150px;"></pre>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-dfs-close" class="btn btn-primary">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CLASSIC MICROSOFT OUTLOOK: FILE -> OPTIONS DIALOG -->
+  <div id="outlook-options-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Outlook Options">
+    <div class="modal-card opt-dialog-card">
+      <div class="modal-header opt-dialog-header">
+        <div class="about-title">Outlook Options</div>
+        <div style="display:flex;align-items:center;gap:4px;">
+          <button id="btn-opt-help" class="search-icon-btn" title="Help">?</button>
+          <button id="btn-opt-x" class="search-icon-btn" title="Close (Esc)">✕</button>
+        </div>
+      </div>
+
+      <div class="opt-dialog-body">
+        <!-- LEFT CATEGORY RAIL (EXACT CLASSIC OUTLOOK ORDER) -->
+        <nav class="opt-cat-rail" aria-label="Outlook Options categories">
+          <button class="opt-cat-btn active" data-opt-cat="general" type="button">General</button>
+          <button class="opt-cat-btn" data-opt-cat="mail" type="button">Mail</button>
+          <div class="opt-cat-sep"></div>
+          <button class="opt-cat-btn" data-opt-cat="calendar" type="button">Calendar</button>
+          <button class="opt-cat-btn" data-opt-cat="groups" type="button">Groups</button>
+          <button class="opt-cat-btn" data-opt-cat="people" type="button">People</button>
+          <button class="opt-cat-btn" data-opt-cat="tasks" type="button">Tasks</button>
+          <button class="opt-cat-btn" data-opt-cat="search" type="button">Search</button>
+          <button class="opt-cat-btn" data-opt-cat="language" type="button">Language</button>
+          <button class="opt-cat-btn" data-opt-cat="accessibility" type="button">Accessibility</button>
+          <button class="opt-cat-btn" data-opt-cat="advanced" type="button">Advanced</button>
+          <div class="opt-cat-sep"></div>
+          <button class="opt-cat-btn" data-opt-cat="ribbon" type="button">Customize Ribbon</button>
+          <button class="opt-cat-btn" data-opt-cat="qat" type="button">Quick Access Toolbar</button>
+          <div class="opt-cat-sep"></div>
+          <button class="opt-cat-btn" data-opt-cat="addins" type="button">Add-ins</button>
+          <button class="opt-cat-btn" data-opt-cat="trust" type="button">Trust Center</button>
+        </nav>
+
+        <!-- RIGHT SCROLLABLE OPTIONS CONTENT -->
+        <div class="opt-content-scroll" id="opt-content-scroll">
+          <!-- ==================== GENERAL ==================== -->
+          <section id="opt-page-general" class="opt-page">
+            <h2 class="opt-page-heading">General</h2>
+            <p class="opt-subdesc">Personalize your copy of OpenOutlook and configure archive safety defaults.</p>
+
+            <div class="opt-section-title">Personalize your copy of OpenOutlook</div>
+            <div class="opt-section-rule"></div>
+            <div class="opt-group-grid">
+              <div class="opt-inline-row">
+                <label class="opt-label" for="opt-gen-theme">Office Theme:</label>
+                <select id="opt-gen-theme" class="opt-select">
+                  <option value="light">Colorful / Office Light</option>
+                  <option value="dark">Black / Office Dark</option>
+                </select>
+                <span class="opt-hint-inline">Applies independently of OS dark mode.</span>
+              </div>
+              <div class="opt-inline-row">
+                <label class="opt-label" for="opt-gen-text-size">Interface text size:</label>
+                <select id="opt-gen-text-size" class="opt-select">
+                  <option value="small">Small (92%)</option>
+                  <option value="normal">Normal (100%)</option>
+                  <option value="large">Large (110%)</option>
+                </select>
+              </div>
+              <label class="opt-check">
+                <input id="opt-gen-confirm-del" type="checkbox">
+                <span>Prompt for confirmation before permanently deleting items</span>
+              </label>
+            </div>
+
+            <div class="opt-section-title">Archive files (.pst)</div>
+            <div class="opt-section-rule"></div>
+            <div class="opt-group-grid">
+              <label class="opt-check" title="Off by default. Edits are journaled and crash-safe; the copy doubles disk space used.">
+                <input id="opt-pst-backup" type="checkbox">
+                <span>Make a <code>.bak</code> copy of an archive the first time it is opened for editing</span>
+              </label>
+              <div class="opt-inline-row" style="margin-top:4px;">
+                <button id="opt-btn-open-datafiles" class="btn btn-small" type="button">Account Settings &amp; Data Files…</button>
+                <button id="opt-btn-check-archive" class="btn btn-small" type="button">Check and Verify Active Archive…</button>
+                <button id="opt-btn-import-orig" class="btn btn-small" type="button">Import Original OpenOutlook Options (Read-Only)</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== MAIL (FULL CLASSIC OUTLOOK PAGE) ==================== -->
+          <section id="opt-page-mail" class="opt-page hidden">
+            <div class="opt-banner-row">
+              <svg class="opt-banner-ic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><polyline points="3 7 12 13 21 7"/></svg>
+              <div class="opt-banner-text">Change the settings for messages you create and receive.</div>
+            </div>
+
+            <!-- Compose messages -->
+            <div class="opt-section-title">Compose messages</div>
+            <div class="opt-section-rule"></div>
+            <div class="opt-icon-row">
+              <svg class="opt-row-ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="13" y2="17"/></svg>
+              <div class="opt-row-main">
+                <div>Change the editing settings for messages.</div>
+                <div class="opt-inline-row">
+                  <label for="opt-compose-format">Compose messages in this format:</label>
+                  <select id="opt-compose-format" class="opt-select" style="min-width:130px;">
+                    <option value="HTML">HTML</option>
+                    <option value="Plain Text">Plain Text</option>
+                  </select>
+                </div>
+              </div>
+              <button id="opt-btn-editor-options" class="btn btn-small opt-side-btn" type="button">Editor Options…</button>
+            </div>
+
+            <div class="opt-icon-row">
+              <svg class="opt-row-ic" viewBox="0 0 24 24"><path d="M4 17l3-9 3 9"/><line x1="5" y1="14" x2="9" y2="14"/><polyline points="14 14 16.5 16.5 21 11"/></svg>
+              <div class="opt-row-main">
+                <label class="opt-check"><input id="opt-check-spelling" type="checkbox"> <span>Always check spelling before sending</span></label>
+                <label class="opt-check"><input id="opt-ignore-original" type="checkbox"> <span>Ignore original message text in reply or forward</span></label>
+              </div>
+              <button id="opt-btn-spelling" class="btn btn-small opt-side-btn" type="button">Spelling and Autocorrect…</button>
+            </div>
+
+            <div class="opt-icon-row">
+              <svg class="opt-row-ic" viewBox="0 0 24 24"><path d="M3 17c2-4 4-4 6 0s4 4 6 0 4-4 6 0"/><line x1="3" y1="20" x2="21" y2="20"/></svg>
+              <div class="opt-row-main" style="justify-content:center;">Create or modify signatures for messages.</div>
+              <button id="opt-btn-signatures" class="btn btn-small opt-side-btn" type="button">Signatures…</button>
+            </div>
+
+            <div class="opt-icon-row">
+              <svg class="opt-row-ic" viewBox="0 0 24 24"><text x="3" y="18" font-size="15" font-family="serif" fill="currentColor" stroke="none">A</text><text x="14" y="12" font-size="10" font-family="sans-serif" fill="currentColor" stroke="none">a</text></svg>
+              <div class="opt-row-main" style="justify-content:center;">Use stationery to change default fonts and styles, colors, and backgrounds.</div>
+              <button id="opt-btn-stationery" class="btn btn-small opt-side-btn" type="button" data-planned="Stationery and Fonts">Stationery and Fonts…</button>
+            </div>
+
+            <!-- Outlook panes -->
+            <div class="opt-section-title">Outlook panes</div>
+            <div class="opt-section-rule"></div>
+            <div class="opt-icon-row">
+              <svg class="opt-row-ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="10" y1="4" x2="10" y2="20"/></svg>
+              <div class="opt-row-main" style="justify-content:center;">Customize how items are marked as read when using the Reading Pane.</div>
+              <button id="opt-btn-reading-pane" class="btn btn-small opt-side-btn" type="button">Reading Pane…</button>
+            </div>
+
+            <!-- Message arrival -->
+            <div class="opt-section-title">Message arrival</div>
+            <div class="opt-section-rule"></div>
+            <div class="opt-icon-row">
+              <svg class="opt-row-ic" viewBox="0 0 24 24"><rect x="3" y="6" width="16" height="12" rx="2"/><polyline points="3 8 11 13 19 8"/><circle cx="19" cy="6" r="2.5"/></svg>
+              <div class="opt-row-main">
+                <div>When new messages arrive:</div>
+                <div class="opt-indent">
+                  <label class="opt-check"><input id="opt-play-sound" type="checkbox"> <span>Play a sound</span></label>
+                  <label class="opt-check"><input id="opt-change-pointer" type="checkbox"> <span>Briefly change the mouse pointer</span></label>
+                  <label class="opt-check"><input id="opt-taskbar-icon" type="checkbox"> <span>Show an envelope icon in the taskbar</span></label>
+                  <label class="opt-check"><input id="opt-desktop-alert" type="checkbox"> <span>Display a Desktop Alert</span></label>
+                  <label class="opt-check opt-disabled-check" style="margin-left:22px;"><input type="checkbox" disabled> <span>Enable preview for Rights Protected messages (May impact performance)</span></label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Conversation Clean Up -->
+            <div class="opt-section-title">Conversation Clean Up</div>
+            <div class="opt-section-rule"></div>
+            <div class="opt-icon-row">
+              <svg class="opt-row-ic" viewBox="0 0 24 24"><rect x="3" y="5" width="16" height="12" rx="2"/><polyline points="3 7 11 12 19 7"/><line x1="17" y1="15" x2="22" y2="20"/><line x1="22" y1="15" x2="17" y2="20"/></svg>
+              <div class="opt-row-main">
+                <div class="opt-inline-row">
+                  <label for="opt-cleanup-folder">Cleaned-up items will go to this folder:</label>
+                  <input id="opt-cleanup-folder" type="text" class="opt-input" style="width:210px;" placeholder="">
+                  <button class="btn btn-small" type="button" data-planned="Choosing the Clean Up folder">Browse…</button>
+                </div>
+                <div class="opt-hint-block">Messages moved by Clean Up will go to their account's Deleted Items.</div>
+                <div class="opt-indent">
+                  <label class="opt-check"><input id="opt-cleanup-recreate" type="checkbox"> <span>When cleaning sub-folders, recreate the folder hierarchy in the destination folder</span></label>
+                  <label class="opt-check"><input id="opt-cleanup-unread" type="checkbox"> <span>Don't move unread messages</span></label>
+                  <label class="opt-check"><input id="opt-cleanup-categorized" type="checkbox"> <span>Don't move categorized messages</span></label>
+                  <label class="opt-check"><input id="opt-cleanup-flagged" type="checkbox"> <span>Don't move flagged messages</span></label>
+                  <label class="opt-check"><input id="opt-cleanup-signed" type="checkbox"> <span>Don't move digitally-signed messages</span></label>
+                  <label class="opt-check"><input id="opt-cleanup-reply" type="checkbox"> <span>When a reply modifies a message, don't move the original</span></label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Replies and forwards -->
+            <div class="opt-section-title">Replies and forwards</div>
+            <div class="opt-section-rule"></div>
+            <div class="opt-icon-row">
+              <svg class="opt-row-ic" viewBox="0 0 24 24"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+              <div class="opt-row-main">
+                <label class="opt-check"><input id="opt-suggested-replies" type="checkbox"> <span>Show suggested replies</span></label>
+                <div class="opt-indent">
+                  <label class="opt-check"><input id="opt-replies-new-win" type="checkbox"> <span>Open replies and forwards in a new window</span></label>
+                  <label class="opt-check"><input id="opt-close-original" type="checkbox"> <span>Close original message window when replying or forwarding</span></label>
+                  <div class="opt-inline-row">
+                    <label style="min-width:185px;" for="opt-when-replying">When replying to a message:</label>
+                    <select id="opt-when-replying" class="opt-select" style="min-width:270px;">
+                      <option value="Include original message text">Include original message text</option>
+                      <option value="Include text without formatting">Include text without formatting</option>
+                      <option value="Don't include original message">Don't include original message</option>
+                    </select>
+                  </div>
+                  <div class="opt-inline-row">
+                    <label style="min-width:185px;" for="opt-when-forwarding">When forwarding a message:</label>
+                    <select id="opt-when-forwarding" class="opt-select" style="min-width:270px;">
+                      <option value="Include original message text">Include original message text</option>
+                      <option value="Include text without formatting">Include text without formatting</option>
+                      <option value="Don't include original message">Don't include original message</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Save messages -->
+            <div class="opt-section-title">Save messages</div>
+            <div class="opt-section-rule"></div>
+            <div class="opt-icon-row">
+              <svg class="opt-row-ic" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+              <div class="opt-row-main">
+                <div class="opt-inline-row">
+                  <label class="opt-check"><input id="opt-autosave" type="checkbox"> <span>Automatically save items that have not been sent after this many minutes:</span></label>
+                  <input id="opt-autosave-mins" type="number" min="1" max="99" value="3" class="opt-num">
+                </div>
+                <div class="opt-indent">
+                  <div class="opt-inline-row">
+                    <label for="opt-unsent-folder">Save to this folder:</label>
+                    <select id="opt-unsent-folder" class="opt-select"><option value="Drafts">Drafts</option></select>
+                  </div>
+                  <label class="opt-check"><input id="opt-reply-same-folder" type="checkbox"> <span>When replying to a message that is not in the Inbox, save the reply in the same folder</span></label>
+                  <label class="opt-check"><input id="opt-save-forwarded" type="checkbox"> <span>Save forwarded messages</span></label>
+                  <label class="opt-check"><input id="opt-save-sent" type="checkbox"> <span>Save copies of messages in the Sent Items folder</span></label>
+                  <label class="opt-check"><input id="opt-unicode" type="checkbox"> <span>Use Unicode format</span></label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Send messages -->
+            <div class="opt-section-title">Send messages</div>
+            <div class="opt-section-rule"></div>
+            <div class="opt-icon-row">
+              <svg class="opt-row-ic" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+              <div class="opt-row-main">
+                <div class="opt-inline-row">
+                  <label style="min-width:165px;" for="opt-importance">Default Importance level:</label>
+                  <select id="opt-importance" class="opt-select">
+                    <option value="Normal">Normal</option>
+                    <option value="High">High</option>
+                    <option value="Low">Low</option>
+                  </select>
+                </div>
+                <div class="opt-inline-row">
+                  <label style="min-width:165px;" for="opt-sensitivity">Default Sensitivity level:</label>
+                  <select id="opt-sensitivity" class="opt-select">
+                    <option value="Normal">Normal</option>
+                    <option value="Personal">Personal</option>
+                    <option value="Private">Private</option>
+                    <option value="Confidential">Confidential</option>
+                  </select>
+                </div>
+                <div class="opt-indent">
+                  <div class="opt-inline-row">
+                    <label class="opt-check"><input id="opt-mark-expired" type="checkbox"> <span>Mark messages as expired after this many days:</span></label>
+                    <input id="opt-expire-days" type="number" min="0" max="3650" value="0" class="opt-num">
+                  </div>
+                  <label class="opt-check"><input id="opt-default-account" type="checkbox"> <span>Always use the default account when composing new messages</span></label>
+                  <label class="opt-check"><input id="opt-commas" type="checkbox"> <span>Commas can be used to separate multiple message recipients</span></label>
+                  <label class="opt-check"><input id="opt-name-check" type="checkbox"> <span>Automatic name checking</span></label>
+                  <label class="opt-check"><input id="opt-delete-meetings" type="checkbox"> <span>Delete meeting requests and notifications from Inbox after responding</span></label>
+                  <label class="opt-check"><input id="opt-ctrl-enter" type="checkbox"> <span>CTRL + ENTER sends a message</span></label>
+                  <label class="opt-check"><input id="opt-autocomplete" type="checkbox"> <span>Use Auto-Complete List to suggest names when typing in the To, Cc, and Bcc lines</span></label>
+                  <label class="opt-check"><input id="opt-warn-attachment" type="checkbox"> <span>Warn me when I send a message that may be missing an attachment</span></label>
+                  <label class="opt-check"><input id="opt-mention" type="checkbox"> <span>Suggest names to mention when I use the @ symbol in a message</span></label>
+                </div>
+              </div>
+              <button class="btn btn-small opt-side-btn" type="button" data-planned="Auto-Complete List">Empty Auto-Complete List</button>
+            </div>
+
+            <!-- Tracking -->
+            <div class="opt-section-title">Tracking</div>
+            <div class="opt-section-rule"></div>
+            <div class="opt-icon-row">
+              <svg class="opt-row-ic" viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+              <div class="opt-row-main">
+                <div class="opt-hint-block">For all messages sent, request:</div>
+                <div class="opt-indent">
+                  <label class="opt-check"><input id="opt-req-delivery" type="checkbox"> <span>Delivery receipt confirming the message was delivered to the recipient's email server</span></label>
+                  <label class="opt-check"><input id="opt-req-read" type="checkbox"> <span>Read receipt confirming the recipient viewed the message</span></label>
+                </div>
+                <div class="opt-hint-block" style="margin-top:4px;">For any message received that includes a read receipt request:</div>
+                <div class="opt-indent">
+                  <label class="opt-check"><input type="radio" name="opt-rr-policy" value="Always send a read receipt"> <span>Always send a read receipt</span></label>
+                  <label class="opt-check"><input type="radio" name="opt-rr-policy" value="Never send a read receipt"> <span>Never send a read receipt</span></label>
+                  <label class="opt-check"><input type="radio" name="opt-rr-policy" value="Ask each time whether to send a read receipt"> <span>Ask each time whether to send a read receipt</span></label>
+                </div>
+                <label class="opt-check"><input id="opt-auto-meetings" type="checkbox"> <span>Automatically process meeting requests and responses to meeting requests and polls</span></label>
+                <label class="opt-check"><input id="opt-auto-update-sent" type="checkbox"> <span>Automatically update original sent item with receipt information</span></label>
+                <label class="opt-check"><input id="opt-update-delete" type="checkbox"> <span>Update tracking information, and then delete responses that don't contain comments</span></label>
+                <label class="opt-check"><input id="opt-move-receipts" type="checkbox"> <span>After updating tracking information, move receipt to Deleted Items</span></label>
+              </div>
+            </div>
+
+            <!-- Message format -->
+            <div class="opt-section-title">Message format</div>
+            <div class="opt-section-rule"></div>
+            <div class="opt-icon-row">
+              <svg class="opt-row-ic" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+              <div class="opt-row-main">
+                <label class="opt-check"><input id="opt-use-css" type="checkbox"> <span>Use Cascading Style Sheets (CSS) for appearance of messages</span></label>
+                <label class="opt-check"><input id="opt-reduce-size" type="checkbox"> <span>Reduce message size by removing format information not necessary to display the message</span></label>
+                <label class="opt-check"><input id="opt-uuencode" type="checkbox"> <span>Encode attachments in UUENCODE format when sending plain-text messages</span></label>
+                <div class="opt-inline-row">
+                  <label for="opt-wrap-at">Automatically wrap text at character:</label>
+                  <input id="opt-wrap-at" type="number" min="25" max="700" value="76" class="opt-num">
+                </div>
+                <label class="opt-check"><input id="opt-remove-breaks" type="checkbox"> <span>Remove extra line breaks in plain text messages</span></label>
+                <div class="opt-inline-row">
+                  <label for="opt-rtf-internet">When sending messages in Rich Text format to Internet recipients:</label>
+                  <select id="opt-rtf-internet" class="opt-select">
+                    <option value="Convert to HTML format">Convert to HTML format</option>
+                    <option value="Compress Rich Text format">Compress Rich Text format</option>
+                    <option value="Send with plain text">Send with plain text</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Other -->
+            <div class="opt-section-title">Other</div>
+            <div class="opt-section-rule"></div>
+            <div class="opt-icon-row">
+              <svg class="opt-row-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+              <div class="opt-row-main">
+                <label class="opt-check"><input id="opt-paste-options" type="checkbox"> <span>Show Paste Options button when content is pasted into a message</span></label>
+                <label class="opt-check"><input id="opt-next-prev" type="checkbox"> <span>Show Next and Previous links in the message headers when reading messages</span></label>
+                <label class="opt-check"><input id="opt-no-auto-expand" type="checkbox"> <span>Don't automatically expand conversations when using the keyboard to change messages</span></label>
+                <div class="opt-inline-row">
+                  <label for="opt-after-move-delete">After moving or deleting an open item:</label>
+                  <select id="opt-after-move-delete" class="opt-select">
+                    <option value="return to the current folder">return to the current folder</option>
+                    <option value="open the next item">open the next item</option>
+                    <option value="open the previous item">open the previous item</option>
+                  </select>
+                </div>
+                <label class="opt-check"><input id="opt-mark-read-deleted" type="checkbox"> <span>Mark messages as read when deleted</span></label>
+                <label class="opt-check"><input id="opt-highlight-flagged" type="checkbox"> <span>Highlight flagged items in the message list</span></label>
+                <label class="opt-check"><input id="opt-colors-as-written" type="checkbox"> <span>Show message colors exactly as the sender wrote them (like Outlook)</span></label>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== CALENDAR ==================== -->
+          <section id="opt-page-calendar" class="opt-page hidden">
+            <div class="opt-banner-row">
+              <svg class="opt-banner-ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              <div class="opt-banner-text">Change the settings for calendars, meetings, and time zones.</div>
+            </div>
+
+            <div class="opt-section-title">Work time</div>
+            <div class="opt-section-rule"></div>
+            <div class="opt-group-grid">
+              <div class="opt-inline-row">
+                <label class="opt-label" for="opt-cal-start">Start time:</label>
+                <select id="opt-cal-start" class="opt-select">
+                  <option value="06:00">6:00 AM</option>
+                  <option value="07:00">7:00 AM</option>
+                  <option value="08:00">8:00 AM</option>
+                  <option value="09:00">9:00 AM</option>
+                  <option value="10:00">10:00 AM</option>
+                </select>
+                <label style="margin-left:14px;" for="opt-cal-end">End time:</label>
+                <select id="opt-cal-end" class="opt-select">
+                  <option value="16:00">4:00 PM</option>
+                  <option value="17:00">5:00 PM</option>
+                  <option value="18:00">6:00 PM</option>
+                  <option value="19:00">7:00 PM</option>
+                  <option value="20:00">8:00 PM</option>
+                </select>
+              </div>
+              <div class="opt-inline-row">
+                <label class="opt-label" for="opt-cal-def-rem">Default reminders:</label>
+                <select id="opt-cal-def-rem" class="opt-select">
+                  <option value="0">0 minutes</option>
+                  <option value="5">5 minutes</option>
+                  <option value="10">10 minutes</option>
+                  <option value="15">15 minutes</option>
+                  <option value="30">30 minutes</option>
+                  <option value="60">1 hour</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="opt-section-title">Reminders</div>
+            <div class="opt-section-rule"></div>
+            <div class="opt-group-grid">
+              <label class="opt-check"><input id="opt-reminder-sound" type="checkbox"> <span>Play reminder sound</span></label>
+              <label class="opt-check"><input id="opt-show-reminders" type="checkbox"> <span>Show reminders</span></label>
+              <div class="opt-inline-row">
+                <label for="opt-reminder-lookback">Show reminders that came due while OpenOutlook was closed, up to this many days back:</label>
+                <input id="opt-reminder-lookback" type="number" min="1" max="90" value="30" class="opt-num">
+              </div>
+              <div class="opt-inline-row">
+                <label for="opt-reminder-check-mins">Check for new or changed reminders every this many minutes:</label>
+                <input id="opt-reminder-check-mins" type="number" min="1" max="60" value="1" class="opt-num">
+              </div>
+              <p class="opt-hint-block">A reminder you dismiss is never shown again, here or in Outlook. Older reminders that were never dismissed are not shown.</p>
+            </div>
+          </section>
+
+          <!-- ==================== SEARCH ==================== -->
+          <section id="opt-page-search" class="opt-page hidden">
+            <h2 class="opt-page-heading">Search</h2>
+            <p class="opt-subdesc">Configure default search scope across mailboxes and PST archives.</p>
+            <div class="opt-section-title">Results</div>
+            <div class="opt-section-rule"></div>
+            <div class="opt-group-grid">
+              <div class="opt-inline-row">
+                <label class="opt-label" for="opt-search-scope">Default search scope:</label>
+                <select id="opt-search-scope" class="opt-select">
+                  <option value="all">All data and mailboxes</option>
+                  <option value="folder">Current folder</option>
+                  <option value="body">Include message bodies</option>
+                </select>
+              </div>
+              <label class="opt-check">
+                <input id="opt-search-include-deleted" type="checkbox">
+                <span>Include messages from the Deleted Items folder in each data file when searching in All Items</span>
+              </label>
+            </div>
+          </section>
+
+          <!-- ==================== ADVANCED ==================== -->
+          <section id="opt-page-advanced" class="opt-page hidden">
+            <div class="opt-banner-row">
+              <svg class="opt-banner-ic" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.5 6.3"/><path d="M3 12a9 9 0 0 1 15.5-6.3"/><polyline points="21 3 21 9 15 9"/><polyline points="3 21 3 15 9 15"/></svg>
+              <div class="opt-banner-text">Options for working with OpenOutlook.</div>
+            </div>
+
+            <div class="opt-section-title">Send and receive</div>
+            <div class="opt-section-rule"></div>
+            <div class="opt-group-grid">
+              <div>Set send and receive settings for incoming items.</div>
+              <div class="opt-inline-row">
+                <label class="opt-check"><input id="opt-new-mail-check" type="checkbox"> <span>Schedule an automatic send/receive every</span></label>
+                <input id="opt-new-mail-mins" type="number" min="1" max="60" value="3" class="opt-num">
+                <span>minutes.</span>
+              </div>
+              <p class="opt-hint-block">Local actions (deletes, moves, read/unread, flags) push silently within 4 seconds without re-syncing the whole mailbox. Periodic background sync checks for new incoming mail on the schedule above; Send/Receive All Folders (F9) syncs immediately.</p>
+            </div>
+
+            <div class="opt-section-title">Outlook start and exit</div>
+            <div class="opt-section-rule"></div>
+            <div class="opt-group-grid">
+              <label class="opt-check"><input id="opt-adv-empty-deleted" type="checkbox"> <span>Empty Deleted Items folders when exiting Outlook</span></label>
+              <label class="opt-check"><input id="opt-adv-confirm-del" type="checkbox"> <span>Prompt for confirmation before permanently deleting items</span></label>
+            </div>
+
+            <div class="opt-section-title">Diagnostics &amp; Activity Log</div>
+            <div class="opt-section-rule"></div>
+            <div class="opt-group-grid">
+              <div class="opt-inline-row">
+                <button id="opt-btn-open-diagnostics" class="btn btn-small" type="button">Open Diagnostics &amp; Activity Log…</button>
+                <button id="opt-btn-adv-import-orig" class="btn btn-small" type="button">Import Original OpenOutlook Options (Read-Only)</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== TRUST CENTER (EXACT CLASSIC NESTED LAYOUT) ==================== -->
+          <section id="opt-page-trust" class="opt-page hidden">
+            <h2 class="opt-page-heading">Trust Center</h2>
+            <div class="tc-card">
+              <div class="tc-sub-rail" role="tablist" aria-label="Trust Center sections">
+                <button class="tc-sub-btn" disabled title="Planned Feature" type="button">Trusted Publishers</button>
+                <button class="tc-sub-btn" data-tc-tab="privacy" type="button">Privacy Options</button>
+                <button class="tc-sub-btn" disabled title="Planned Feature" type="button">Form-based Sign-in</button>
+                <button class="tc-sub-btn" disabled title="Planned Feature" type="button">Email Security</button>
+                <button class="tc-sub-btn" disabled title="Planned Feature" type="button">Attachment Handling</button>
+                <button class="tc-sub-btn active" data-tc-tab="autodownload" type="button">Automatic Download</button>
+                <button class="tc-sub-btn" disabled title="Planned Feature" type="button">Macro Settings</button>
+                <button class="tc-sub-btn" disabled title="Planned Feature" type="button">Programmatic Access</button>
+              </div>
+
+              <div class="tc-sub-content">
+                <!-- TRUST CENTER -> AUTOMATIC DOWNLOAD -->
+                <div id="tc-pane-autodownload" class="tc-pane">
+                  <div class="tc-pane-title">Pictures</div>
+                  <div class="opt-section-rule" style="margin-top:6px;"></div>
+                  <p class="tc-body-p">You can control whether Outlook automatically downloads and displays pictures when you open an HTML email message or meeting.</p>
+                  <p class="tc-body-p">Blocking pictures in email messages and meetings can help protect your privacy. Pictures in HTML can require Outlook to download the pictures from a server. Communicating to an external server in this way can verify to the sender that your email address is valid, possibly making you the target of more junk mailings.</p>
+
+                  <label class="opt-check" style="margin-top:10px;align-items:flex-start;">
+                    <input id="tc-dont-download-pics" type="checkbox" style="margin-top:2px;">
+                    <span>Don't download pictures automatically in standard HTML email messages, meetings or RSS items</span>
+                  </label>
+
+                  <div class="tc-sub-checks" id="tc-autodownload-subs">
+                    <label class="opt-check" style="align-items:flex-start;">
+                      <input id="tc-permit-safe-senders" type="checkbox" style="margin-top:2px;">
+                      <span>Permit downloads in email messages and meetings from senders and to recipients defined in the Safe Senders and Safe Recipients Lists used by the Junk Email filter</span>
+                    </label>
+                    <label class="opt-check opt-disabled-check"><input type="checkbox" checked disabled> <span>Permit downloads from Web sites in this security zone: Trusted Zone</span></label>
+                    <label class="opt-check opt-disabled-check"><input type="checkbox" checked disabled> <span>Permit downloads in RSS items</span></label>
+                    <label class="opt-check opt-disabled-check"><input type="checkbox" checked disabled> <span>Permit downloads in SharePoint Discussion Boards</span></label>
+                    <label class="opt-check opt-disabled-check"><input type="checkbox" checked disabled> <span>Warn me before downloading content when editing, forwarding, or replying to an email message or meeting</span></label>
+                  </div>
+
+                  <label class="opt-check" style="margin-top:12px;">
+                    <input id="tc-dont-download-signed" type="checkbox">
+                    <span>Don't download pictures in encrypted or signed HTML email messages</span>
+                  </label>
+
+                  <div class="opt-inline-row" style="margin-top:16px;">
+                    <label for="tc-picture-memory">Memory for the pictures of one message:</label>
+                    <select id="tc-picture-memory" class="opt-select" style="min-width:290px;">
+                      <option value="64">Standard (64 million pixels, about 256 MB)</option>
+                      <option value="128">Large (128 million pixels, about 512 MB)</option>
+                      <option value="256">Very large (256 million pixels, about 1 GB)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- TRUST CENTER -> PRIVACY OPTIONS -->
+                <div id="tc-pane-privacy" class="tc-pane hidden">
+                  <div class="tc-pane-title">Privacy Options &amp; Trusted Image Senders</div>
+                  <div class="opt-section-rule" style="margin-top:6px;"></div>
+                  <p class="tc-body-p">OpenOutlook's HTML sanitizer automatically removes scripts, active content, and tracking beacons before messages reach the reading pane.</p>
+
+                  <div class="opt-group-grid" style="margin-top:10px;">
+                    <label class="opt-check"><input id="tc-filter-pixels" type="checkbox"> <span>Strip hidden 1×1 tracking pixels when loading remote images</span></label>
+                    <label class="opt-check"><input id="tc-filter-css-beacons" type="checkbox"> <span>Block CSS background URL tracking beacons</span></label>
+                  </div>
+
+                  <div class="opt-section-title" style="margin-top:16px;">Trusted Senders for Automatic Picture Download</div>
+                  <div class="opt-section-rule"></div>
+                  <div id="tc-trusted-senders-list" class="tc-trusted-box"></div>
+
+                  <div class="opt-section-title" style="margin-top:14px;">Trusted Domains for Automatic Picture Download</div>
+                  <div class="opt-section-rule"></div>
+                  <div id="tc-trusted-domains-list" class="tc-trusted-box"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== PLACEHOLDER CATEGORIES ==================== -->
+          <section id="opt-page-placeholder" class="opt-page hidden">
+            <h2 class="opt-page-heading" id="opt-placeholder-heading">Groups</h2>
+            <p class="opt-subdesc" id="opt-placeholder-desc">This settings category is planned for a future version of OpenOutlook. General, Mail, Calendar, Search, Advanced, and Trust Center are active today.</p>
+          </section>
+        </div>
+      </div>
+
+      <div class="modal-footer opt-dialog-footer">
+        <div id="opt-feedback" class="opt-feedback-text"></div>
+        <div style="display:flex;gap:8px;">
+          <button id="btn-opt-ok" class="btn btn-primary" type="button" style="min-width:86px;">OK</button>
+          <button id="btn-opt-cancel" class="btn" type="button" style="min-width:86px;">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SUB-DIALOG: READING PANE OPTIONS -->
+  <div id="reading-pane-options-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Reading Pane">
+    <div class="modal-card" style="width:560px;">
+      <div class="modal-header">
+        <div class="about-title">Reading Pane</div>
+        <button id="btn-rp-x" class="search-icon-btn" title="Close (Esc)">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:10px;font-size:13px;">
+        <div style="font-weight:600;margin-bottom:2px;">Reading Pane options</div>
+        <label class="opt-check"><input id="rp-mark-on-view" type="checkbox"> <span>Mark items as read when viewed in the Reading Pane</span></label>
+        <div class="opt-inline-row" style="margin-left:24px;">
+          <label for="rp-wait-secs">Wait</label>
+          <input id="rp-wait-secs" type="number" min="0" max="300" value="2" class="opt-num">
+          <span>seconds before marking item as read</span>
+        </div>
+        <label class="opt-check"><input id="rp-mark-on-sel" type="checkbox"> <span>Mark item as read when selection changes</span></label>
+        <label class="opt-check"><input id="rp-single-key" type="checkbox"> <span>Single key reading using space bar</span></label>
+        <label class="opt-check"><input id="rp-full-portrait" type="checkbox"> <span>Turn on automatic full-screen reading in portrait orientation</span></label>
+        <label class="opt-check"><input id="rp-always-preview" type="checkbox"> <span>Always preview messages</span></label>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-rp-ok" class="btn btn-primary" type="button" style="min-width:82px;">OK</button>
+        <button id="btn-rp-cancel" class="btn" type="button" style="min-width:82px;">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SUB-DIALOG: EDITOR OPTIONS (PROOFING) -->
+  <div id="editor-options-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Editor Options">
+    <div class="modal-card opt-dialog-card" style="width:820px;height:600px;">
+      <div class="modal-header">
+        <div class="about-title">Editor Options</div>
+        <button id="btn-ed-x" class="search-icon-btn" title="Close (Esc)">✕</button>
+      </div>
+      <div class="opt-dialog-body">
+        <nav class="opt-cat-rail" style="width:170px;">
+          <button class="opt-cat-btn active" data-ed-cat="proofing" type="button">Proofing</button>
+          <button class="opt-cat-btn" data-ed-cat="accessibility" type="button">Accessibility</button>
+          <button class="opt-cat-btn" data-ed-cat="advanced" type="button">Advanced</button>
+        </nav>
+        <div class="opt-content-scroll">
+          <section id="ed-page-proofing" class="opt-page">
+            <div class="opt-banner-row">
+              <svg class="opt-banner-ic" viewBox="0 0 24 24"><path d="M4 17l3-9 3 9"/><line x1="5" y1="14" x2="9" y2="14"/><polyline points="14 14 16.5 16.5 21 11"/></svg>
+              <div class="opt-banner-text">Specify how Outlook corrects and formats the contents of your e-mails.</div>
+            </div>
+            <div class="opt-section-title">When correcting spelling in OpenOutlook</div>
+            <div class="opt-section-rule"></div>
+            <div class="opt-group-grid">
+              <label class="opt-check"><input id="ed-ignore-upper" type="checkbox"> <span>Ignore words in UPPERCASE</span></label>
+              <label class="opt-check"><input id="ed-ignore-nums" type="checkbox"> <span>Ignore words that contain numbers</span></label>
+              <label class="opt-check"><input id="ed-ignore-inet" type="checkbox"> <span>Ignore Internet and file addresses</span></label>
+              <label class="opt-check"><input id="ed-flag-repeated" type="checkbox"> <span>Flag repeated words</span></label>
+              <label class="opt-check"><input id="ed-french-accent" type="checkbox"> <span>Enforce accented uppercase in French</span></label>
+              <label class="opt-check"><input id="ed-main-dict" type="checkbox"> <span>Suggest from main dictionary only</span></label>
+              <div class="opt-inline-row">
+                <label style="min-width:110px;" for="ed-french-mode">French modes:</label>
+                <select id="ed-french-mode" class="opt-select">
+                  <option value="Traditional and new spellings">Traditional and new spellings</option>
+                  <option value="Traditional spellings only">Traditional spellings only</option>
+                  <option value="New spellings only">New spellings only</option>
+                </select>
+              </div>
+              <div class="opt-inline-row">
+                <label style="min-width:110px;" for="ed-spanish-mode">Spanish modes:</label>
+                <select id="ed-spanish-mode" class="opt-select">
+                  <option value="Tuteo verb forms only">Tuteo verb forms only</option>
+                  <option value="Usted verb forms only">Usted verb forms only</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="opt-section-title">When correcting spelling in Outlook</div>
+            <div class="opt-section-rule"></div>
+            <div class="opt-group-grid">
+              <label class="opt-check"><input id="ed-check-typing" type="checkbox"> <span>Check spelling as you type</span></label>
+              <label class="opt-check"><input id="ed-mark-grammar" type="checkbox"> <span>Mark grammar errors as you type</span></label>
+              <label class="opt-check"><input id="ed-confused-words" type="checkbox"> <span>Frequently confused words</span></label>
+              <label class="opt-check"><input id="ed-grammar-spell" type="checkbox"> <span>Check grammar with spelling</span></label>
+            </div>
+          </section>
+          <section id="ed-page-placeholder" class="opt-page hidden">
+            <h2 class="opt-page-heading" id="ed-placeholder-heading">Accessibility</h2>
+            <p class="opt-subdesc">This Editor Options page is planned for a future version of OpenOutlook.</p>
+          </section>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-ed-ok" class="btn btn-primary" type="button" style="min-width:82px;">OK</button>
+        <button id="btn-ed-cancel" class="btn" type="button" style="min-width:82px;">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SUB-DIALOG: SIGNATURES -->
+  <div id="signatures-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Signatures and Stationery">
+    <div class="modal-card" style="width:580px;">
+      <div class="modal-header">
+        <div class="about-title">Signatures</div>
+        <button id="btn-sig-x" class="search-icon-btn" title="Close (Esc)">✕</button>
+      </div>
+      <div class="modal-body" style="display:flex;flex-direction:column;gap:8px;font-size:13px;">
+        <div>Default signature appended to new emails, replies, and forwards:</div>
+        <textarea id="sig-textarea" rows="7" placeholder="e.g.&#10;Best regards,&#10;Alex" style="width:100%;padding:8px 10px;border:1px solid var(--border-strong);border-radius:4px;background:var(--bg-surface);color:var(--text);font-family:var(--font-ui);font-size:13px;resize:vertical;"></textarea>
+        <div class="opt-hint-block">Leave blank to disable automatic signature insertion.</div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-sig-ok" class="btn btn-primary" type="button" style="min-width:82px;">OK</button>
+        <button id="btn-sig-cancel" class="btn" type="button" style="min-width:82px;">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PHASE D: OUTLOOK-STYLE MOVE / COPY ITEMS MODAL -->
+  <div id="move-copy-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mc-title">
+    <div class="modal-card mc-modal-card">
+      <div class="modal-header">
+        <div class="about-title" id="mc-title">Move Items</div>
+        <button id="btn-mc-x" class="search-icon-btn" title="Close (Esc)">✕</button>
+      </div>
+      <div class="modal-body mc-modal-body">
+        <div class="mc-top-row">
+          <div id="mc-subtitle" class="mc-subtitle">Move the selected item(s) to folder:</div>
+          <input id="mc-filter" type="text" class="mc-filter-input" placeholder="Filter folders…">
+        </div>
+        <div id="mc-tree" class="mc-tree" tabindex="0" role="tree" aria-label="Destination folders"></div>
+        <div id="mc-hint" class="muted" style="font-size:11.5px;"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-mc-new" class="btn" type="button" title="Create a new folder under the selected mailbox or folder">New…</button>
+        <span style="flex:1;"></span>
+        <button id="btn-mc-ok" class="btn btn-primary" type="button" style="min-width:86px;" disabled>OK</button>
+        <button id="btn-mc-cancel" class="btn" type="button" style="min-width:82px;">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PHASE E: APPOINTMENT / MEETING EDITOR MODAL -->
+  <div id="cal-editor-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cal-ed-title">
+    <div class="modal-card cal-ed-card">
+      <div class="modal-header">
+        <div class="about-title" id="cal-ed-title">New Appointment</div>
+        <button id="btn-cal-ed-x" class="search-icon-btn" title="Close (Esc)">✕</button>
+      </div>
+      <div class="modal-body cal-ed-body">
+        <div class="cal-ed-row">
+          <label for="cal-ed-subject">Title</label>
+          <input id="cal-ed-subject" type="text" placeholder="Add a title" autocomplete="off">
+        </div>
+        <div id="cal-ed-attendees-row" class="cal-ed-row">
+          <label for="cal-ed-attendees">Required</label>
+          <input id="cal-ed-attendees" type="text" placeholder="Invite attendees (e.g. alice@example.com; bob@example.com)" autocomplete="off">
+        </div>
+        <div class="cal-ed-row">
+          <label for="cal-ed-location">Location</label>
+          <input id="cal-ed-location" type="text" placeholder="Add a location or online meeting link" autocomplete="off">
+        </div>
+        <div class="cal-ed-row cal-ed-datetime-row">
+          <label for="cal-ed-start-date">Start time</label>
+          <div class="cal-ed-dt-controls">
+            <input id="cal-ed-start-date" type="date">
+            <input id="cal-ed-start-time" type="time" step="900">
+            <label class="cal-ed-allday-lbl"><input id="cal-ed-allday" type="checkbox"> All day event</label>
+          </div>
+        </div>
+        <div class="cal-ed-row cal-ed-datetime-row">
+          <label for="cal-ed-end-date">End time</label>
+          <div class="cal-ed-dt-controls">
+            <input id="cal-ed-end-date" type="date">
+            <input id="cal-ed-end-time" type="time" step="900">
+          </div>
+        </div>
+        <div class="cal-ed-row cal-ed-two-col">
+          <div class="cal-ed-sub">
+            <label for="cal-ed-reminder">Reminder</label>
+            <select id="cal-ed-reminder">
+              <option value="none">None</option>
+              <option value="0">0 minutes</option>
+              <option value="5">5 minutes</option>
+              <option value="10">10 minutes</option>
+              <option value="15" selected>15 minutes</option>
+              <option value="30">30 minutes</option>
+              <option value="60">1 hour</option>
+              <option value="120">2 hours</option>
+              <option value="1440">1 day</option>
+              <option value="10080">1 week</option>
+            </select>
+          </div>
+          <div class="cal-ed-sub">
+            <label for="cal-ed-showas">Show As</label>
+            <select id="cal-ed-showas">
+              <option value="busy" selected>Busy</option>
+              <option value="free">Free</option>
+              <option value="tentative">Tentative</option>
+              <option value="workingElsewhere">Working Elsewhere</option>
+              <option value="oof">Out of Office</option>
+            </select>
+          </div>
+        </div>
+        <div class="cal-ed-notes-wrap">
+          <label for="cal-ed-notes">Notes</label>
+          <textarea id="cal-ed-notes" rows="5" placeholder="Add agenda, notes, or dial-in details…"></textarea>
+        </div>
+        <div id="cal-ed-error" class="cal-ed-error hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cal-ed-delete" class="btn btn-danger hidden" type="button">Delete</button>
+        <span style="flex:1;"></span>
+        <button id="btn-cal-ed-save" class="btn btn-primary" type="button" style="min-width:110px;">Save &amp; Close</button>
+        <button id="btn-cal-ed-cancel" class="btn" type="button" style="min-width:82px;">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PHASE E: CONTACT EDITOR MODAL -->
+  <div id="contact-editor-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ppl-ed-title">
+    <div class="modal-card ppl-ed-card">
+      <div class="modal-header">
+        <div class="about-title" id="ppl-ed-title">New Contact</div>
+        <button id="btn-ppl-ed-x" class="search-icon-btn" title="Close (Esc)">✕</button>
+      </div>
+      <div class="modal-body cal-ed-body">
+        <div class="cal-ed-row cal-ed-two-col">
+          <div class="cal-ed-sub">
+            <label for="ppl-ed-given">First name</label>
+            <input id="ppl-ed-given" type="text" placeholder="First name" autocomplete="off">
+          </div>
+          <div class="cal-ed-sub">
+            <label for="ppl-ed-surname">Last name</label>
+            <input id="ppl-ed-surname" type="text" placeholder="Last name" autocomplete="off">
+          </div>
+        </div>
+        <div class="cal-ed-row">
+          <label for="ppl-ed-display">Display as</label>
+          <input id="ppl-ed-display" type="text" placeholder="Full display name" autocomplete="off">
+        </div>
+        <div class="cal-ed-row cal-ed-two-col">
+          <div class="cal-ed-sub">
+            <label for="ppl-ed-company">Company</label>
+            <input id="ppl-ed-company" type="text" placeholder="Company" autocomplete="off">
+          </div>
+          <div class="cal-ed-sub">
+            <label for="ppl-ed-title-inp">Job title</label>
+            <input id="ppl-ed-title-inp" type="text" placeholder="Job title" autocomplete="off">
+          </div>
+        </div>
+        <div class="cal-ed-row">
+          <label for="ppl-ed-email1">E-mail</label>
+          <input id="ppl-ed-email1" type="email" placeholder="name@example.com" autocomplete="off">
+        </div>
+        <div class="cal-ed-row">
+          <label for="ppl-ed-email2">E-mail 2</label>
+          <input id="ppl-ed-email2" type="email" placeholder="Optional secondary email" autocomplete="off">
+        </div>
+        <div class="cal-ed-row cal-ed-three-col">
+          <div class="cal-ed-sub">
+            <label for="ppl-ed-mobile">Mobile</label>
+            <input id="ppl-ed-mobile" type="tel" placeholder="Mobile phone" autocomplete="off">
+          </div>
+          <div class="cal-ed-sub">
+            <label for="ppl-ed-business">Business</label>
+            <input id="ppl-ed-business" type="tel" placeholder="Business phone" autocomplete="off">
+          </div>
+          <div class="cal-ed-sub">
+            <label for="ppl-ed-home">Home</label>
+            <input id="ppl-ed-home" type="tel" placeholder="Home phone" autocomplete="off">
+          </div>
+        </div>
+        <div class="cal-ed-notes-wrap">
+          <label for="ppl-ed-notes">Notes</label>
+          <textarea id="ppl-ed-notes" rows="4" placeholder="Contact notes…"></textarea>
+        </div>
+        <div id="ppl-ed-error" class="cal-ed-error hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-ppl-ed-delete" class="btn btn-danger hidden" type="button">Delete</button>
+        <span style="flex:1;"></span>
+        <button id="btn-ppl-ed-save" class="btn btn-primary" type="button" style="min-width:110px;">Save &amp; Close</button>
+        <button id="btn-ppl-ed-cancel" class="btn" type="button" style="min-width:82px;">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="main.js"></script>
+  <script src="calendar.js"></script>
+  <script src="people.js"></script>
+</body>
+</html>

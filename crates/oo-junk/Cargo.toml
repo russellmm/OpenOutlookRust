@@ -1,0 +1,17 @@
+[package]
+name = "oo-junk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Hotmail Junk Cleaner (19 header/subject rules, Safe/Blocked Senders, shared junk keywords, read-only OST junk importer) for OpenOutlookRust"
+
+[dependencies]
+oo-domain = { workspace = true }
+openpst = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

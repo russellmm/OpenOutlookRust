@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reminders — OpenOutlook</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="rem-body-root">
+  <header class="rem-header">
+    <div class="rem-title-row">
+      <span class="rem-bell" aria-hidden="true">🔔</span>
+      <div class="rem-selected-meta">
+        <div id="rem-subject" class="rem-subject">No active reminders</div>
+        <div id="rem-when" class="rem-subline"></div>
+        <div id="rem-where" class="rem-subline"></div>
+      </div>
+    </div>
+  </header>
+
+  <section class="rem-list-section">
+    <div class="rem-col-header">
+      <span>Subject</span>
+      <span style="text-align:right;">Due in</span>
+    </div>
+    <div id="rem-list" class="rem-list" tabindex="0" role="listbox" aria-label="Due reminders"></div>
+  </section>
+
+  <section class="rem-actions-row">
+    <button id="btn-rem-dismiss-all" class="btn" type="button">Dismiss All</button>
+    <div style="flex:1;"></div>
+    <button id="btn-rem-open" class="btn" type="button">Open Item</button>
+    <button id="btn-rem-dismiss" class="btn btn-primary" type="button">Dismiss</button>
+  </section>
+
+  <footer class="rem-snooze-row">
+    <div class="rem-snooze-left">
+      <label for="rem-snooze-select" class="rem-snooze-label">Click Snooze to be reminded again in:</label>
+      <select id="rem-snooze-select" class="rem-snooze-select">
+        <option value="5">5 minutes</option>
+        <option value="10">10 minutes</option>
+        <option value="15" selected>15 minutes</option>
+        <option value="30">30 minutes</option>
+        <option value="60">1 hour</option>
+        <option value="120">2 hours</option>
+        <option value="240">4 hours</option>
+        <option value="1440">1 day</option>
+        <option value="10080">1 week</option>
+      </select>
+    </div>
+    <button id="btn-rem-snooze" class="btn" type="button" style="min-width:92px;">Snooze</button>
+  </footer>
+
+  <script src="reminders.js"></script>
+</body>
+</html>

@@ -1,0 +1,246 @@
+# OpenOutlookRust — Comprehensive Design Specification
+
+**Version:** `v0.1.7` (`Rev 16`)  
+**Stack:** Rust (2021) · Statically Linked C11 `openpst` · Tauri v2 (`WebKitGTK` on Linux / `WebView2` on Windows) · Vanilla HTML/CSS/ES2022 Frontend  
+**License:** MIT  
+
+---
+
+## 1. Purpose & Design Goals
+
+**OpenOutlookRust** is a native, cross-platform desktop email, calendar, reminders, and contacts client engineered to deliver **Classic Microsoft Outlook** ergonomics, visual fidelity, and local PST/OST ownership with a tiny footprint (~6.8 MB `.deb`, zero bundled Chromium, zero loose runtime `.so`/`.dll` engine libraries, zero OpenSSL runtime dependency).
+
+### Core Architectural Goals
+1. **Classic Microsoft Outlook Fidelity:** Ribbon tabs (`File`, `Home`, `Send / Receive`, `Folder`, `View`, `Help` + contextual Calendar and People ribbons), Backstage `File` menu, 3-pane Mail layout with Single-Line Grid & Compact 2-Line views, 4-tab Compose window, Calendar with dual mini-months & timed/month grids, standalone popout Reminders window, and 4-column People workspace with A–Z jump bar.
+2. **True Offline-First Storage via Native PST:** Every cloud account (Microsoft 365 / Outlook.com / Hotmail and Google Gmail) is mirrored locally into a SCANPST-clean Unicode-512 `.pst` file paired with a SQLite WAL `.sync` sidecar (`AccountMirror`), mounted simultaneously alongside any number of user `.pst` / `.ost` archives.
+3. **Defense-in-Depth Email Security:** Locked-down `<iframe sandbox="" referrerpolicy="no-referrer">` reading pane, HTML5 tree sanitizer (`kuchikiki` / `html5ever`), strict CSP, 128-bit random-token `oo-img` URI scheme, SSRF-hardened remote image proxy, CSS tracking-beacon & 1×1 pixel stripper, and 19-rule Junk & Inbox Cleaner engine.
+4. **Zero-Leak Credential & File Hygiene:** OAuth 2.0 PKCE tokens stored strictly in OS Credential Managers (`oo7` Linux Secret Service / Windows Credential Manager), atomic `0600` JSON config files, and read-only-by-default opening of user `.pst`/`.ost` archives.
+5. **Single Binary, Pure-Rust TLS, Static Native Engine:** All 21 C11 files of `native/openpst` compile statically into the desktop executable; all TLS uses pure-Rust `rustls` and `oo7` `native_crypto`.
+
+---
+
+## 2. System Architecture & Crate Topology
+
+```text
+┌────────────────────────────────────────────────────────────────────────────┐
+│                   Tauri v2 Multi-Window Desktop Frontend                   │
+│  Main Window (index.html / styles.css / main.js / calendar.js / people.js) │
+│  Compose Window (compose.html / compose.js)  │  Reader (reader.html/.js)   │
+│  Reminders Popout Window (reminders.html / reminders.js)                   │
+└──────────────────────────────────┬─────────────────────────────────────────┘
+                                   │ Tauri IPC Commands + Events + oo-img://
+┌──────────────────────────────────▼─────────────────────────────────────────┐
+│                     apps/desktop/src-tauri (Desktop Host)                  │
+│  • AppState & StoreRegistry (simultaneous mounted accounts + PST/OSTs)     │
+│  • Sync Scheduler (4s outbox push, 32s inbox poll, N-min sync, reminders)  │
+│  • Cross-Store Mail Transfer Engine (PST↔PST, Graph, Gmail, RFC 2822 MIME) │
+│  • Custom `oo-img` Protocol Handler (128-bit tokens, LRU image cache)      │
+│  • SSRF-Hardened Remote Image Fetcher (remote_img.rs)                      │
+└────┬──────────┬──────────┬──────────┬──────────┬──────────┬───────────┬────┘
+     │          │          │          │          │          │           │
+     ▼          ▼          ▼          ▼          ▼          ▼           ▼
+┌─────────┐┌─────────┐┌─────────┐┌─────────┐┌─────────┐┌─────────┐┌─────────┐
+│oo-domain││ oo-auth ││oo-graph ││oo-gmail ││oo-mirror││ oo-html ││ oo-junk │
+│ Models  ││ PKCE &  ││MS Graph ││Gmail API││PST+SQLite││Sanitizer││19 Rules │
+│ Settings││OS Vault ││$batch/20││MIME 25MB││WAL Mirror││Trust Ctr││Keywords │
+│ Options ││oo7/Win32││Cal/Rem/ ││Labels & ││Tombstone││Dark-Mode││Safe/Blk │
+│ Recips  ││Chunking ││Contacts ││Drafts   ││Outbox   ││CSS Strip││OST Imp. │
+└─────────┘└─────────┘└─────────┘└─────────┘└────┬────┘└─────────┘└─────────┘
+                                                 │
+                                                 ▼
+                                         ┌───────────────┐
+                                         │   openpst     │ (Safe Rust wrapper)
+                                         └───────┬───────┘
+                                                 ▼
+                                         ┌───────────────┐
+                                         │  openpst-sys  │ (cc::Build FFI)
+                                         └───────┬───────┘
+                                                 ▼
+                                         ┌───────────────┐
+                                         │native/openpst │ (21 C11 files)
+                                         └───────────────┘
+```
+
+### Workspace Crates
+
+| Crate / Path | Responsibility | Key Exports / Modules |
+|---|---|---|
+| `native/openpst` | Plain-C11 PST/OST reader, atomic crash-journaled writer, search engine, RTF→HTML converter, integrity checker & fixer (`opst_check`, `opst_verify`, `opst_fix` R1–R13) | `include/openpst.h`, 21 `.c` files |
+| `crates/openpst-sys` | Static C11 compilation via `cc::Build` + exact raw FFI declarations | `build.rs`, `src/lib.rs` |
+| `crates/openpst` | Safe ergonomic Rust wrapper (`Pst`, `Message<'_>`, `Drop`, `.lck` exclusive lock, `create_ex`, `copy_messages_to`, `check`, `verify`, `fix`) | `src/lib.rs` |
+| `crates/oo-domain` | Domain models (`AccountConfig`, `CalendarEvent`, `CalendarSummary`, `ReminderItem`, `ContactItem`, `ContactFolderSummary`, `FlagStatus`, `FolderRole`), `AppSettings`, `OutlookOptions`, `TrustCenterSettings`, `RecentRecipientsStore`, `FolderOrderStore`, `RemindersStateStore`, XDG/AppData `AppPaths` | `models.rs`, `settings.rs`, `paths.rs`, `recipients.rs`, `folder_order.rs`, `reminders.rs` |
+| `crates/oo-auth` | OAuth 2.0 PKCE (`S256`) + ephemeral loopback redirect server (`localhost/callback` for Microsoft, `127.0.0.1/callback` for Google), `TokenManager` with serialized refresh, `OsSecretStore` (`oo7` D-Bus Secret Service on Linux; Win32 `CredWriteW`/`CredReadW` with 2,000-byte chunking on Windows) | `src/lib.rs` |
+| `crates/oo-graph` | Microsoft Graph REST client: Mail folders/delta sync, `$batch` (chunked at 20 requests with `Retry-After` backoff), server-side drafts & `createUploadSession` chunked uploads (> 3 MiB), MIME download/import, message copy, Calendar CRUD (`calendarView` with `Prefer: outlook.timezone="UTC"`), `reminderView` / `dismissReminder` / `snoozeReminder`, Contacts/Folders CRUD & Contact Photos, `PermanentDeleteGuard` | `client.rs`, `models.rs` |
+| `crates/oo-gmail` | Gmail REST API client: label mapping, message sync, raw MIME fetch/import (`neverMarkSpam=true`), server-side drafts, send, RFC 2822 MIME builder with inline `cid:`, `Bcc`, header-injection guard, and 25 MB encoded size cap | `client.rs`, `mime.rs`, `models.rs` |
+| `crates/oo-mirror` | Local offline mailbox mirror combining `<email>.pst` + `<email>.sync` SQLite WAL database (`folders`, `messages`, `pending_ops`, `tombstones`), 12-month default sync window, optimistic local mutations, `internet_message_id` move deduplication, and `remote_id` rebinding | `src/lib.rs`, `sync_db.rs` |
+| `crates/oo-html` | HTML5 email sanitizer (`kuchikiki`), Trust Center image/pixel/byte validator (`validate_image`, `MAXIMUM_IMAGE_BYTES`, `MAXIMUM_IMAGE_SOURCES`), CSS tracking-beacon & `@media print` filter, `@media (prefers-color-scheme: dark)` stripper + `color-scheme: light only` injection, `cid:` → `oo-img` rewriter, compose HTML sanitizer, safe link parser | `src/lib.rs`, `src/image.rs` |
+| `crates/oo-junk` | 19-rule Hotmail Junk Cleaner & Inbox Cleaner engine, Safe Senders/Recipients & Blocked Senders/Domains/TLDs, From-line keywords, Outlook `.txt` import/export, read-only `.ost` junk list importer, cleaner activity log | `config.rs`, `rules.rs`, `lists.rs`, `ost_import.rs` |
+| `apps/desktop/src-tauri` | Tauri v2 backend host, multi-store `StoreRegistry`, background sync/reminder scheduler, cross-store transfer engine, custom `oo-img` URI scheme, single-instance lock, multi-window capabilities | `main.rs`, `sync_engine.rs`, `remote_img.rs`, `sample_pst.rs`, `secret_probe.rs`, `build.rs` |
+| `apps/desktop/frontend` | Zero-bundler vanilla HTML/CSS/JS Classic Outlook desktop UI | `index.html`, `styles.css`, `main.js`, `calendar.js`, `people.js`, `compose.html/.js`, `reader.html/.js`, `reminders.html/.js` |
+
+---
+
+## 3. Storage, Synchronization & Data Integrity
+
+### 3.1 Simultaneous Multi-Store Mounting (`StoreRegistry`)
+`AppState::stores` holds a `StoreRegistry` mounting all open mailboxes and archive files concurrently:
+- **Cloud Account Mirrors (`acct:<account_id>`):** Opened read-write (`AccountMirror`), stored under `<data_dir>/rust-mirrors/<sanitized_email>.pst` + `.sync`.
+- **User PST / OST Archives (`pst:<path>`):** Opened **read-only by default** (`allow_editing: false`). Users may explicitly opt into editing Unicode-512 `.pst` files via **Account Settings → Data Files → Settings → Allow Editing** (with an optional automatic `.bak` backup before enabling writes). `.ost` and legacy ANSI `.pst` files remain strictly read-only.
+- **Sample PST (`sample`):** Temporary synthetic PST created on demand with realistic HTML, `cid:` banners, tracking beacons, and junk test cases, cleaned up automatically on `Drop`.
+- **Store & Folder Ordering:** Root stores are reorderable via pointer drag (`settings.store_order`); child folders within any parent are reorderable via pointer drag and persisted atomically to `openoutlook-rust-folder-order.json`.
+
+### 3.2 Atomic Crash-Journaled PST Writes (`openpst`)
+Every write operation in `openpst` is a single atomic transaction:
+1. Original byte ranges about to be overwritten are flushed to `<file>.journal`.
+2. Header is marked `fAMapValid = 0`, data/B-tree/allocation-map pages are written, final header is written & flushed, and the journal is deleted.
+3. Interrupted writes are rolled back automatically on next writable open.
+4. Exclusive `.lck` lock files prevent concurrent writers from corrupting the same store.
+5. Built-in **Check & Repair** exposes `opst_check`, `opst_verify`, and `opst_fix` (repairs R1–R13) directly from the UI.
+
+### 3.3 Cloud Synchronization & Background Scheduler
+`spawn_background_sync_scheduler` runs a 4-second ticker loop inside Tokio without blocking the UI:
+1. **4-Second Detached Outbox Push (`push_pending_ops_detached`):** Reads queued optimistic local mutations (read/unread, flag/unflag, move, delete) directly from SQLite `.sync` and pushes them to Microsoft Graph (`$batch` of 20) or Gmail without unmounting mirrors or flickering the UI.
+   - **Exchange Online Move ID Rebinding:** Because Microsoft Graph assigns a brand-new opaque `id` when moving a message via `POST /me/messages/{id}/move`, `push_pending_ops` captures the returned new `id` from each `$batch` response and immediately rebinds `sync_db.update_message_remote_id(...)`. As a second layer of defense, `AccountMirror::apply_remote_messages` deduplicates incoming messages by `internet_message_id` whenever a server-side move altered `remote_id`.
+2. **32-Second Lightweight Inbox Poll (`refresh_inbox_remote`):** Fetches recent Inbox headers/messages on cloud accounts so newly arrived mail appears promptly without running a full multi-folder sync.
+3. **Post-Send Targeted Refresh:** Sending an email immediately triggers `refresh_sent_items_remote` on the sending account plus targeted `+4s` and `+12s` Inbox polls on any other locally connected account whose email matches a recipient.
+4. **Configurable Full Background Sync:** Runs every `options.new_mail_check_minutes` (default `1` min, configurable `1–60` min in **Options → Advanced**).
+5. **Periodic Reminders Poll:** Runs `reminderView` across connected Microsoft accounts at startup (`~12s`) and every `options.reminder_check_minutes` when `options.show_reminders` is enabled.
+6. **Background Junk Maintenance:** Runs 5-minute Safe/Blocked Senders enforcement and optional scheduled Junk Auto-Clean when opted in.
+
+### 3.4 Cross-Store Move & Copy Engine (`transfer_messages`)
+Supports moving or copying selected messages between **any** combination of Microsoft Graph, Gmail, and local editable PST stores:
+- **Same-Store Move / Copy:** Native mirror move (outbox-queued), Graph `POST /me/messages/{id}/copy`, Gmail label add, or `openpst` `move_messages`/`copy_messages`.
+- **Any Source → Local Writable PST:** Uses `Pst::copy_messages_to` for lossless MAPI property, named-property, and attachment transfer.
+- **Any Source → Microsoft Graph / Gmail:** Downloads canonical RFC 2822 MIME (`GET /me/messages/{id}/$value` or Gmail `format=raw`) or synthesizes RFC 2822 MIME from the PST message + attachments, imports via Graph `POST /me/mailFolders/{id}/messages` (`text/plain` base64 MIME + `isRead` patch) or Gmail `POST /users/me/messages/import?internalDateSource=dateHeader&neverMarkSpam=true`, and mirrors the new item into the destination's local `.pst` + `.sync`.
+- **Strict Commit-Before-Delete Invariant:** Destination writes must succeed before any original is removed from the source; cloud moves always route source originals to Deleted Items / Trash rather than permanent deletion.
+
+---
+
+## 4. Security, Privacy & HTML Rendering Pipeline
+
+### 4.1 Reading Pane Sandboxing & `oo-img` URI Scheme
+1. Raw message HTML passes through `oo_html::sanitize_email_html`:
+   - Strips `<script>`, `<iframe>`, `<object>`, `<embed>`, `<form>`, event handlers (`on*`), `javascript:`/`vbscript:` URLs, and meta-refresh redirects.
+   - Strips `@media (prefers-color-scheme: dark)` CSS blocks and injects `<meta name="color-scheme" content="light only">` + explicit light-canvas baseline so newsletters render legibly even when the host OS is in Dark Mode.
+   - Filters tracking pixels (`<= 2×8` px or CSS-sized beacons), `@media print` background beacons, and empty-element CSS URL beacons (`#_two50`, etc.).
+   - Rewrites inline `cid:` images (and opt-in remote images when approved by Trust Center) to per-message 128-bit random hex tokens:
+     - Linux/macOS: `oo-img://localhost/msg/<32-hex-token>/<idx>`
+     - Windows (WebView2): `http://oo-img.localhost/msg/<32-hex-token>/<idx>`
+2. The sanitized document renders inside `<iframe id="reader-frame" sandbox="" referrerpolicy="no-referrer">` with an embedded strict CSP (`default-src 'none'; img-src data: <oo-img-origin>; style-src 'unsafe-inline';`).
+3. `ImageCache` holds bounded LRU memory (max 24 messages / 64 MiB), cleared on store changes; every image served carries `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`.
+4. **Trust Center & SSRF Guard (`remote_img.rs`):** External images are blocked by default unless the sender/domain is trusted (or matches Safe Senders/Recipients when enabled) or the user clicks **Download Pictures**. All remote image fetches execute in Rust with DNS resolution checks rejecting loopback, private RFC 1918, link-local, carrier-grade NAT, and ULA IP ranges, enforcing redirect/byte/pixel caps and magic-byte image validation (`validate_image`).
+
+### 4.2 Secrets & Config Isolation
+- **OAuth Tokens:** Stored exclusively in the OS Credential Store (`OpenOutlookRust` service/target namespace). Debug implementations redact all secrets and tokens.
+- **OAuth App Credentials:** Optional `openoutlook-oauth.json` (gitignored) can be compiled into `OUT_DIR/embedded_oauth.json` at local build time or supplied at runtime via `~/.config/OpenOutlook/openoutlook-rust-oauth.json`. Public repository checkouts contain **zero** client secrets.
+- **Isolated Config Paths (`~/.config/OpenOutlook/` on Linux, `%APPDATA%\OpenOutlook\` on Windows):**
+  All Rust config files use an explicit `openoutlook-rust-*` prefix with `0600` atomic write-rename persistence so they never overwrite a co-installed original OpenOutlook configuration:
+  - `openoutlook-rust-settings.json` (accounts, store order, PST list, `OutlookOptions`, `TrustCenterSettings`)
+  - `openoutlook-rust-oauth.json` (optional user OAuth client override)
+  - `openoutlook-rust-junk-lists.json`, `openoutlook-rust-junk-keywords.json`, `openoutlook-rust-junk-cleaner.json`, `openoutlook-rust-inbox-spam-check.json`
+  - `openoutlook-rust-recent-recipients.json` (max 500 recent recipients per account)
+  - `openoutlook-rust-folder-order.json` (per-parent child folder order)
+  - `openoutlook-rust-reminders-state.json` (dismissed keys & active snooze deadlines, 120-day pruning)
+  - State log: `~/.local/state/OpenOutlook/openoutlook-rust-junk-cleaner.log`
+
+---
+
+## 5. Junk Cleaner & Inbox Cleaner Engine (`oo-junk`)
+
+Implements an exact 19-rule inspection suite with separate rule configurations for **Junk Cleaner** (scanning `Junk Email` → `Deleted Items`) and **Inbox Cleaner** (scanning `Inbox` → `Junk Email` with non-destructive tick-box review):
+- **Immediate Precedence:** Safe Senders, Safe Recipients, and Contacts (when `trust_contacts` is enabled) always bypass immediately; Blocked Senders, Blocked Domains, and Blocked TLDs match immediately.
+- **Core 6 Rules:** `NotToMe`, `MissingTo`, `WithBcc`, `OnBehalfOf`, `HighImportance`, `Flagged`.
+- **Header & Subject 13 Rules:** `Unauthenticated` (`spf`/`dkim`/`dmarc`/`compauth`), `FakeSenderAddress`, `Impersonation` (32 built-in brand profiles + custom brands), `HiddenText` (zero-width / bidi characters), `Invitations` (`text/calendar`), `Crowd`, `ForeignScript`, `UsernameInSubject`, `EmojiSubject`, `Bulk` (`BCL` / list headers), `FreeMail`, `RandomCode`, `RandomMailer` (`X-Mailer` entropy/domain correlation).
+- **From-Line Keyword Scoring:** Case-insensitive keyword list with configurable threshold and external text-editor support.
+- **Interoperability:** Outlook `.txt` list import/export, read-only `.ost` junk-list extraction, and 1-click read-only import from original OpenOutlook config files.
+
+---
+
+## 6. Classic Microsoft Outlook UI / UX Specification
+
+### 6.1 Navigation Shell & Contextual Ribbon
+- **Top Bar:** Quick Access Toolbar (`Send/Receive`, `New Email`, `Delete`), centered Outlook Search bar with scope selector (`All data and mailboxes`, `Current folder`, `Include message bodies`), Light/Dark theme pill, and Account avatar button.
+- **Far-Left Module Rail (`46px`):** `Mail`, `Calendar`, `People`, `Flagged / To Do`, and bottom `File / Settings` shortcut.
+- **Contextual Ribbon:** Dynamically adapts to the active module while keeping `File` pinned:
+  - **Mail:** `Home`, `Send / Receive`, `Folder`, `View`, `Help`.
+  - **Calendar:** `Home` (*New Appointment*, *New Meeting* | *Today*, *Next 7 Days* | *Day*, *Work Week*, *Week*, *Month* | *Refresh*, *Reminders* with live count).
+  - **People:** `Home` (*New Contact* | *People*, *List* | *E-mail*, *Meeting* | *Edit*, *Delete*, *Refresh*).
+- **Status Bar:** Live status message, clickable `🔔 N Reminders` pill (when reminders are due), item count, sync status timestamp, and Reading Pane zoom slider (`75%–150%`).
+- **Draggable Modals:** Every modal dialog across main and compose windows is draggable by its `.modal-header` with viewport clamping.
+
+### 6.2 Mail Workspace (`#view-mail`)
+- **3 Resizable Panes:** Folder Pane (`--w-folders`), Message List (`--w-list`), Reading Pane (flex).
+- **Folder Pane:** Multi-store tree with independent click-to-select root name (enabling top-level **New Folder**) and click-chevron / double-click collapse, `+ PST` quick attach, right-click folder menus, child folder drag-to-reorder, and Pointer-Event message drag (left-drag = Move, `Ctrl`+left-drag = Copy, right-drag = **Move Here / Copy Here / Cancel** popup).
+- **Message List:** `All` / `Unread` tabs, Single-Line Grid & Compact 2-Line density modes, date grouping (`Today`, `Yesterday`, `This Week`, `Last Week`, `This Month`, `Last Month`, `Older`), sortable columns (`From`, `Subject`, `Received`, `Size`), bulk checkboxes, Inbox Spam Check infobar with hover tooltips, and **"Load 100 more"** pagination footer.
+- **Reading Pane & Popout Reader:** Utility bar (`Plain text`, `Open window`, `Edit draft`, `More ▾`), Respond buttons (`Reply`, `Reply All`, `Forward`), attachment chips (`Save As…`, `Open` blocking 29 risky executable extensions), Trust Center & Junk infobars, and standalone `reader.html` popout window on double-click.
+
+### 6.3 Compose Window (`compose.html` / `compose.js`)
+- **4-Tab Classic Ribbon:** `Message`, `Insert` (Table, Pictures, Link, Horizontal Line, Date & Time, Signature), `Format Text` (HTML / Plain Text toggle, Font/Size/Color/Highlight, Alignment/Indent/Lists, Quick Styles, HTML Source), and `Options` (Bcc toggle, High/Low Importance).
+- **Single-Spaced Default Editor:** `defaultParagraphSeparator = div` with zero default `<p>`/`<div>` margins in both editor and outgoing HTML.
+- **Inline Image Handling:** Clipboard paste (`Ctrl+V` including WebKitGTK `blob:` normalization to `data:`/`cid:`), click-to-select corner resize handle + `25% / 50% / 75% / 100%` presets.
+- **Attachments:** Native multi-file picker, drag-and-drop overlay, Graph `createUploadSession` automatic chunking (> 3 MiB), Gmail 25 MB MIME cap warning, and lossless attachment preservation on **Forward** and **Edit Draft**.
+- **Recipient Intelligence:** Live autocomplete dropdown on `To`/`Cc`/`Bcc` (Contacts + Recent Recipients), draggable **Select Names: Contacts** modal, and **Check Names** (`Ctrl+K` + pre-Send resolution modal).
+
+### 6.4 Calendar & Reminders (`calendar.js`, `reminders.html/.js`)
+- **Left Sidebar (`248px`):** Two stacked mini-month calendars (`‹`/`›` month navigation, bold event days, Today ring & active range highlight) + **My Calendars** (account picker + color-coded calendars).
+- **Main Surface:** `Today`, `‹`, `›`, dynamic heading, view switcher (`Day`, `Work Week`, `Week`, `Month`), Month 7-column grid, and 24-hour timed grids with sticky day headers, All-Day strip, work-hours shading (`calendar_work_start`–`calendar_work_end`), live red current-time line, overlap side-by-side column layout, click-to-edit, and double-click-to-create.
+- **Appointment / Meeting Modal (`#cal-editor-modal`):** Full Graph CRUD (`subject`, `attendees`, `location`, `start`/`end` UTC normalized, `is_all_day`, `reminder`, `show_as`, `notes`).
+- **Popout Reminders Window (`reminders.html`):** Always-on-top `540×430` singleton window showing selected reminder header, Subject / Due-in table with live 1-minute overdue refresh, **Dismiss All**, **Open Item** (focuses main window & jumps Calendar to that date), **Dismiss**, and **Snooze** (`5 minutes` to `1 week`). Closing with `X` hides the popup without dismissing reminders.
+
+### 6.5 People / Contacts (`people.js`)
+- **4-Column Classic Layout:**
+  1. **My Contacts Pane (`210px`):** Microsoft account picker + Contact Folders tree (`list_contact_folders`).
+  2. **A–Z Jump Bar (`26px`):** `123`, `a`–`z` vertical jump controls.
+  3. **Contact List (`310px` in People mode / full width in List mode):** Live `Search People` filter, count badge, lazily loaded Graph contact photos (`get_contact_photo` with concurrency 4 & `validate_image` check, falling back to colored initials), or sortable 5-column table (`Full Name | Company | Job Title | E-mail | Phone`).
+  4. **Contact Details Card (People mode):** `82px` avatar, `24px` Display Name, Job Title / Company, quick-action buttons (**Send Email** → opens Compose with `?to=`, **Meeting** → opens Calendar New Meeting modal prefilled with contact, **Edit**, **Delete**), clickable email addresses, phone breakdown, and Notes.
+- **Contact Editor Modal (`#contact-editor-modal`):** Full Graph CRUD (`given_name`, `surname`, `display_name`, `company`, `job_title`, `emails`, `mobile_phone`, `business_phones`, `home_phones`, `notes`), automatically syncing the in-memory Compose autocomplete directory.
+
+### 6.6 File Backstage, Account Settings & Outlook Options
+- **File Backstage (`#backstage`):** Classic left blue rail (`Info`, `Open & Export`, `Save As`, `Save Attachments`, `Print` | `Office Account`, `Junk & Security`, `Options`, `Exit`) and Account Information tiles.
+- **Account Settings (4 Tabs):** `Email` (New / Repair / Set Default / Remove / Reorder), `Data Files` (New empty PST / Add / Settings / Allow Editing opt-in / Check & Repair / Remove / Open File Location), `Junk Cleaner`, `Inbox Cleaner`.
+- **Outlook Options:** Classic category rail (`General`, `Mail` + Reading Pane / Editor Options / Signatures sub-dialogs, `Calendar`, `Search`, `Advanced`, `Trust Center`) with `OK / Cancel / Esc`.
+
+---
+
+## 7. Tauri IPC Command Surface Summary
+
+| Domain | Registered Commands (`apps/desktop/src-tauri/src/main.rs`) |
+|---|---|
+| **Environment & Settings** | `get_env_info`, `get_settings`, `save_outlook_options`, `import_original_openoutlook_options`, `exit_app`, `probe_secret_store` |
+| **Accounts & OAuth** | `list_accounts`, `get_oauth_config_status`, `save_oauth_config`, `start_oauth_signin`, `set_default_account`, `reorder_accounts`, `open_account_mirror`, `remove_account`, `sync_account` |
+| **Stores & PST/OST** | `mount_all_stores`, `list_mounted_stores`, `list_data_files`, `create_new_pst`, `create_sample_pst`, `open_pst_by_path`, `open_pst_readonly`, `set_pst_editable_mode`, `open_file_location`, `repair_pst_store`, `check_pst_health`, `set_active_store`, `reorder_stores`, `detach_store` |
+| **Mail, Folders & Transfer** | `get_folders`, `get_messages`, `search_messages`, `read_message`, `set_message_state`, `delete_message`, `delete_messages`, `move_message`, `move_messages`, `transfer_messages`, `get_folder_orders`, `reorder_child_folders`, `create_folder`, `rename_folder`, `delete_folder`, `empty_deleted_items`, `load_more_folder_messages`, `save_attachment`, `open_attachment`, `export_message_eml`, `get_message_properties`, `get_folder_properties`, `open_message_window`, `open_external_url` |
+| **Compose & Recipients** | `open_compose_window`, `get_recipient_directory`, `check_recipient_names`, `remove_recent_recipient`, `inspect_attach_file`, `load_draft_for_compose`, `load_reply_forward_data`, `save_compose_draft`, `send_compose_message`, `close_compose_window` |
+| **Calendar, Reminders & People** | `get_calendar_events`, `list_calendars`, `fetch_calendar_events`, `save_calendar_event`, `delete_calendar_event`, `get_reminders`, `poll_reminders_now`, `open_reminders_window`, `focus_calendar_date`, `dismiss_reminders`, `snooze_reminders`, `get_contacts`, `list_contact_folders`, `fetch_contacts`, `save_contact`, `delete_contact`, `get_contact_photo` |
+| **Junk & Trust Center** | `get_junk_summary`, `get_junk_options`, `save_junk_options`, `save_junk_cleaner_config`, `save_junk_keywords`, `import_junk_list_txt`, `export_junk_list_txt`, `import_legacy_cleaner_config`, `import_original_openoutlook_junk`, `open_junk_keywords_file`, `get_junk_cleaner_log`, `run_inbox_spam_check`, `record_spam_check_exception`, `preview_clean_junk`, `execute_clean_junk`, `junk_action_message`, `scan_folder_junk`, `import_ost_junk_lists`, `trust_sender`, `trust_domain`, `remove_trusted_sender`, `remove_trusted_domain`, `mark_sender_safe`, `mark_sender_blocked` |
+
+---
+
+## 8. Build, Verification & Packaging Pipeline
+
+### Linux Docker Build (`scripts/build-linux-docker.sh all`)
+Runs hermetically inside an `ubuntu:26.04` builder container with persistent Cargo & target volumes (`openoutlook-cargo-cache`, `openoutlook-target-cache`) so host system packages are never modified:
+1. `cargo test --workspace` (**49 unit tests** across all 10 crates).
+2. `cargo clippy --workspace --all-targets -- -D warnings` (**0 warnings**).
+3. `cargo build --release -p openoutlook-desktop`.
+4. ELF verification (`readelf -d` / `ldd`): asserts **zero `libopenpst.so`** and **zero `libssl`/`libcrypto`** runtime dependencies.
+5. Debian packaging (`scripts/build-linux-deb.sh`) → `dist/openoutlook-rust_<version>_amd64.deb`.
+6. User-space XDG installation (`scripts/install-linux-user.sh`): atomically upgrades `~/.local/bin/openoutlook-desktop`, desktop icons (`~/.local/share/icons/hicolor/*/apps/openoutlook-desktop.png`), and Apps menu entry (`~/.local/share/applications/openoutlook-rust.desktop`).
+
+### Windows 11 Build (MSVC + WebView2)
+```powershell
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo build --release -p openoutlook-desktop
+```
+- Window-creating Tauri commands (`open_compose_window`, `open_message_window`, `open_reminders_window`) are strictly `async fn` to avoid deadlocking the WebView2 STA message loop.
+- Custom `oo-img` URI scheme automatically switches to `http://oo-img.localhost` on Windows and `oo-img://localhost` on Linux/macOS.
+
+---
+
+## 9. Planned Next Phase (Phase F — `v0.1.8`)
+
+1. Resizable/reorderable message-list columns + **Field Chooser** (`openoutlook-rust-view-layout.json`).
+2. User-configurable keyboard shortcuts (`openoutlook-rust-shortcuts.json`).
+3. Persistent 2 MB rotating `openoutlook-rust.log` + **View Log** window.
+4. Linux Unity D-Bus dock unread badge (`com.canonical.Unity.LauncherEntry.Update`), responsive ribbon collapse, window geometry persistence, and Windows 11 installer packaging.
