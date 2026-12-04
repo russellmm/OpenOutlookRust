@@ -82,6 +82,11 @@ fn main() {
             .flag("-Wextra")
             .flag("-Wno-unused-parameter")
             .pic(true);
+        if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+            && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
+        {
+            build.define("__USE_MINGW_ANSI_STDIO", Some("1"));
+        }
     }
 
     // Statically linked: do NOT define OPST_SHARED so OPST_API expands to empty.

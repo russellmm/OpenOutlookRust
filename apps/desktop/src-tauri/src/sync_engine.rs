@@ -42,10 +42,11 @@ pub struct StoredOAuthConfig {
 }
 
 impl StoredOAuthConfig {
-    /// Loads OAuth client credentials with precedence:
-    /// 1. `~/.config/OpenOutlook/openoutlook-rust-oauth.json` (user override)
-    /// 2. `~/.config/OpenOutlook/openoutlook-oauth.json` (legacy Avalonia config, read-only)
-    /// 3. Compile-time embedded `openoutlook-oauth.json` from the repo root (gitignored)
+    /// Loads OAuth client credentials with precedence (highest wins):
+    /// 1. `<config_dir>/openoutlook-rust-oauth.json` (user override)
+    /// 2. `<config_dir>/openoutlook-oauth.json` (legacy Avalonia config, read-only)
+    /// 3. `<exe_dir>/openoutlook-oauth.json` (portable side-by-side JSON next to the executable)
+    /// 4. Compile-time embedded `openoutlook-oauth.json` from the repo root (gitignored)
     pub fn load_with_embedded(
         rust_oauth_path: &Path,
         legacy_oauth_path: &Path,
@@ -54,6 +55,14 @@ impl StoredOAuthConfig {
         let mut out = OAuthAppConfigFile::from_json_str(embedded_json)
             .map(Self::from_app_cfg)
             .unwrap_or_default();
+        if let Ok(exe_path) = std::env::current_exe() {
+            if let Some(exe_dir) = exe_path.parent() {
+                let portable_oauth = exe_dir.join("openoutlook-oauth.json");
+                if let Ok(cfg) = OAuthAppConfigFile::load(&portable_oauth) {
+                    out.overlay(Self::from_app_cfg(cfg));
+                }
+            }
+        }
         if let Ok(cfg) = OAuthAppConfigFile::load(legacy_oauth_path) {
             out.overlay(Self::from_app_cfg(cfg));
         }
