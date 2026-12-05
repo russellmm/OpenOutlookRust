@@ -141,6 +141,8 @@ struct XCtx {
     dnpm: NameMap,
     tmap: PidMap,
     hw: Vec<u32>,
+    /// This message's data blocks copied so far: source bid -> destination bid.
+    shared: Vec<(u64, u64)>,
 }
 
 impl XCtx {
@@ -167,7 +169,22 @@ impl XCtx {
             self.translate(&pids)?;
             tc_remap(&mut blocks, &self.tmap)?;
         }
-        let nbd = dst.put_blocks(&blocks)?;
+        // a data block the source shares between sub-nodes of one message (Outlook stores a large attachment-table cell and the
+        // attachment's own value in the same block) stays shared: SCANPST reports the row as not matching the attachment otherwise
+        let known = if !tables && bd != 0 { self.shared.iter().find(|s| s.0 == bd).map(|s| s.1) } else { None };
+        let nbd = match known {
+            Some(d) => {
+                dst.add_ref(d)?;
+                d
+            }
+            None => {
+                let d = dst.put_blocks(&blocks)?;
+                if !tables && bd != 0 {
+                    self.shared.push((bd, d));
+                }
+                d
+            }
+        };
         let nbs = if bs != 0 { self.clone_subs(src, dst, bs, false)? } else { 0 };
         Ok((nbd, nbs))
     }
@@ -208,7 +225,7 @@ pub(crate) fn xc_copy(o: &mut Ops, srcp: &Pst, nids: &[u32], dest: u32) -> Resul
     if !dnpm.present {
         bail!(Format, "the destination has no name-to-id map (node 0x61)");
     }
-    let mut x = XCtx { snpm, dnpm, tmap: Vec::new(), hw: Vec::new() };
+    let mut x = XCtx { snpm, dnpm, tmap: Vec::new(), hw: Vec::new(), shared: Vec::new() };
     let dtc_nid = (dest & !0x1F) | 0x0E;
     let mut dtc = o.w.load_tc(dtc_nid)?;
     let mut kn: Vec<(u32, u32)> = Vec::new();
@@ -250,6 +267,7 @@ pub(crate) fn xc_copy(o: &mut Ops, srcp: &Pst, nids: &[u32], dest: u32) -> Resul
         let idx = u32le(&o.w.hdr, 44 + 4 * 4).wrapping_add(1);
         o.w.hdr[44 + 16..44 + 20].copy_from_slice(&idx.to_le_bytes());
         let nn = (idx << 5) | 4;
+        x.shared.clear();
         let (nbd, nbs) = x.clone_pc(&src, &mut o.w, e.bd, e.bs)?;
         o.w.node_put(nn, nbd, nbs, dest)?;
         for p in &named.0 {

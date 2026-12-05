@@ -179,6 +179,7 @@ typedef struct {
     namemap *snpm, *dnpm;
     pidmap  tmap;
     uint32_t *hw; size_t nhw, caphw;
+    uint64_t (*sh)[2]; size_t nsh, capsh;   /* this message's data blocks copied so far: source bid -> destination bid */
 } xctx;
 
 static int hw_add(xctx *x, uint32_t nid) {
@@ -228,7 +229,24 @@ static int clone_plain(xctx *x, uint64_t bd, uint64_t bs, int tables, uint64_t *
         if (!rc) rc = tc_remap(&blocks, &x->tmap);
         if (rc) { hb_free(&blocks); return rc; }
     }
-    rc = opw_put_blocks(x->dst->w, &blocks, nbd);
+    /* a data block the source shares between sub-nodes of one message (Outlook stores a large attachment-table cell and the
+       attachment's own value in the same block) stays shared: SCANPST reports the row as not matching the attachment otherwise */
+    size_t si = 0;
+    if (!tables && bd) for (; si < x->nsh && x->sh[si][0] != bd; si++) {}
+    if (!tables && bd && si < x->nsh) {
+        *nbd = x->sh[si][1];
+        rc = opw_add_ref(x->dst->w, *nbd);
+    } else {
+        rc = opw_put_blocks(x->dst->w, &blocks, nbd);
+        if (!rc && !tables && bd) {
+            if (x->nsh == x->capsh) {
+                size_t nc = x->capsh ? x->capsh * 2 : 16;
+                void *t = realloc(x->sh, nc * sizeof *x->sh);
+                if (!t) rc = NOMEM; else { x->sh = (uint64_t (*)[2])t; x->capsh = nc; }
+            }
+            if (!rc) { x->sh[x->nsh][0] = bd; x->sh[x->nsh][1] = *nbd; x->nsh++; }
+        }
+    }
     hb_free(&blocks);
     if (rc) return rc;
     *nbs = 0;
@@ -346,6 +364,7 @@ int xc_copy(ops *dst, opst *srcp, const uint32_t *nids, size_t n, uint32_t dest,
         wr32(w->hdr + 44 + 4 * 4, idx);
         uint32_t nn = (idx << 5) | 4;
         uint64_t nbd = 0, nbs = 0;
+        x.nsh = 0;
         rc = clone_pc(&x, e.bd, e.bs, &nbd, &nbs);
         if (!rc) rc = opw_node_put(w, nn, nbd, nbs, dest);
         for (size_t i = 0; i < named.n && !rc; i++) {      /* SCANPST compares these cells with the message: keep them under the destination's ids */
@@ -400,7 +419,7 @@ int xc_copy(ops *dst, opst *srcp, const uint32_t *nids, size_t n, uint32_t dest,
     if (!rc) rc = ops_bump_hwm(dst, x.hw, x.nhw);
     if (!rc) rc = ops_note_max_message_nid(dst, NULL, 0, NULL, 0, kn, nkn);
     free(kn);
-    free(x.hw); free(x.tmap.e);
+    free(x.hw); free(x.tmap.e); free(x.sh);
     nm_free(x.snpm); nm_free(x.dnpm);
     op_ro_end(x.src);
     return rc;

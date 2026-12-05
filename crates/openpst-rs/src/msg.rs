@@ -476,6 +476,13 @@ mod diag {
                 let own = apc.as_ref().and_then(|r| r.as_ref().ok()).and_then(|pc| pc.value(p, c.pid)).map(|(t, d)| format!("{t:04x}:{}", hex(&d)));
                 let mark = if cell != own { "  <-- differs" } else { "" };
                 println!("    {:04x} row={:?} att={:?}{mark}", c.pid, cell, own);
+                if !crate::ltp::is_fixed_type(c.ptype) && c.ibdata as usize + 4 <= row.len() {
+                    let h = crate::util::u32le(row, c.ibdata as usize);
+                    if h & 0x1F != 0 {
+                        let ah = apc.as_ref().and_then(|r| r.as_ref().ok()).and_then(|pc| pc.props.iter().find(|x| x.pid == c.pid).map(|x| x.hnid));
+                        println!("      DIAG-HNID row 0x{h:x} att {ah:x?}; table subs {:x?}; att subs {:x?}", tc.heap.subs(p).0.iter().map(|e| (e.nid, e.bd, e.bs)).collect::<Vec<_>>(), apc.as_ref().and_then(|r| r.as_ref().ok()).map(|pc| pc.heap.subs(p).0.iter().map(|e| (e.nid, e.bd, e.bs)).collect::<Vec<_>>()));
+                    }
+                }
             }
         }
     }
