@@ -462,7 +462,7 @@ mod windows_backend {
             let wide_target = to_wide(target);
             let wide_user = to_wide("openoutlook");
             let mut blob = data.to_vec();
-            let mut cred = CREDENTIALW {
+            let cred = CREDENTIALW {
                 Flags: 0,
                 Type: CRED_TYPE_GENERIC,
                 TargetName: wide_target.as_ptr() as *mut u16,
@@ -477,7 +477,7 @@ mod windows_backend {
                 UserName: wide_user.as_ptr() as *mut u16,
             };
             // SAFETY: cred pointers remain valid for the duration of CredWriteW.
-            let ok = unsafe { CredWriteW(&mut cred, 0) };
+            let ok = unsafe { CredWriteW(&cred, 0) };
             if ok == 0 {
                 let err = unsafe { GetLastError() };
                 return Err(AuthError::SecretStore(format!(

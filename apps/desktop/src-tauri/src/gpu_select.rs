@@ -638,7 +638,7 @@ mod tests {
         fs::create_dir_all(sys_drm.join("renderD128/device/drm/card0")).unwrap();
         write_file(&sys_drm.join("card0/card0-DP-1/status"), "disconnected\n");
         write_file(
-            &proc_nv.join("0000:01:00.0/information"),
+            &proc_nv.join("gpu0/information"),
             "Model:\tNVIDIA RTX PRO 6000 Blackwell Workstation Edition\nGPU UUID:\tGPU-aaaa\nBus Location:\t0000:01:00.0\nDevice Minor:\t2\n",
         );
         write_file(&dev_root.join("nvidia2"), "");
@@ -653,7 +653,7 @@ mod tests {
         fs::create_dir_all(sys_drm.join("renderD129/device/drm/card1")).unwrap();
         write_file(&sys_drm.join("card1/card1-DP-2/status"), "disconnected\n");
         write_file(
-            &proc_nv.join("0000:c1:00.0/information"),
+            &proc_nv.join("gpu1/information"),
             "Model:\tNVIDIA RTX PRO 6000 Blackwell Workstation Edition\nGPU UUID:\tGPU-bbbb\nBus Location:\t0000:c1:00.0\nDevice Minor:\t1\n",
         );
         write_file(&dev_root.join("nvidia1"), "");
@@ -672,7 +672,7 @@ mod tests {
         write_file(&dev_dri.join("card2"), "");
         write_file(&dev_dri.join("renderD130"), "");
         write_file(
-            &proc_nv.join("0000:85:00.0/information"),
+            &proc_nv.join("gpu2/information"),
             "Model:\tNVIDIA GeForce RTX 5060 Ti\nGPU UUID:\tGPU-5060\nBus Location:\t0000:85:00.0\nDevice Minor:\t0\n",
         );
         write_file(&dev_root.join("nvidia0"), "");

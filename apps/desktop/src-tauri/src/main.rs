@@ -296,6 +296,59 @@ impl StoreRegistry {
     }
 }
 
+struct RegistryMirrorHost<'a> {
+    stores: &'a Mutex<StoreRegistry>,
+    store_id: String,
+}
+
+impl sync_engine::MirrorHost for RegistryMirrorHost<'_> {
+    fn with_mirror<T>(&self, f: impl FnOnce(&mut AccountMirror) -> T) -> Result<T, String> {
+        let mut reg = lock_recover(self.stores);
+        match reg.mounted.get_mut(&self.store_id) {
+            Some(entry) => match &mut entry.store {
+                OpenStore::AccountMirror { mirror, .. } => Ok(f(mirror)),
+                _ => Err("Unexpected store state".into()),
+            },
+            None => Err(format!("Store '{}' is no longer mounted.", self.store_id)),
+        }
+    }
+}
+
+fn ensure_account_mounted(
+    stores: &Mutex<StoreRegistry>,
+    mirrors_dir: &std::path::Path,
+    account: &AccountConfig,
+) -> Result<String, String> {
+    let sid = account_store_id(&account.id);
+    let mut reg = lock_recover(stores);
+    if reg.mounted.contains_key(&sid) {
+        return Ok(sid);
+    }
+    let mirror = AccountMirror::open_or_create(
+        mirrors_dir,
+        &account.id,
+        &account.email,
+        &account.display_name,
+        account.sync_months,
+    )
+    .map_err(|e| e.to_string())?;
+    let path = mirror.pst_path().display().to_string();
+    reg.insert_or_replace(
+        MountedStore {
+            store_id: sid.clone(),
+            display_name: account.email.clone(),
+            path,
+            kind: "account".into(),
+            store: OpenStore::AccountMirror {
+                account_id: account.id.clone(),
+                mirror: Box::new(mirror),
+            },
+        },
+        false,
+    );
+    Ok(sid)
+}
+
 fn account_store_id(account_id: &str) -> String {
     format!("acct:{account_id}")
 }
@@ -1312,67 +1365,21 @@ async fn sync_account(
     let provider_cfg = lock_recover(&state.oauth_config).provider_config(account.provider)?;
     let mirrors_dir = state.config_files.mirrors_dir.clone();
     let token_mgr = Arc::clone(&state.token_mgr);
-    let sid = account_store_id(&account.id);
-
-    // Temporarily take ownership of the mounted AccountMirror (preserving its order slot and
-    // keeping all other accounts & PSTs mounted!), then put it straight back when done.
-    let mut mirror = {
-        let mut reg = lock_recover(&state.stores);
-        if let Some(entry) = reg.mounted.remove(&sid) {
-            match entry.store {
-                OpenStore::AccountMirror { mirror, .. } => *mirror,
-                other => {
-                    reg.mounted.insert(
-                        sid.clone(),
-                        MountedStore {
-                            store: other,
-                            ..entry
-                        },
-                    );
-                    return Err("Unexpected store state".into());
-                }
-            }
-        } else {
-            AccountMirror::open_or_create(
-                &mirrors_dir,
-                &account.id,
-                &account.email,
-                &account.display_name,
-                account.sync_months,
-            )
-            .map_err(|e| e.to_string())?
-        }
+    let sid = ensure_account_mounted(&state.stores, &mirrors_dir, &account)?;
+    let host = RegistryMirrorHost {
+        stores: &state.stores,
+        store_id: sid.clone(),
     };
 
     let sync_res = match account.provider {
         AccountProvider::Microsoft => {
-            sync_engine::sync_microsoft_account(&account, &mut mirror, &token_mgr, &provider_cfg)
-                .await
+            sync_engine::sync_microsoft_account(&account, &host, &token_mgr, &provider_cfg).await
         }
         AccountProvider::Google => {
-            sync_engine::sync_google_account(&account, &mut mirror, &token_mgr, &provider_cfg).await
+            sync_engine::sync_google_account(&account, &host, &token_mgr, &provider_cfg).await
         }
         AccountProvider::LocalPst => Err("Local PST accounts do not sync remotely".into()),
     };
-
-    // Always restore mirror into the multi-store registry even if sync returned an error
-    {
-        let path = mirror.pst_path().display().to_string();
-        let mut reg = lock_recover(&state.stores);
-        reg.insert_or_replace(
-            MountedStore {
-                store_id: sid.clone(),
-                display_name: account.email.clone(),
-                path,
-                kind: "account".into(),
-                store: OpenStore::AccountMirror {
-                    account_id: account.id.clone(),
-                    mirror: Box::new(mirror),
-                },
-            },
-            false,
-        );
-    }
 
     let output = sync_res?;
     if !output.calendar_events.is_empty() {
@@ -6473,51 +6480,19 @@ async fn send_compose_message(
             {
                 let _guard = st.sync_lock.lock().await;
                 let sid = account_store_id(&acct_bg.id);
-                let maybe_mirror = {
-                    let mut reg = lock_recover(&st.stores);
-                    match reg.mounted.remove(&sid) {
-                        Some(entry) => match entry.store {
-                            OpenStore::AccountMirror { mirror, .. } => Some(*mirror),
-                            other => {
-                                reg.mounted.insert(
-                                    sid.clone(),
-                                    MountedStore {
-                                        store: other,
-                                        ..entry
-                                    },
-                                );
-                                None
-                            }
-                        },
-                        None => None,
-                    }
-                };
-                if let Some(mut mirror) = maybe_mirror {
+                if lock_recover(&st.stores).mounted.contains_key(&sid) {
+                    let host = RegistryMirrorHost {
+                        stores: &st.stores,
+                        store_id: sid,
+                    };
                     let imported = sync_engine::refresh_sent_items_remote(
                         &acct_bg,
-                        &mut mirror,
+                        &host,
                         &st.token_mgr,
                         &cfg_bg,
                     )
                     .await
                     .unwrap_or(0);
-                    {
-                        let path = mirror.pst_path().display().to_string();
-                        let mut reg = lock_recover(&st.stores);
-                        reg.insert_or_replace(
-                            MountedStore {
-                                store_id: sid,
-                                display_name: acct_bg.email.clone(),
-                                path,
-                                kind: "account".into(),
-                                store: OpenStore::AccountMirror {
-                                    account_id: acct_bg.id.clone(),
-                                    mirror: Box::new(mirror),
-                                },
-                            },
-                            false,
-                        );
-                    }
                     if imported > 0 {
                         let _ = app_bg.emit("store-updated", 0u32);
                     }
@@ -6532,53 +6507,21 @@ async fn send_compose_message(
                     let _guard = st.sync_lock.lock().await;
                     for (rec_acct, rec_cfg) in &matching_recipient_accounts {
                         let rsid = account_store_id(&rec_acct.id);
-                        let maybe_mirror = {
-                            let mut reg = lock_recover(&st.stores);
-                            match reg.mounted.remove(&rsid) {
-                                Some(entry) => match entry.store {
-                                    OpenStore::AccountMirror { mirror, .. } => Some(*mirror),
-                                    other => {
-                                        reg.mounted.insert(
-                                            rsid.clone(),
-                                            MountedStore {
-                                                store: other,
-                                                ..entry
-                                            },
-                                        );
-                                        None
-                                    }
-                                },
-                                None => None,
-                            }
-                        };
-                        let Some(mut mirror) = maybe_mirror else {
+                        if !lock_recover(&st.stores).mounted.contains_key(&rsid) {
                             continue;
+                        }
+                        let host = RegistryMirrorHost {
+                            stores: &st.stores,
+                            store_id: rsid.clone(),
                         };
                         let refresh_out = sync_engine::refresh_inbox_remote(
                             rec_acct,
-                            &mut mirror,
+                            &host,
                             &st.token_mgr,
                             rec_cfg,
                         )
                         .await
                         .unwrap_or_default();
-                        {
-                            let path = mirror.pst_path().display().to_string();
-                            let mut reg = lock_recover(&st.stores);
-                            reg.insert_or_replace(
-                                MountedStore {
-                                    store_id: rsid.clone(),
-                                    display_name: rec_acct.email.clone(),
-                                    path,
-                                    kind: "account".into(),
-                                    store: OpenStore::AccountMirror {
-                                        account_id: rec_acct.id.clone(),
-                                        mirror: Box::new(mirror),
-                                    },
-                                },
-                                false,
-                            );
-                        }
                         if !refresh_out.new_unread_nids.is_empty() {
                             record_new_inbox_mail(
                                 &app_bg,
@@ -7166,62 +7109,20 @@ async fn empty_deleted_items(
         let token_mgr = Arc::clone(&state.token_mgr);
         let mirrors_dir = state.config_files.mirrors_dir.clone();
 
-        let mut mirror = {
-            let mut reg = lock_recover(&state.stores);
-            if let Some(entry) = reg.mounted.remove(&sid) {
-                match entry.store {
-                    OpenStore::AccountMirror { mirror, .. } => *mirror,
-                    other => {
-                        reg.mounted.insert(
-                            sid.clone(),
-                            MountedStore {
-                                store: other,
-                                ..entry
-                            },
-                        );
-                        return Err("Unexpected store state".into());
-                    }
-                }
-            } else {
-                AccountMirror::open_or_create(
-                    &mirrors_dir,
-                    &account.id,
-                    &account.email,
-                    &account.display_name,
-                    account.sync_months,
-                )
-                .map_err(|e| e.to_string())?
-            }
+        let sid = ensure_account_mounted(&state.stores, &mirrors_dir, &account)?;
+        let host = RegistryMirrorHost {
+            stores: &state.stores,
+            store_id: sid,
         };
 
-        let res = sync_engine::empty_deleted_items_remote(
+        let count = sync_engine::empty_deleted_items_remote(
             &account,
-            &mut mirror,
+            &host,
             folder_nid,
             &token_mgr,
             &provider_cfg,
         )
-        .await;
-
-        {
-            let path = mirror.pst_path().display().to_string();
-            let mut reg = lock_recover(&state.stores);
-            reg.insert_or_replace(
-                MountedStore {
-                    store_id: sid,
-                    display_name: account.email,
-                    path,
-                    kind: "account".into(),
-                    store: OpenStore::AccountMirror {
-                        account_id: account.id,
-                        mirror: Box::new(mirror),
-                    },
-                },
-                false,
-            );
-        }
-
-        let count = res?;
+        .await?;
         let _ = app.emit("store-updated", folder_nid);
         return Ok(ActionResult {
             ok: true,
@@ -7281,62 +7182,20 @@ async fn load_more_folder_messages(
     let token_mgr = Arc::clone(&state.token_mgr);
     let mirrors_dir = state.config_files.mirrors_dir.clone();
 
-    let mut mirror = {
-        let mut reg = lock_recover(&state.stores);
-        if let Some(entry) = reg.mounted.remove(&sid) {
-            match entry.store {
-                OpenStore::AccountMirror { mirror, .. } => *mirror,
-                other => {
-                    reg.mounted.insert(
-                        sid.clone(),
-                        MountedStore {
-                            store: other,
-                            ..entry
-                        },
-                    );
-                    return Err("Unexpected store state".into());
-                }
-            }
-        } else {
-            AccountMirror::open_or_create(
-                &mirrors_dir,
-                &account.id,
-                &account.email,
-                &account.display_name,
-                account.sync_months,
-            )
-            .map_err(|e| e.to_string())?
-        }
+    let sid = ensure_account_mounted(&state.stores, &mirrors_dir, &account)?;
+    let host = RegistryMirrorHost {
+        stores: &state.stores,
+        store_id: sid,
     };
 
-    let res = sync_engine::load_more_folder_messages_remote(
+    let imported = sync_engine::load_more_folder_messages_remote(
         &account,
-        &mut mirror,
+        &host,
         folder_nid,
         &token_mgr,
         &provider_cfg,
     )
-    .await;
-
-    {
-        let path = mirror.pst_path().display().to_string();
-        let mut reg = lock_recover(&state.stores);
-        reg.insert_or_replace(
-            MountedStore {
-                store_id: sid,
-                display_name: account.email,
-                path,
-                kind: "account".into(),
-                store: OpenStore::AccountMirror {
-                    account_id: account.id,
-                    mirror: Box::new(mirror),
-                },
-            },
-            false,
-        );
-    }
-
-    let imported = res?;
+    .await?;
     let _ = app.emit("store-updated", folder_nid);
     Ok(ActionResult {
         ok: true,
@@ -7487,93 +7346,43 @@ fn spawn_background_sync_scheduler(app: AppHandle) {
                         }
                     }
 
-                    // Lightweight 32-second Inbox check (silent unless new messages arrive!)
-                    if fast_inbox_due {
-                        let maybe_mirror = {
-                            let mut reg = lock_recover(&state.stores);
-                            if let Some(entry) = reg.mounted.remove(&sid) {
-                                match entry.store {
-                                    OpenStore::AccountMirror { mirror, .. } => Some(*mirror),
-                                    other => {
-                                        reg.mounted.insert(
-                                            sid.clone(),
-                                            MountedStore {
-                                                store: other,
-                                                ..entry
-                                            },
-                                        );
-                                        None
-                                    }
-                                }
-                            } else {
-                                None
-                            }
+                    // Lightweight 32-second Inbox check (silent unless new messages arrive;
+                    // keeps the mirror mounted and interactive throughout network I/O!)
+                    if fast_inbox_due && lock_recover(&state.stores).mounted.contains_key(&sid) {
+                        let host = RegistryMirrorHost {
+                            stores: &state.stores,
+                            store_id: sid.clone(),
                         };
-                        if let Some(mut mirror) = maybe_mirror {
-                            let refresh_out = sync_engine::refresh_inbox_remote(
-                                &account,
-                                &mut mirror,
-                                &token_mgr,
-                                &provider_cfg,
-                            )
-                            .await
-                            .unwrap_or_default();
-                            {
-                                let path = mirror.pst_path().display().to_string();
-                                let mut reg = lock_recover(&state.stores);
-                                reg.insert_or_replace(
-                                    MountedStore {
-                                        store_id: sid.clone(),
-                                        display_name: account.email.clone(),
-                                        path,
-                                        kind: "account".into(),
-                                        store: OpenStore::AccountMirror {
-                                            account_id: account.id,
-                                            mirror: Box::new(mirror),
-                                        },
-                                    },
-                                    false,
-                                );
-                            }
-                            if !refresh_out.new_unread_nids.is_empty() {
-                                record_new_inbox_mail(
-                                    &app,
-                                    &state,
-                                    &sid,
-                                    &refresh_out.new_unread_nids,
-                                );
-                            }
-                            if refresh_out.imported > 0 {
-                                let _ = app.emit("store-updated", 0u32);
-                            }
+                        let refresh_out = sync_engine::refresh_inbox_remote(
+                            &account,
+                            &host,
+                            &token_mgr,
+                            &provider_cfg,
+                        )
+                        .await
+                        .unwrap_or_default();
+                        if !refresh_out.new_unread_nids.is_empty() {
+                            record_new_inbox_mail(
+                                &app,
+                                &state,
+                                &sid,
+                                &refresh_out.new_unread_nids,
+                            );
+                        }
+                        if refresh_out.imported > 0 {
+                            let _ = app.emit("store-updated", 0u32);
                         }
                     }
                     continue;
                 }
 
-                // Periodic full sync (every 3 minutes)
-                let maybe_mirror = {
-                    let mut reg = lock_recover(&state.stores);
-                    if let Some(entry) = reg.mounted.remove(&sid) {
-                        match entry.store {
-                            OpenStore::AccountMirror { mirror, .. } => Some(*mirror),
-                            other => {
-                                reg.mounted.insert(
-                                    sid.clone(),
-                                    MountedStore {
-                                        store: other,
-                                        ..entry
-                                    },
-                                );
-                                None
-                            }
-                        }
-                    } else {
-                        None
-                    }
-                };
-                let Some(mut mirror) = maybe_mirror else {
+                // Periodic full sync (keeps the mirror mounted & visible throughout network I/O!)
+                if !lock_recover(&state.stores).mounted.contains_key(&sid) {
                     continue;
+                }
+                let host = RegistryMirrorHost {
+                    stores: &state.stores,
+                    store_id: sid.clone(),
                 };
 
                 let mut changed = false;
@@ -7586,7 +7395,7 @@ fn spawn_background_sync_scheduler(app: AppHandle) {
                     AccountProvider::Microsoft => {
                         sync_engine::sync_microsoft_account(
                             &account,
-                            &mut mirror,
+                            &host,
                             &token_mgr,
                             &provider_cfg,
                         )
@@ -7595,7 +7404,7 @@ fn spawn_background_sync_scheduler(app: AppHandle) {
                     AccountProvider::Google => {
                         sync_engine::sync_google_account(
                             &account,
-                            &mut mirror,
+                            &host,
                             &token_mgr,
                             &provider_cfg,
                         )
@@ -7620,25 +7429,6 @@ fn spawn_background_sync_scheduler(app: AppHandle) {
                         people.extend(output.contacts);
                         people.sort_by_key(|a| a.display_name.to_ascii_lowercase());
                     }
-                }
-
-                // Always restore mirror into registry
-                {
-                    let path = mirror.pst_path().display().to_string();
-                    let mut reg = lock_recover(&state.stores);
-                    reg.insert_or_replace(
-                        MountedStore {
-                            store_id: sid.clone(),
-                            display_name: account.email.clone(),
-                            path,
-                            kind: "account".into(),
-                            store: OpenStore::AccountMirror {
-                                account_id: account.id,
-                                mirror: Box::new(mirror),
-                            },
-                        },
-                        false,
-                    );
                 }
 
                 record_new_inbox_mail(&app, &state, &sid, &new_unread_inbox_nids);
@@ -8081,4 +7871,72 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running OpenOutlookRust");
+}
+
+#[cfg(test)]
+mod store_registry_tests {
+    use super::*;
+    use crate::sync_engine::MirrorHost;
+
+    #[test]
+    fn detached_mirror_host_keeps_all_accounts_mounted_and_stops_after_detach() {
+        let tmp = std::env::temp_dir().join(format!(
+            "oo-detached-mirror-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let stores = Mutex::new(StoreRegistry::default());
+        let ms_acct = AccountConfig {
+            id: "ms:user@hotmail.com".into(),
+            provider: AccountProvider::Microsoft,
+            email: "user@hotmail.com".into(),
+            display_name: "Hotmail User".into(),
+            sync_months: 12,
+            pst_path: None,
+            enabled: true,
+            read_only: false,
+            auto_check_minutes: 1,
+        };
+        let gm_acct = AccountConfig {
+            id: "google:user@gmail.com".into(),
+            provider: AccountProvider::Google,
+            email: "user@gmail.com".into(),
+            display_name: "Gmail User".into(),
+            sync_months: 12,
+            pst_path: None,
+            enabled: true,
+            read_only: false,
+            auto_check_minutes: 1,
+        };
+
+        let ms_sid = ensure_account_mounted(&stores, &tmp, &ms_acct).expect("mount ms");
+        let gm_sid = ensure_account_mounted(&stores, &tmp, &gm_acct).expect("mount gmail");
+
+        let host = RegistryMirrorHost {
+            stores: &stores,
+            store_id: gm_sid.clone(),
+        };
+
+        // Update Gmail mirror via RegistryMirrorHost while verifying both stores stay mounted
+        host.with_mirror(|m| {
+            m.sync_db().set_meta("initial_sync_done", "1").unwrap();
+        })
+        .expect("with_mirror succeeds while mounted");
+
+        let trees = lock_recover(&stores).build_tree_list();
+        let ids: Vec<&str> = trees.iter().map(|t| t.store_id.as_str()).collect();
+        assert_eq!(ids, vec![ms_sid.as_str(), gm_sid.as_str()]);
+
+        // Detaching Gmail causes subsequent host.with_mirror calls to fail cleanly without resurrecting it
+        lock_recover(&stores).remove(&gm_sid);
+        assert!(host.with_mirror(|_| ()).is_err());
+        let trees_after = lock_recover(&stores).build_tree_list();
+        assert_eq!(trees_after.len(), 1);
+        assert_eq!(trees_after[0].store_id, ms_sid);
+
+        drop(stores);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }

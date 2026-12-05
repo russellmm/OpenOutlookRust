@@ -208,6 +208,12 @@ pub struct InboxRefreshOutput {
     pub new_unread_nids: Vec<u32>,
 }
 
+/// Provides short-lived, synchronous mutable access to a mounted [`AccountMirror`]
+/// without ever unmounting it or holding the store mutex across async network I/O.
+pub trait MirrorHost: Sync {
+    fn with_mirror<T>(&self, f: impl FnOnce(&mut AccountMirror) -> T) -> Result<T, String>;
+}
+
 fn mirror_has_initial_sync(mirror: &AccountMirror) -> bool {
     mirror
         .sync_db()
@@ -377,10 +383,11 @@ async fn fetch_account_identity(
     (fallback_email.to_string(), fallback_email.to_string())
 }
 
-/// Performs a full push+pull sync pass for a Microsoft Graph account into its local `AccountMirror`.
+/// Performs a full push+pull sync pass for a Microsoft Graph account into its local `AccountMirror`
+/// without ever unmounting the mirror during network I/O.
 pub async fn sync_microsoft_account(
     account: &AccountConfig,
-    mirror: &mut AccountMirror,
+    host: &impl MirrorHost,
     token_mgr: &TokenManager,
     provider_cfg: &OAuthProviderConfig,
 ) -> Result<SyncOutput, String> {
@@ -392,7 +399,7 @@ pub async fn sync_microsoft_account(
 
     // 1. Push optimistic local outbox operations via $batch of 20
     let mut pushed_ops = 0usize;
-    let ops = mirror.pending_ops(60).map_err(|e| e.to_string())?;
+    let ops = host.with_mirror(|m| m.pending_ops(60).map_err(|e| e.to_string()))??;
     if !ops.is_empty() {
         let old_ids: std::collections::HashMap<i64, String> = ops
             .iter()
@@ -402,22 +409,26 @@ pub async fn sync_microsoft_account(
             .push_pending_ops(&token, &ops, PermanentDeleteGuard::Confirmed)
             .await
             .map_err(|e| e.to_string())?;
-        for (op_id, res) in results {
-            match res {
-                Ok(new_remote_id) => {
-                    if let (Some(old_id), Some(new_id)) = (old_ids.get(&op_id), new_remote_id) {
-                        if old_id != &new_id {
-                            let _ = mirror.sync_db().update_message_remote_id(old_id, &new_id);
+        pushed_ops = host.with_mirror(|mirror| {
+            let mut pushed = 0usize;
+            for (op_id, res) in results {
+                match res {
+                    Ok(new_remote_id) => {
+                        if let (Some(old_id), Some(new_id)) = (old_ids.get(&op_id), new_remote_id) {
+                            if old_id != &new_id {
+                                let _ = mirror.sync_db().update_message_remote_id(old_id, &new_id);
+                            }
                         }
+                        let _ = mirror.mark_op_done(op_id);
+                        pushed += 1;
                     }
-                    let _ = mirror.mark_op_done(op_id);
-                    pushed_ops += 1;
-                }
-                Err(err) => {
-                    let _ = mirror.mark_op_failed(op_id, &err);
+                    Err(err) => {
+                        let _ = mirror.mark_op_failed(op_id, &err);
+                    }
                 }
             }
-        }
+            pushed
+        })?;
     }
 
     // 2. Sync mail folder list & newest-first message pages (Inbox first; resilient per folder)
@@ -433,7 +444,7 @@ pub async fn sync_microsoft_account(
         }
     });
 
-    let had_initial_sync = mirror_has_initial_sync(mirror);
+    let had_initial_sync = host.with_mirror(|m| mirror_has_initial_sync(m))?;
     let mut imported = 0usize;
     let mut updated = 0usize;
     let mut new_unread_inbox_nids: Vec<u32> = Vec::new();
@@ -441,12 +452,14 @@ pub async fn sync_microsoft_account(
 
     for folder in &folders {
         let role = folder.inferred_role();
-        let _ = mirror.ensure_folder_mapping(
-            &folder.id,
-            &folder.display_name,
-            folder.parent_folder_id.as_deref(),
-            role,
-        );
+        host.with_mirror(|mirror| {
+            let _ = mirror.ensure_folder_mapping(
+                &folder.id,
+                &folder.display_name,
+                folder.parent_folder_id.as_deref(),
+                role,
+            );
+        })?;
 
         let max_pages: usize = if folder.display_name.eq_ignore_ascii_case("inbox") {
             3
@@ -469,20 +482,35 @@ pub async fn sync_microsoft_account(
             };
             pages_pulled += 1;
 
+            // Check which stubs already exist in sync_db under a single brief lock
+            let existing_flags: Vec<bool> = host.with_mirror(|mirror| {
+                page.messages
+                    .iter()
+                    .map(|stub| {
+                        mirror
+                            .sync_db()
+                            .get_message_by_remote_id(&stub.id)
+                            .ok()
+                            .flatten()
+                            .is_some()
+                            || stub
+                                .internet_message_id
+                                .as_deref()
+                                .and_then(|imid| {
+                                    mirror
+                                        .sync_db()
+                                        .get_message_by_internet_message_id(imid)
+                                        .ok()
+                                        .flatten()
+                                })
+                                .is_some()
+                    })
+                    .collect()
+            })?;
+
             let mut full_msgs = Vec::new();
-            for stub in &page.messages {
-                // Only fetch full body/attachments if brand new; existing rows (by remote_id OR internet_message_id) update metadata directly
-                let is_existing = mirror
-                    .sync_db()
-                    .get_message_by_remote_id(&stub.id)
-                    .ok()
-                    .flatten()
-                    .is_some()
-                    || stub
-                        .internet_message_id
-                        .as_deref()
-                        .and_then(|imid| mirror.sync_db().get_message_by_internet_message_id(imid).ok().flatten())
-                        .is_some();
+            for (stub, is_existing) in page.messages.iter().zip(existing_flags) {
+                // Only fetch full body/attachments if brand new; existing rows update metadata directly
                 if is_existing {
                     full_msgs.push(stub.to_mirror_message());
                 } else if let Ok(full) = graph.get_message(&token, &stub.id).await {
@@ -516,7 +544,9 @@ pub async fn sync_microsoft_account(
             }
 
             if !full_msgs.is_empty() {
-                match mirror.apply_remote_messages(&folder.id, &full_msgs, true) {
+                match host.with_mirror(|mirror| {
+                    mirror.apply_remote_messages(&folder.id, &full_msgs, true)
+                })? {
                     Ok(stats) => {
                         imported += stats.imported;
                         updated += stats.updated_existing + stats.moved_existing;
@@ -580,7 +610,9 @@ pub async fn sync_microsoft_account(
         ),
     };
 
-    let _ = mirror.sync_db().set_meta("initial_sync_done", "1");
+    let _ = host.with_mirror(|mirror| {
+        let _ = mirror.sync_db().set_meta("initial_sync_done", "1");
+    });
 
     Ok(SyncOutput {
         summary,
@@ -590,10 +622,11 @@ pub async fn sync_microsoft_account(
     })
 }
 
-/// Performs a sync pass for a Google / Gmail account into its local `AccountMirror`.
+/// Performs a sync pass for a Google / Gmail account into its local `AccountMirror`
+/// without ever unmounting the mirror during network I/O.
 pub async fn sync_google_account(
     account: &AccountConfig,
-    mirror: &mut AccountMirror,
+    host: &impl MirrorHost,
     token_mgr: &TokenManager,
     provider_cfg: &OAuthProviderConfig,
 ) -> Result<SyncOutput, String> {
@@ -604,32 +637,37 @@ pub async fn sync_google_account(
     let gmail = GmailClient::new().map_err(|e| e.to_string())?;
 
     // 0. Push any queued local optimistic mutations (read/unread, star/flag, move, trash) to Gmail first
-    let pushed_ops = push_pending_ops_gmail(&gmail, &token, mirror).await;
+    let pushed_ops = push_pending_ops_gmail(&gmail, &token, host).await;
 
     // Clean up any stale unmapped empty Outlook-default folders (e.g. Sent Items / Junk Email / Drafts)
     // before mapping/renaming Gmail's real labels so there are zero rename collisions.
-    let _ = mirror.cleanup_unmapped_empty_folders();
+    host.with_mirror(|mirror| {
+        let _ = mirror.cleanup_unmapped_empty_folders();
+    })?;
 
     let labels = gmail
         .list_labels(&token)
         .await
         .map_err(|e| format!("Failed listing Gmail labels: {e}"))?;
 
-    let mut mapped_labels: Vec<(String, String, bool)> = Vec::new();
-    for label in &labels {
-        if let Some((display_name, role)) = label.display_name_and_role() {
-            if mirror
-                .ensure_folder_mapping(&label.id, &display_name, None, role)
-                .is_ok()
-            {
-                let is_user = label.label_type.eq_ignore_ascii_case("user");
-                mapped_labels.push((label.id.clone(), display_name, is_user));
+    let (mapped_labels, had_initial_sync) = host.with_mirror(|mirror| {
+        let mut mapped: Vec<(String, String, bool)> = Vec::new();
+        for label in &labels {
+            if let Some((display_name, role)) = label.display_name_and_role() {
+                if mirror
+                    .ensure_folder_mapping(&label.id, &display_name, None, role)
+                    .is_ok()
+                {
+                    let is_user = label.label_type.eq_ignore_ascii_case("user");
+                    mapped.push((label.id.clone(), display_name, is_user));
+                }
             }
         }
-    }
-    let _ = mirror.cleanup_unmapped_empty_folders();
+        let _ = mirror.cleanup_unmapped_empty_folders();
+        let had_init = mirror_has_initial_sync(mirror);
+        (mapped, had_init)
+    })?;
 
-    let had_initial_sync = mirror_has_initial_sync(mirror);
     let mapped_count = mapped_labels.len();
     let mut imported = 0usize;
     let mut updated = 0usize;
@@ -664,9 +702,11 @@ pub async fn sync_google_account(
         }
     }
     if !inbox_fetched.is_empty() {
-        let stats = mirror
-            .apply_remote_messages("INBOX", &inbox_fetched, true)
-            .map_err(|e| e.to_string())?;
+        let stats = host.with_mirror(|mirror| {
+            mirror
+                .apply_remote_messages("INBOX", &inbox_fetched, true)
+                .map_err(|e| e.to_string())
+        })??;
         imported += stats.imported;
         updated += stats.updated_existing + stats.moved_existing;
         if had_initial_sync {
@@ -687,23 +727,31 @@ pub async fn sync_google_account(
             continue;
         };
 
+        let missing_ids: Vec<String> = host.with_mirror(|mirror| {
+            page.messages
+                .iter()
+                .filter(|stub| {
+                    mirror
+                        .sync_db()
+                        .get_message_by_remote_id(&stub.id)
+                        .ok()
+                        .flatten()
+                        .is_none()
+                })
+                .map(|stub| stub.id.clone())
+                .collect()
+        })?;
+
         let mut fetched = Vec::new();
-        for stub in &page.messages {
-            if mirror
-                .sync_db()
-                .get_message_by_remote_id(&stub.id)
-                .ok()
-                .flatten()
-                .is_some()
-            {
-                continue;
-            }
-            if let Ok(full) = gmail.get_message_full(&token, &stub.id).await {
+        for id in &missing_ids {
+            if let Ok(full) = gmail.get_message_full(&token, id).await {
                 fetched.push(full.to_mirror_message());
             }
         }
         if !fetched.is_empty() {
-            if let Ok(stats) = mirror.apply_remote_messages(label_id, &fetched, true) {
+            if let Ok(stats) =
+                host.with_mirror(|mirror| mirror.apply_remote_messages(label_id, &fetched, true))?
+            {
                 imported += stats.imported;
                 updated += stats.updated_existing + stats.moved_existing;
             }
@@ -724,7 +772,9 @@ pub async fn sync_google_account(
         ),
     };
 
-    let _ = mirror.sync_db().set_meta("initial_sync_done", "1");
+    let _ = host.with_mirror(|mirror| {
+        let _ = mirror.sync_db().set_meta("initial_sync_done", "1");
+    });
 
     Ok(SyncOutput {
         summary,
@@ -734,17 +784,22 @@ pub async fn sync_google_account(
     })
 }
 
-/// Pushes queued local mutations (`PendingOp`) for a Gmail account to the Gmail REST API.
+/// Pushes queued local mutations (`PendingOp`) for a Gmail account to the Gmail REST API
+/// without holding the mirror lock across HTTP calls.
 pub async fn push_pending_ops_gmail(
     gmail: &GmailClient,
     token: &str,
-    mirror: &mut AccountMirror,
+    host: &impl MirrorHost,
 ) -> usize {
-    let pending = mirror.pending_ops(60).unwrap_or_default();
+    let pending = host
+        .with_mirror(|mirror| mirror.pending_ops(60).unwrap_or_default())
+        .unwrap_or_default();
     let mut pushed = 0usize;
     for op in pending {
         let Some(ref remote_id) = op.message_remote_id else {
-            let _ = mirror.mark_op_done(op.id);
+            let _ = host.with_mirror(|mirror| {
+                let _ = mirror.mark_op_done(op.id);
+            });
             continue;
         };
         let res = match op.payload {
@@ -797,11 +852,15 @@ pub async fn push_pending_ops_gmail(
         };
         match res {
             Ok(()) => {
-                let _ = mirror.mark_op_done(op.id);
+                let _ = host.with_mirror(|mirror| {
+                    let _ = mirror.mark_op_done(op.id);
+                });
                 pushed += 1;
             }
             Err(err) => {
-                let _ = mirror.mark_op_failed(op.id, &err);
+                let _ = host.with_mirror(|mirror| {
+                    let _ = mirror.mark_op_failed(op.id, &err);
+                });
             }
         }
     }
@@ -914,34 +973,37 @@ pub async fn push_pending_ops_detached(
 /// strictly older than the oldest message currently stored in that folder.
 pub async fn load_more_folder_messages_remote(
     account: &AccountConfig,
-    mirror: &mut AccountMirror,
+    host: &impl MirrorHost,
     folder_nid: u32,
     token_mgr: &TokenManager,
     provider_cfg: &OAuthProviderConfig,
 ) -> Result<usize, String> {
-    let folder = mirror
-        .sync_db()
-        .list_folders()
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .find(|f| f.pst_nid == folder_nid)
-        .ok_or_else(|| "Folder is not mapped to a remote folder.".to_string())?;
+    let (folder, oldest_unix) = host.with_mirror(|mirror| -> Result<_, String> {
+        let folder = mirror
+            .sync_db()
+            .list_folders()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .find(|f| f.pst_nid == folder_nid)
+            .ok_or_else(|| "Folder is not mapped to a remote folder.".to_string())?;
 
-    let rows = mirror.pst().messages(folder_nid).map_err(|e| e.to_string())?;
-    let oldest_unix = rows
-        .iter()
-        .filter_map(|r| {
-            let ft = if r.received > 0 { r.received } else { r.sent };
-            let u = openpst::filetime_to_unix(ft);
-            if u > 0 { Some(u) } else { None }
-        })
-        .min()
-        .unwrap_or_else(|| {
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs() as i64
-        });
+        let rows = mirror.pst().messages(folder_nid).map_err(|e| e.to_string())?;
+        let oldest_unix = rows
+            .iter()
+            .filter_map(|r| {
+                let ft = if r.received > 0 { r.received } else { r.sent };
+                let u = openpst::filetime_to_unix(ft);
+                if u > 0 { Some(u) } else { None }
+            })
+            .min()
+            .unwrap_or_else(|| {
+                SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs() as i64
+            });
+        Ok((folder, oldest_unix))
+    })??;
 
     let token = token_mgr
         .get_valid_access_token(&account.id, provider_cfg)
@@ -956,15 +1018,22 @@ pub async fn load_more_folder_messages_remote(
                 .list_folder_messages_before(&token, &folder.remote_id, &before_iso, 100)
                 .await
                 .map_err(|e| format!("Failed loading older messages: {e}"))?;
+            let existing_flags: Vec<bool> = host.with_mirror(|mirror| {
+                page.messages
+                    .iter()
+                    .map(|stub| {
+                        mirror
+                            .sync_db()
+                            .get_message_by_remote_id(&stub.id)
+                            .ok()
+                            .flatten()
+                            .is_some()
+                    })
+                    .collect()
+            })?;
             let mut full_msgs = Vec::new();
-            for stub in &page.messages {
-                if mirror
-                    .sync_db()
-                    .get_message_by_remote_id(&stub.id)
-                    .ok()
-                    .flatten()
-                    .is_some()
-                {
+            for (stub, is_existing) in page.messages.iter().zip(existing_flags) {
+                if is_existing {
                     continue;
                 }
                 if let Ok(full) = graph.get_message(&token, &stub.id).await {
@@ -977,9 +1046,11 @@ pub async fn load_more_folder_messages_remote(
                 return Ok(0);
             }
             // enforce_sync_window = false because user explicitly asked for older messages!
-            let stats = mirror
-                .apply_remote_messages(&folder.remote_id, &full_msgs, false)
-                .map_err(|e| e.to_string())?;
+            let stats = host.with_mirror(|mirror| {
+                mirror
+                    .apply_remote_messages(&folder.remote_id, &full_msgs, false)
+                    .map_err(|e| e.to_string())
+            })??;
             Ok(stats.imported)
         }
         AccountProvider::Google => {
@@ -989,27 +1060,34 @@ pub async fn load_more_folder_messages_remote(
                 .list_messages(&token, Some(&folder.remote_id), Some(&q), None, 100)
                 .await
                 .map_err(|e| format!("Failed loading older Gmail messages: {e}"))?;
+            let missing_ids: Vec<String> = host.with_mirror(|mirror| {
+                page.messages
+                    .iter()
+                    .filter(|stub| {
+                        mirror
+                            .sync_db()
+                            .get_message_by_remote_id(&stub.id)
+                            .ok()
+                            .flatten()
+                            .is_none()
+                    })
+                    .map(|stub| stub.id.clone())
+                    .collect()
+            })?;
             let mut fetched = Vec::new();
-            for stub in &page.messages {
-                if mirror
-                    .sync_db()
-                    .get_message_by_remote_id(&stub.id)
-                    .ok()
-                    .flatten()
-                    .is_some()
-                {
-                    continue;
-                }
-                if let Ok(full) = gmail.get_message_full(&token, &stub.id).await {
+            for id in &missing_ids {
+                if let Ok(full) = gmail.get_message_full(&token, id).await {
                     fetched.push(full.to_mirror_message());
                 }
             }
             if fetched.is_empty() {
                 return Ok(0);
             }
-            let stats = mirror
-                .apply_remote_messages(&folder.remote_id, &fetched, false)
-                .map_err(|e| e.to_string())?;
+            let stats = host.with_mirror(|mirror| {
+                mirror
+                    .apply_remote_messages(&folder.remote_id, &fetched, false)
+                    .map_err(|e| e.to_string())
+            })??;
             Ok(stats.imported)
         }
         AccountProvider::LocalPst => Ok(0),
@@ -1017,43 +1095,50 @@ pub async fn load_more_folder_messages_remote(
 }
 
 /// Permanently empties Deleted Items for a Microsoft account (chunked permanent deletes after
-/// explicit user confirmation) and purges the local mirror folder.
+/// explicit user confirmation) and purges the local mirror folder without unmounting it.
 pub async fn empty_deleted_items_remote(
     account: &AccountConfig,
-    mirror: &mut AccountMirror,
+    host: &impl MirrorHost,
     folder_nid: u32,
     token_mgr: &TokenManager,
     provider_cfg: &OAuthProviderConfig,
 ) -> Result<usize, String> {
-    let rows = mirror.pst().messages(folder_nid).map_err(|e| e.to_string())?;
-    if rows.is_empty() {
+    let (nids, remote_ids) = host.with_mirror(|mirror| -> Result<_, String> {
+        let rows = mirror.pst().messages(folder_nid).map_err(|e| e.to_string())?;
+        let nids: Vec<u32> = rows.iter().map(|r| r.nid).collect();
+        let mut remote_ids = Vec::new();
+        if account.provider == AccountProvider::Microsoft {
+            for nid in &nids {
+                if let Ok(Some(mapped)) = mirror.sync_db().get_message_by_pst_nid(*nid) {
+                    remote_ids.push(mapped.remote_id);
+                }
+            }
+        }
+        Ok((nids, remote_ids))
+    })??;
+    if nids.is_empty() {
         return Ok(0);
     }
-    let nids: Vec<u32> = rows.iter().map(|r| r.nid).collect();
     let count = nids.len();
 
-    if account.provider == AccountProvider::Microsoft {
+    if account.provider == AccountProvider::Microsoft && !remote_ids.is_empty() {
         let token = token_mgr
             .get_valid_access_token(&account.id, provider_cfg)
             .await
             .map_err(|e| format!("Token refresh failed: {e}"))?;
         let graph = GraphClient::new().map_err(|e| e.to_string())?;
-        for nid in &nids {
-            if let Ok(Some(mapped)) = mirror.sync_db().get_message_by_pst_nid(*nid) {
-                let _ = graph
-                    .delete_message_permanent(
-                        &token,
-                        &mapped.remote_id,
-                        PermanentDeleteGuard::Confirmed,
-                    )
-                    .await;
-            }
+        for remote_id in &remote_ids {
+            let _ = graph
+                .delete_message_permanent(&token, remote_id, PermanentDeleteGuard::Confirmed)
+                .await;
         }
     }
 
-    mirror
-        .local_delete_messages(&nids, true)
-        .map_err(|e| e.to_string())?;
+    host.with_mirror(|mirror| {
+        mirror
+            .local_delete_messages(&nids, true)
+            .map_err(|e| e.to_string())
+    })??;
     Ok(count)
 }
 
@@ -1308,10 +1393,11 @@ pub async fn send_via_provider(
 }
 
 /// Fast targeted refresh of just the `Sent Items` (Microsoft) or `SENT` (Gmail) folder so newly
-/// sent messages appear in the Sent folder immediately without running a full mailbox sync.
+/// sent messages appear in the Sent folder immediately without running a full mailbox sync
+/// or unmounting the mirror during network I/O.
 pub async fn refresh_sent_items_remote(
     account: &AccountConfig,
-    mirror: &mut AccountMirror,
+    host: &impl MirrorHost,
     token_mgr: &TokenManager,
     provider_cfg: &OAuthProviderConfig,
 ) -> Result<usize, String> {
@@ -1323,16 +1409,19 @@ pub async fn refresh_sent_items_remote(
     match account.provider {
         AccountProvider::Microsoft => {
             let graph = GraphClient::new().map_err(|e| e.to_string())?;
-            let sent_folder = mirror
-                .sync_db()
-                .list_folders()
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .find(|f| {
-                    f.display_name.eq_ignore_ascii_case("sent items")
-                        || f.display_name.eq_ignore_ascii_case("sent")
-                        || f.display_name.eq_ignore_ascii_case("sent mail")
-                });
+            let sent_folder = host.with_mirror(|mirror| {
+                mirror
+                    .sync_db()
+                    .list_folders()
+                    .map_err(|e| e.to_string())
+                    .map(|folders| {
+                        folders.into_iter().find(|f| {
+                            f.display_name.eq_ignore_ascii_case("sent items")
+                                || f.display_name.eq_ignore_ascii_case("sent")
+                                || f.display_name.eq_ignore_ascii_case("sent mail")
+                        })
+                    })
+            })??;
             let Some(folder) = sent_folder else {
                 return Ok(0);
             };
@@ -1340,15 +1429,22 @@ pub async fn refresh_sent_items_remote(
                 .list_folder_messages_page(&token, &folder.remote_id, None, 10)
                 .await
                 .map_err(|e| e.to_string())?;
+            let existing_flags: Vec<bool> = host.with_mirror(|mirror| {
+                page.messages
+                    .iter()
+                    .map(|stub| {
+                        mirror
+                            .sync_db()
+                            .get_message_by_remote_id(&stub.id)
+                            .ok()
+                            .flatten()
+                            .is_some()
+                    })
+                    .collect()
+            })?;
             let mut full_msgs = Vec::new();
-            for stub in &page.messages {
-                if mirror
-                    .sync_db()
-                    .get_message_by_remote_id(&stub.id)
-                    .ok()
-                    .flatten()
-                    .is_some()
-                {
+            for (stub, is_existing) in page.messages.iter().zip(existing_flags) {
+                if is_existing {
                     continue;
                 }
                 if let Ok(full) = graph.get_message(&token, &stub.id).await {
@@ -1383,9 +1479,11 @@ pub async fn refresh_sent_items_remote(
             if full_msgs.is_empty() {
                 return Ok(0);
             }
-            let stats = mirror
-                .apply_remote_messages(&folder.remote_id, &full_msgs, false)
-                .map_err(|e| e.to_string())?;
+            let stats = host.with_mirror(|mirror| {
+                mirror
+                    .apply_remote_messages(&folder.remote_id, &full_msgs, false)
+                    .map_err(|e| e.to_string())
+            })??;
             Ok(stats.imported)
         }
         AccountProvider::Google => {
@@ -1394,27 +1492,34 @@ pub async fn refresh_sent_items_remote(
                 .list_messages(&token, Some("SENT"), None, None, 10)
                 .await
                 .map_err(|e| e.to_string())?;
+            let missing_ids: Vec<String> = host.with_mirror(|mirror| {
+                page.messages
+                    .iter()
+                    .filter(|stub| {
+                        mirror
+                            .sync_db()
+                            .get_message_by_remote_id(&stub.id)
+                            .ok()
+                            .flatten()
+                            .is_none()
+                    })
+                    .map(|stub| stub.id.clone())
+                    .collect()
+            })?;
             let mut fetched = Vec::new();
-            for stub in &page.messages {
-                if mirror
-                    .sync_db()
-                    .get_message_by_remote_id(&stub.id)
-                    .ok()
-                    .flatten()
-                    .is_some()
-                {
-                    continue;
-                }
-                if let Ok(full) = gmail.get_message_full(&token, &stub.id).await {
+            for id in &missing_ids {
+                if let Ok(full) = gmail.get_message_full(&token, id).await {
                     fetched.push(full.to_mirror_message());
                 }
             }
             if fetched.is_empty() {
                 return Ok(0);
             }
-            let stats = mirror
-                .apply_remote_messages("SENT", &fetched, false)
-                .map_err(|e| e.to_string())?;
+            let stats = host.with_mirror(|mirror| {
+                mirror
+                    .apply_remote_messages("SENT", &fetched, false)
+                    .map_err(|e| e.to_string())
+            })??;
             Ok(stats.imported)
         }
         AccountProvider::LocalPst => Ok(0),
@@ -1422,14 +1527,14 @@ pub async fn refresh_sent_items_remote(
 }
 
 /// Fast targeted check of just the `Inbox` folder (top 20 newest items, downloading full bodies
-/// ONLY for brand-new IDs not yet in `sync_db`) so incoming emails appear promptly with minimal load.
+/// ONLY for brand-new IDs not yet in `sync_db`) without unmounting the mirror during network I/O.
 pub async fn refresh_inbox_remote(
     account: &AccountConfig,
-    mirror: &mut AccountMirror,
+    host: &impl MirrorHost,
     token_mgr: &TokenManager,
     provider_cfg: &OAuthProviderConfig,
 ) -> Result<InboxRefreshOutput, String> {
-    let had_initial_sync = mirror_has_initial_sync(mirror);
+    let had_initial_sync = host.with_mirror(|m| mirror_has_initial_sync(m))?;
     let token = token_mgr
         .get_valid_access_token(&account.id, provider_cfg)
         .await
@@ -1438,12 +1543,17 @@ pub async fn refresh_inbox_remote(
     match account.provider {
         AccountProvider::Microsoft => {
             let graph = GraphClient::new().map_err(|e| e.to_string())?;
-            let inbox = mirror
-                .sync_db()
-                .list_folders()
-                .map_err(|e| e.to_string())?
-                .into_iter()
-                .find(|f| f.display_name.eq_ignore_ascii_case("inbox"));
+            let inbox = host.with_mirror(|mirror| {
+                mirror
+                    .sync_db()
+                    .list_folders()
+                    .map_err(|e| e.to_string())
+                    .map(|folders| {
+                        folders
+                            .into_iter()
+                            .find(|f| f.display_name.eq_ignore_ascii_case("inbox"))
+                    })
+            })??;
             let Some(folder) = inbox else {
                 return Ok(InboxRefreshOutput::default());
             };
@@ -1451,20 +1561,33 @@ pub async fn refresh_inbox_remote(
                 .list_folder_messages_page(&token, &folder.remote_id, None, 20)
                 .await
                 .map_err(|e| e.to_string())?;
+            let existing_flags: Vec<bool> = host.with_mirror(|mirror| {
+                page.messages
+                    .iter()
+                    .map(|stub| {
+                        mirror
+                            .sync_db()
+                            .get_message_by_remote_id(&stub.id)
+                            .ok()
+                            .flatten()
+                            .is_some()
+                            || stub
+                                .internet_message_id
+                                .as_deref()
+                                .and_then(|imid| {
+                                    mirror
+                                        .sync_db()
+                                        .get_message_by_internet_message_id(imid)
+                                        .ok()
+                                        .flatten()
+                                })
+                                .is_some()
+                    })
+                    .collect()
+            })?;
             let mut new_msgs = Vec::new();
-            for stub in &page.messages {
-                if mirror
-                    .sync_db()
-                    .get_message_by_remote_id(&stub.id)
-                    .ok()
-                    .flatten()
-                    .is_some()
-                    || stub
-                        .internet_message_id
-                        .as_deref()
-                        .and_then(|imid| mirror.sync_db().get_message_by_internet_message_id(imid).ok().flatten())
-                        .is_some()
-                {
+            for (stub, is_existing) in page.messages.iter().zip(existing_flags) {
+                if is_existing {
                     continue;
                 }
                 if let Ok(full) = graph.get_message(&token, &stub.id).await {
@@ -1499,9 +1622,11 @@ pub async fn refresh_inbox_remote(
             if new_msgs.is_empty() {
                 return Ok(InboxRefreshOutput::default());
             }
-            let stats = mirror
-                .apply_remote_messages(&folder.remote_id, &new_msgs, true)
-                .map_err(|e| e.to_string())?;
+            let stats = host.with_mirror(|mirror| {
+                mirror
+                    .apply_remote_messages(&folder.remote_id, &new_msgs, true)
+                    .map_err(|e| e.to_string())
+            })??;
             Ok(InboxRefreshOutput {
                 imported: stats.imported,
                 new_unread_nids: if had_initial_sync {
@@ -1517,27 +1642,34 @@ pub async fn refresh_inbox_remote(
                 .list_messages(&token, Some("INBOX"), None, None, 20)
                 .await
                 .map_err(|e| e.to_string())?;
+            let missing_ids: Vec<String> = host.with_mirror(|mirror| {
+                page.messages
+                    .iter()
+                    .filter(|stub| {
+                        mirror
+                            .sync_db()
+                            .get_message_by_remote_id(&stub.id)
+                            .ok()
+                            .flatten()
+                            .is_none()
+                    })
+                    .map(|stub| stub.id.clone())
+                    .collect()
+            })?;
             let mut fetched = Vec::new();
-            for stub in &page.messages {
-                if mirror
-                    .sync_db()
-                    .get_message_by_remote_id(&stub.id)
-                    .ok()
-                    .flatten()
-                    .is_some()
-                {
-                    continue;
-                }
-                if let Ok(full) = gmail.get_message_full(&token, &stub.id).await {
+            for id in &missing_ids {
+                if let Ok(full) = gmail.get_message_full(&token, id).await {
                     fetched.push(full.to_mirror_message());
                 }
             }
             if fetched.is_empty() {
                 return Ok(InboxRefreshOutput::default());
             }
-            let stats = mirror
-                .apply_remote_messages("INBOX", &fetched, true)
-                .map_err(|e| e.to_string())?;
+            let stats = host.with_mirror(|mirror| {
+                mirror
+                    .apply_remote_messages("INBOX", &fetched, true)
+                    .map_err(|e| e.to_string())
+            })??;
             Ok(InboxRefreshOutput {
                 imported: stats.imported,
                 new_unread_nids: if had_initial_sync {
