@@ -12,7 +12,8 @@
  *              are added (found by repairing files whose messages were imported by this library with SCANPST)
  *   R7 amap    blocks in the block tree that the allocation maps do not mark as allocated are marked, and the header's cbAMapFree is set to
  *              the free space the maps show (SCANPST: "Block is not allocated in AMAP!", "Computed cbAMapFree of X, but header has Y"); without
- *              it SCANPST treats the nodes owning those blocks as invalid and reports follow-on errors
+ *              it SCANPST treats the nodes owning those blocks as invalid and reports follow-on errors. FMap bytes (rgbFM / FMap pages) that
+ *              disagree with their section's longest free run are rewritten (SCANPST: "AMap page <@ib> has csFree of X, but should have Y")
  *   R8 folders folders missing their hierarchy / contents / FAI tables or their row in the parent's hierarchy table get them, and hierarchy rows
  *              are made to mirror their folder's properties (has-subfolders = the truth about the children)           [op_folders.c]
  *   R9 refs    orphan blocks (nothing references them: SCANPST "Couldn't find BBT entry in the RBT") are removed and their space freed; blocks whose
@@ -575,6 +576,9 @@ int fix_run(ops *o, int apply, opst_fix_report *rep) {
             rep->amap_issues = (int32_t)un + (comp != hdr ? 1 : 0);
             if (apply) rc = opw_amap_repair(w);
         }
+        uint64_t stale = 0;
+        if (!rc) rc = opw_fmap_state(w, &stale, apply);
+        if (!rc) rep->amap_issues += (int32_t)stale;
     }
 
     /* ---- R1 ---- */

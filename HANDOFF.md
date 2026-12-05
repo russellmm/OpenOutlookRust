@@ -201,6 +201,27 @@ The Docker build runs:
 - **Checked:** workspace tests + clippy (Windows), WSL tests + release + `.deb`; live app on Windows shows date groups, local times, From sort and folder order correctly.
 - **Builds:** Windows MSVC exe in `C:\StandAlone\OpenOutlookRust\OpenOutlook.exe` (0.1.8); Linux `dist/openoutlook-rust_0.1.8_amd64.deb` built natively in WSL (Ubuntu 26.04). The Docker builder image is not present on this PC.
 
+### IN PROGRESS — C `openpst` engine → pure Rust crate `crates/openpst-rs` (not committed yet, as of 2026-12-04)
+**The request:** port the whole C engine to Rust. Before it goes into the app: build a differential test suite and a simple test GUI that exercise move / delete / create PST / copy / folder operations on **copies** of `PST_Test/*.pst` (never touch the originals; scratch copies go in `F:\PSTWork`). ScanPST flags errors in both test files: check that the C engine catches and fixes them, and that the Rust engine does too.
+
+**Done:**
+- **C FMap fix (uncommitted, in `op_wr.c/.h`, `op_fix.c`, `op_check.c`):** the ScanPST errors on the test files were stale FMap bytes ("AMap page has csFree of X, but should have Y"). `opw_fmap_state()` counts and repairs them as fixer rule R7; the checker reports them. Result on copies: h2 0 findings; h1 55 FMap problems + 187 R1 rows found, 0 after `wfix --apply`, verify clean (479,500 blocks, 0 CRC errors).
+- **Rust read side:** `ndb, ltp, msg, search, rtf, mpbb, util, platform, types, error`. `tests/diff_read.rs` (env `OPST_DIFF_PST`) matches the C engine on both originals.
+- **Rust write side ported:**
+  - `wr.rs` (op_wr.c: journal, AMap/FMap, B-trees, blocks, commit).
+  - `edit.rs` (op_edit/op_edit2: heap, HBuild, PcProps, Tctx).
+  - `ops.rs` (op_ops: ID map, message index, move/copy/delete/purge/set state).
+  - `folders.rs`, `npm.rs`, `import.rs` (honours `OPST_TEST_NOW`), `create.rs` + `tmpl.rs`.
+  - **Compiled (2026-12-04), not yet tested:** `xcopy.rs` (`Pst::copy_messages_to`), `fix.rs` (`Pst::fix`, R1–R13 with the repeat loop), `check.rs` (`Pst::check`; the C hash map is ported exactly, so orphan order matches).
+
+**Next steps:**
+1. (done) The modules are registered in `lib.rs` and build cleanly.
+2. Write `api.rs`, the public write methods matching `op_api_w.c`. Each is one transaction: a guard (`fo_is_protected` for folder ops; the destination must be a folder for move/copy), then `ops_commit`, or drop the `Ops` on error. Also port the `op_test.c` rebuild/validate hooks.
+3. Add `OPST_TEST_NOW` to C `op_import.c` `now_filetime()`.
+4. Differential write tests. For each op: create PST, folder create/rename/move/delete, msgs move/copy/delete/purge/set-state, import, cross-file copy, fix/check on copies of h1/h2. Run each engine in its own process with `OPST_TEST_RANDOM=1` + `OPST_TEST_NOW`, then compare the result files byte for byte.
+5. Build the "PST Lab" egui test GUI.
+6. Swap the engine into the app, bump the version, build Windows + Linux, copy the exe to `C:\StandAlone\OpenOutlookRust`, commit, push.
+
 ---
 
 ## 5. Remaining Roadmap (What to Build Next)

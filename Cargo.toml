@@ -4,6 +4,7 @@ members = [
     "crates/openpst-text",
     "crates/openpst-sys",
     "crates/openpst",
+    "crates/openpst-rs",
     "crates/oo-html",
     "crates/oo-domain",
     "crates/oo-auth",
@@ -23,6 +24,7 @@ license = "MIT"
 openpst-text = { path = "crates/openpst-text" }
 openpst-sys = { path = "crates/openpst-sys" }
 openpst = { path = "crates/openpst" }
+openpst-rs = { path = "crates/openpst-rs" }
 oo-html = { path = "crates/oo-html" }
 oo-domain = { path = "crates/oo-domain" }
 oo-auth = { path = "crates/oo-auth" }
