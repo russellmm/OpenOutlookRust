@@ -5,6 +5,7 @@ members = [
     "crates/openpst-sys",
     "crates/openpst",
     "crates/openpst-rs",
+    "crates/pstlab",
     "crates/oo-html",
     "crates/oo-domain",
     "crates/oo-auth",
