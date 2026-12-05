@@ -24,13 +24,14 @@ snap() {
 }
 for pass in 1 2 3 4; do
   while IFS=$'\t' read -r cnt path; do
+    path=${path%$'\r'}
     name="$pass ${path//\//_}"
     $E rs $F "reopen;fcreate,ipm,$name" >> $D/grow.log 2>&1
     for (( st = 0; st < cnt; st += 200 )); do
       n=$(( cnt - st < 200 ? cnt - st : 200 ))
       out=$($E rs $F "reopen;xcopy,$H1,p:$name,m:p:$path:$st:$n" 2>&1)
       echo "$out" >> $D/grow.log
-      echo "$out" | grep -q "Err" && echo "ERROR at pass $pass $path $st: $out" | tee -a $D/summary.log
+      echo "$out" | grep -q "Err\|bad" && echo "ERROR at pass $pass $path $st: $out" | tee -a $D/summary.log
       while (( pi < ${#POINTS[@]} )) && (( $(size) >= ${POINTS[pi]} * 1048576 )); do
         snap ${POINTS[pi]}; pi=$(( pi + 1 ))
       done
