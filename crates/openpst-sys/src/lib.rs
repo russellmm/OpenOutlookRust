@@ -2,6 +2,9 @@
 
 use std::ffi::{c_char, c_int, c_uint, c_void};
 
+// The C engine calls op_rs_fold_cp / op_rs_htmlent from this crate; referencing it makes sure it is linked.
+use openpst_text as _;
+
 pub const OPST_VERSION_MAJOR: c_int = 0;
 pub const OPST_VERSION_MINOR: c_int = 3;
 pub const OPST_VERSION_PATCH: c_int = 0;

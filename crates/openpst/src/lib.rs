@@ -1522,6 +1522,14 @@ mod tests {
         let collapsed = plain.split_whitespace().collect::<Vec<_>>().join(" ");
         assert_eq!(collapsed, "Hello Rust & OpenPST!");
 
+        // Named entities come from the Rust crate openpst-text (op_rs_htmlent), including legacy forms without ';'.
+        let ents = html_to_text("&eacute;t&eacute; &copy 2026 &mdash; &NotEqualTilde; &bogus;")
+            .expect("entities");
+        assert_eq!(
+            ents.trim(),
+            "\u{e9}t\u{e9} \u{a9} 2026 \u{2014} \u{2242}\u{338} &bogus;"
+        );
+
         let rtf = br"{\rtf1\ansi Hello \b World\b0 !}";
         let rtf_txt = rtf_to_text(rtf).expect("rtf_to_text");
         assert!(rtf_txt.contains("Hello"));
@@ -1642,6 +1650,18 @@ mod tests {
                 .expect("search");
             assert_eq!(hits.len(), 1);
             assert_eq!(hits[0].nid, msg_nid);
+
+            // Case- and accent-insensitive search goes through op_rs_fold_cp (Rust crate openpst-text).
+            let folded_hits = pst
+                .search(
+                    "W\u{c9}LCOME",
+                    &SearchOptions {
+                        limit: 10,
+                        ..Default::default()
+                    },
+                )
+                .expect("folded search");
+            assert_eq!(folded_hits.len(), 1);
 
             let rows = pst.messages(inbox_nid).expect("messages");
             assert_eq!(rows.len(), 1);

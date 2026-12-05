@@ -53,7 +53,8 @@ The Docker build runs:
 | Crate / Path | Role | Key Files |
 |---|---|---|
 | `native/openpst/` | Vendored plain-C11 SCANPST-clean PST/OST engine (21 `.c` files) | `include/openpst.h`, `src/*.c` |
-| `crates/openpst-sys/` | Raw C11 FFI bindings + `cc::Build` static compilation | `build.rs`, `src/lib.rs` |
+| `crates/openpst-text/` | Rust text helpers called by the C engine over the C ABI: Unicode search folding (`op_rs_fold_cp`, `unicode-normalization` + `caseless`) and HTML5 named entities (`op_rs_htmlent`, `markup5ever`). Replaced the generated `op_foldtab.inc` / `op_htmlent.inc` tables | `src/lib.rs` |
+| `crates/openpst-sys/` | Raw C11 FFI bindings + `cc::Build` static compilation (links `openpst-text`) | `build.rs`, `src/lib.rs` |
 | `crates/openpst/` | Safe Rust wrapper (`Pst`, `FolderInfo`, `MsgRow`, `check`, `verify`, `fix`, `copy_messages_to`, `create_ex`, `.lck` lock) | `src/lib.rs` |
 | `crates/oo-domain/` | Shared domain models, `AppSettings`, `TrustCenterSettings`, `OutlookOptions`, atomic `0600` persistence | `src/models.rs`, `src/settings.rs`, `src/paths.rs` |
 | `crates/oo-auth/` | OAuth 2.0 PKCE + loopback callback (`localhost/callback` MS, `127.0.0.1/callback` Google) + OS Credential Store (`oo7` / Windows CredMan chunking) | `src/lib.rs` |
@@ -67,7 +68,7 @@ The Docker build runs:
 
 ---
 
-## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 27`)
+## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 30`)
 
 ### Foundation & Spike (`v0.1.0 – v0.1.1`, `Rev 1 – 3`)
 - Statically linked `openpst` + pure-Rust TLS + Tauri v2 multi-window desktop shell.
@@ -185,6 +186,13 @@ The Docker build runs:
 - **In-App Linux Multi-GPU Selector & Multi-GPU NVIDIA Protection (`Rev 24 – 27` — `apps/desktop/src-tauri/src/gpu_select.rs`):**
   - Added **File → Options → Advanced → Display & GPU Rendering** with dynamic GPU dropdown (`Automatic — Default display GPU`, per-GPU slot-independent `pci:vvvv:dddd` / `uuid:GPU-...`, or `System default`), **Disable WebKit DMABUF renderer on multi-GPU NVIDIA / Wayland** toggle, and live active-session GPU status — persisted to `openoutlook-rust-settings.json` (`webkit_gpu_preference`, `webkit_disable_dmabuf_on_nvidia_wayland`) with automatic fallback to the display-connected GPU if a saved GPU is moved or removed.
   - On multi-GPU NVIDIA workstations (e.g., headless RTX PRO 6000 LLM cards alongside a desktop RTX 5060 Ti), sets `WEBKIT_WEB_RENDER_DEVICE_FILE`, `WEBKIT_DISABLE_DMABUF_RENDERER=1`, and `GDK_BACKEND=x11` (clearing `EGL_PLATFORM=wayland`) before GTK/WebKit starts — avoiding both Ubuntu AppArmor nested-`bwrap` breakage and WebKitGTK 2.48+ Wayland non-DMABUF blank viewports while keeping headless compute/LLM GPUs verified at `0 MiB` in `nvidia-smi`.
+
+### C → Rust: Generated Text Tables (`Rev 30`)
+- **New crate `crates/openpst-text`:** the C engine's two generated lookup tables (`op_foldtab.inc`, 185 KB Unicode search folding; `op_htmlent.inc`, 62 KB HTML5 entities) and their Python generators are gone. `op_search.c` now calls `op_rs_fold_cp` (NFKD → drop combining marks → full case fold, Hangul syllables untouched) and `op_rtf.c` calls `op_rs_htmlent` (WHATWG list from `markup5ever`, already a dependency of `oo-html`).
+- **Verified identical:** all 7,828 old folding entries and all 2,125 entities matched the Rust output exactly before the tables were deleted; the only differences are 137 code points added after Unicode 16, which now fold too.
+- **Linking:** `openpst-sys` depends on `openpst-text` (`use openpst_text as _;`), so the symbols resolve with MSVC and GNU ld (checked: Windows debug + release thin-LTO app build, WSL debug + release). The standalone CMake build of `native/openpst` builds the crate with `cargo rustc --crate-type staticlib` and links it (C tests pass, incl. `OPST_SANITIZE=ON`).
+- **Note:** the original OpenOutlook (.NET) has its own copy of the C engine and is unaffected; if it ever takes this version, it needs the `openpst-text` staticlib too.
+- **Not done:** Docker `.deb` / Windows cross-build packaging not re-run (builder image not present in WSL Docker on this PC).
 
 ---
 

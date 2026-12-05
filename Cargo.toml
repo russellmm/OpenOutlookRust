@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/openpst-text",
     "crates/openpst-sys",
     "crates/openpst",
     "crates/oo-html",
@@ -19,6 +20,7 @@ edition = "2021"
 license = "MIT"
 
 [workspace.dependencies]
+openpst-text = { path = "crates/openpst-text" }
 openpst-sys = { path = "crates/openpst-sys" }
 openpst = { path = "crates/openpst" }
 oo-html = { path = "crates/oo-html" }

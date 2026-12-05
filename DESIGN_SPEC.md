@@ -66,6 +66,7 @@
 | Crate / Path | Responsibility | Key Exports / Modules |
 |---|---|---|
 | `native/openpst` | Plain-C11 PST/OST reader, atomic crash-journaled writer, search engine, RTF→HTML converter, integrity checker & fixer (`opst_check`, `opst_verify`, `opst_fix` R1–R13) | `include/openpst.h`, 21 `.c` files |
+| `crates/openpst-text` | Rust text helpers exported to the C engine: Unicode search folding (`op_rs_fold_cp`) and HTML5 named entities (`op_rs_htmlent`) | `src/lib.rs` |
 | `crates/openpst-sys` | Static C11 compilation via `cc::Build` + exact raw FFI declarations | `build.rs`, `src/lib.rs` |
 | `crates/openpst` | Safe ergonomic Rust wrapper (`Pst`, `Message<'_>`, `Drop`, `.lck` exclusive lock, `create_ex`, `copy_messages_to`, `check`, `verify`, `fix`) | `src/lib.rs` |
 | `crates/oo-domain` | Domain models (`AccountConfig`, `CalendarEvent`, `CalendarSummary`, `ReminderItem`, `ContactItem`, `ContactFolderSummary`, `FlagStatus`, `FolderRole`), `AppSettings`, `OutlookOptions`, `TrustCenterSettings`, `RecentRecipientsStore`, `FolderOrderStore`, `RemindersStateStore`, XDG/AppData `AppPaths` | `models.rs`, `settings.rs`, `paths.rs`, `recipients.rs`, `folder_order.rs`, `reminders.rs` |

@@ -54,8 +54,41 @@ else()
     set_target_properties(openpst_static PROPERTIES OUTPUT_NAME openpst)
 endif()
 
+# Search folding and HTML entities come from the Rust crate crates/openpst-text (op_rs_fold_cp, op_rs_htmlent),
+# built here with cargo as a static library.
+find_program(CARGO cargo HINTS $ENV{HOME}/.cargo/bin $ENV{USERPROFILE}/.cargo/bin REQUIRED)
+set(OPST_TEXT_MANIFEST ${CMAKE_CURRENT_SOURCE_DIR}/../../crates/openpst-text/Cargo.toml)
+set(OPST_TEXT_TARGET_DIR ${CMAKE_CURRENT_BINARY_DIR}/cargo)
+if(MSVC)
+    set(OPST_TEXT_LIB ${OPST_TEXT_TARGET_DIR}/release/openpst_text.lib)
+else()
+    set(OPST_TEXT_LIB ${OPST_TEXT_TARGET_DIR}/release/libopenpst_text.a)
+endif()
+file(GLOB OPST_TEXT_RS ${CMAKE_CURRENT_SOURCE_DIR}/../../crates/openpst-text/src/*.rs)
+add_custom_command(OUTPUT ${OPST_TEXT_LIB}
+    COMMAND ${CARGO} rustc --manifest-path ${OPST_TEXT_MANIFEST} --release --lib --crate-type staticlib
+            --target-dir ${OPST_TEXT_TARGET_DIR}
+    DEPENDS ${OPST_TEXT_MANIFEST} ${OPST_TEXT_RS}
+    COMMENT "Building Rust crate openpst-text (staticlib)"
+    VERBATIM)
+add_custom_target(openpst_text_build DEPENDS ${OPST_TEXT_LIB})
+add_library(openpst_text STATIC IMPORTED GLOBAL)
+set_target_properties(openpst_text PROPERTIES IMPORTED_LOCATION ${OPST_TEXT_LIB})
+add_dependencies(openpst_text openpst_text_build)
+if(WIN32)
+    set(OPST_TEXT_SYSLIBS kernel32 advapi32 ntdll userenv ws2_32 dbghelp bcrypt)
+else()
+    find_package(Threads REQUIRED)
+    set(OPST_TEXT_SYSLIBS Threads::Threads ${CMAKE_DL_LIBS} m)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        list(APPEND OPST_TEXT_SYSLIBS gcc_s rt)
+    endif()
+endif()
+target_link_libraries(openpst_static PUBLIC openpst_text ${OPST_TEXT_SYSLIBS})
+
 if(OPST_BUILD_SHARED)
     add_library(openpst SHARED ${OPST_SOURCES})
+    target_link_libraries(openpst PRIVATE openpst_text ${OPST_TEXT_SYSLIBS})
     target_include_directories(openpst PUBLIC include PRIVATE src)
     target_compile_definitions(openpst PRIVATE OPST_BUILD PUBLIC OPST_SHARED)
     set_target_properties(openpst PROPERTIES C_VISIBILITY_PRESET hidden VERSION ${PROJECT_VERSION} SOVERSION 0)

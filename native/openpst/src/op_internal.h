@@ -17,6 +17,7 @@
 
 #include "openpst.h"
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -74,6 +75,12 @@ int      op_stricmp_utf8(const char *a, const char *b);                         
 int      op_ci_prefix(const char *s, size_t n, const char *lit_lowercase);             /* ASCII case-insensitive prefix test */
 char    *op_fold_text(const char *s, size_t n, size_t *outlen);                       /* search folding (accents, case) */
 int      op_lzfu(const uint8_t *in, size_t n, uint8_t **out, size_t *outlen);         /* compressed RTF -> bytes */
+
+/* ---- text helpers implemented in Rust (crate openpst-text, linked into every build) --------------------------- */
+/* search folding of one code point into out[0..cap]: number of code points produced, or -1 when cp folds to itself */
+ptrdiff_t   op_rs_fold_cp(uint32_t cp, uint32_t *out, size_t cap);
+/* HTML5 named character reference name[0..n] (no '&' / ';'): static UTF-8 value or NULL; *legacy = valid without ';' */
+const char *op_rs_htmlent(const char *name, size_t n, int *legacy);
 
 /* A growing array of fixed-size elements plus a string pool. The elements hold string offsets (cast to pointers)
    while being built; op_list_finish() turns them into real pointers and gives out one block. */

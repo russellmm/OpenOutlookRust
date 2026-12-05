@@ -1,9 +1,10 @@
 # OpenPST (C library)
 
 A from-scratch C11 library for Outlook **Unicode PST** files (MS-PST, wVer 23), written from the specification
-(`ms-pst.pdf`, v20250218). No third-party code, no dependencies beyond the C runtime (POSIX `iconv` is used for rare
-non-Western ANSI code pages on Linux; Windows uses `MultiByteToWideChar`). Builds on Linux and Windows
-(GCC, Clang, MSVC, MinGW). MIT licensed.
+(`ms-pst.pdf`, v20250218). No third-party C code; beyond the C runtime it needs only the small Rust crate
+`crates/openpst-text` (Unicode search folding and the HTML5 entity list, called as `op_rs_fold_cp` / `op_rs_htmlent`;
+the CMake build compiles it with cargo as a static library). POSIX `iconv` is used for rare non-Western ANSI code pages
+on Linux; Windows uses `MultiByteToWideChar`. Builds on Linux and Windows (GCC, Clang, MSVC, MinGW). MIT licensed.
 
 **Status (v0.3.0): reader, search, RTF/HTML conversion and the in-place writer** (create / rename / move / delete folders,
 copy / move / delete messages, copy between files with named-property translation, repair of the "minor inconsistencies"
@@ -186,7 +187,7 @@ recipients, attachments, `Search`, `Text()`, `Html()`, `PstText`). Search from C
                              writer: op_wr (transactions, journal, allocation maps, B-trees) | op_edit, op_edit2 (heap / table /
                              property context building, node editing) | op_ops (messages, ID map, message index) | op_folders
                              | op_npm (name-to-id map) | op_xcopy (copy between files) | op_fix (repair) | op_check | op_api_w (public API)
-                             op_foldtab.inc / op_htmlent.inc: generated tables (tools/gen_foldtab.py, tools/gen_htmlent.py)
+                             search folding and HTML entities: Rust crate crates/openpst-text (op_rs_fold_cp, op_rs_htmlent)
     tools/openpst_cli.c      CLI + example;   tools/amalgamate.py   single-file builder
     tests/                   test_basic.c, test_write.c, test_ctypes.py, fuzz_rtf.c; pydump.py, pyrtf.py, pysearch.py, pyops.py, pydamage.py (Python references)
     (the C# wrapper lives in OpenOutlook: src/OpenOutlook.PstNative/OpenPst.cs)

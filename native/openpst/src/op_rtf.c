@@ -4,7 +4,6 @@
  * text extraction) and pstsearch._strip_html.  Input bytes are treated as in the Python code: bytes >= 0x80 outside \'hh
  * escapes are Latin-1 characters, \'hh escapes use the document / font code page, \uN is Unicode. */
 #include "op_internal.h"
-#include "op_htmlent.inc"
 
 /* ---- string builder (UTF-8) --------------------------------------------------------------------------------------- */
 typedef struct { char *p; size_t n, cap; int bad; uint32_t hi; } sb;
@@ -218,19 +217,6 @@ int op_ci_prefix(const char *s, size_t n, const char *lit) {
     return 1;
 }
 
-static const op_htmlent *ent_find(const char *name, size_t n) {
-    size_t lo = 0, hi = sizeof op_htmlents / sizeof op_htmlents[0];
-    while (lo < hi) {
-        size_t mid = (lo + hi) / 2;
-        const char *e = op_htmlents[mid].name;
-        int c = strncmp(name, e, n);
-        if (c == 0 && e[n]) c = -1;
-        if (c == 0) return &op_htmlents[mid];
-        if (c < 0) hi = mid; else lo = mid + 1;
-    }
-    return NULL;
-}
-
 /* decodes one reference starting at s[0] == '&'; returns the number of input bytes consumed (0 = not a reference) */
 static size_t decode_entity(const char *s, size_t n, sb *out) {
     if (n < 3) return 0;
@@ -257,13 +243,14 @@ static size_t decode_entity(const char *s, size_t n, sb *out) {
     size_t nl = i - 1;
     if (!nl) return 0;
     if (i < n && s[i] == ';') {
-        const op_htmlent *e = ent_find(s + 1, nl);
-        if (e) { sb_puts(out, e->val); return i + 1; }
+        const char *val = op_rs_htmlent(s + 1, nl, NULL);
+        if (val) { sb_puts(out, val); return i + 1; }
     }
     for (size_t l = nl; l >= 2; l--) {          /* longest legacy name that is a prefix (valid without ';') */
-        const op_htmlent *e = ent_find(s + 1, l);
-        if (e && e->legacy) {
-            sb_puts(out, e->val);
+        int legacy = 0;
+        const char *val = op_rs_htmlent(s + 1, l, &legacy);
+        if (val && legacy) {
+            sb_puts(out, val);
             return 1 + l;
         }
     }

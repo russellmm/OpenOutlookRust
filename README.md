@@ -33,6 +33,7 @@
 ## Workspace Layout
 
 - `native/openpst/` — Vendored plain-C11 PST/OST reader/writer/fixer (21 `.c` files, zero third-party deps).
+- `crates/openpst-text/` — Rust Unicode search folding & HTML5 entity lookup, called by the C engine (`op_rs_fold_cp`, `op_rs_htmlent`).
 - `crates/openpst-sys/` — Static C11 `cc::Build` compilation & raw FFI bindings.
 - `crates/openpst/` — Safe Rust wrapper (`Pst`, `Message`, `.lck` lock, `check`/`verify`/`fix`).
 - `crates/oo-domain/` — Domain models, `AppSettings`, `OutlookOptions`, `TrustCenterSettings`, recipient/folder-order/reminders stores.

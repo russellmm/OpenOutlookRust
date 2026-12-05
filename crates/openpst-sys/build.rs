@@ -41,8 +41,6 @@ fn main() {
         "src/op_internal.h",
         "src/op_wr.h",
         "src/op_create_tmpl.h",
-        "src/op_foldtab.inc",
-        "src/op_htmlent.inc",
         "src/op_mpbb.inc",
     ] {
         println!(
