@@ -23,7 +23,7 @@ impl PstLock {
 
     /// Acquires an exclusive `.lck` file next to `pst_path`.
     ///
-    /// If an existing lock file belongs to a dead PID on Linux (stale crash lock),
+    /// If an existing lock file belongs to a dead PID on Linux or Windows (stale crash lock),
     /// it is removed once and acquisition is retried.
     pub fn acquire(pst_path: &Path) -> Result<Self> {
         let lock_path = Self::lock_path_for(pst_path);
@@ -113,9 +113,46 @@ fn is_stale_lock(lock_path: &Path) -> bool {
         // On Linux, `/proc/<pid>` disappears as soon as the process terminates.
         !Path::new(&format!("/proc/{pid}")).exists()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        is_windows_pid_dead(pid)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     {
         let _ = pid;
         false
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn is_windows_pid_dead(pid: u32) -> bool {
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const STILL_ACTIVE: u32 = 259;
+    const ERROR_INVALID_PARAMETER: u32 = 87;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(
+            dw_desired_access: u32,
+            b_inherit_handle: i32,
+            dw_process_id: u32,
+        ) -> *mut core::ffi::c_void;
+        fn GetExitCodeProcess(h_process: *mut core::ffi::c_void, lp_exit_code: *mut u32) -> i32;
+        fn CloseHandle(h_object: *mut core::ffi::c_void) -> i32;
+        fn GetLastError() -> u32;
+    }
+
+    // SAFETY: Standard Win32 kernel32 process query APIs; handle is always closed if non-null.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            // ERROR_INVALID_PARAMETER means no process exists with this PID.
+            // ERROR_ACCESS_DENIED means a live elevated/other-user process owns it.
+            return GetLastError() == ERROR_INVALID_PARAMETER;
+        }
+        let mut exit_code: u32 = 0;
+        let ok = GetExitCodeProcess(handle, &mut exit_code);
+        CloseHandle(handle);
+        ok != 0 && exit_code != STILL_ACTIVE
     }
 }

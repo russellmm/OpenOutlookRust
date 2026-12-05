@@ -1544,6 +1544,17 @@ mod tests {
         // Released on Drop -> acquiring again must succeed
         let lock2 = PstLock::acquire(guard.path()).expect("re-acquire after drop");
         assert!(lock2.path().exists());
+        drop(lock2);
+
+        // Stale lock left by a dead PID must be cleaned up automatically on Linux & Windows
+        let dead_pid = 999_999u32;
+        std::fs::write(
+            PstLock::lock_path_for(guard.path()),
+            format!("pid={dead_pid}\ncreated_unix=1\n"),
+        )
+        .expect("write stale lock");
+        let lock3 = PstLock::acquire(guard.path()).expect("stale dead-pid lock should be cleared");
+        assert!(lock3.path().exists());
     }
 
     #[test]

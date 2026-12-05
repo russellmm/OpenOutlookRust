@@ -1104,27 +1104,35 @@ fn mount_all_stores(
         if reg.mounted.contains_key(&sid) {
             continue;
         }
-        if let Ok(mirror) = AccountMirror::open_or_create(
+        match AccountMirror::open_or_create(
             &state.config_files.mirrors_dir,
             &account.id,
             &account.email,
             &account.display_name,
             account.sync_months,
         ) {
-            let path = mirror.pst_path().display().to_string();
-            reg.insert_or_replace(
-                MountedStore {
-                    store_id: sid,
-                    display_name: account.email.clone(),
-                    path,
-                    kind: "account".into(),
-                    store: OpenStore::AccountMirror {
-                        account_id: account.id,
-                        mirror: Box::new(mirror),
+            Ok(mirror) => {
+                let path = mirror.pst_path().display().to_string();
+                reg.insert_or_replace(
+                    MountedStore {
+                        store_id: sid,
+                        display_name: account.email.clone(),
+                        path,
+                        kind: "account".into(),
+                        store: OpenStore::AccountMirror {
+                            account_id: account.id,
+                            mirror: Box::new(mirror),
+                        },
                     },
-                },
-                false,
-            );
+                    false,
+                );
+            }
+            Err(err) => {
+                eprintln!(
+                    "[openoutlook] failed to mount account mirror '{}': {err}",
+                    account.email
+                );
+            }
         }
     }
 
@@ -7869,8 +7877,21 @@ fn main() {
             exit_app,
             probe_secret_store,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running OpenOutlookRust");
+        .build(tauri::generate_context!())
+        .expect("error while building OpenOutlookRust")
+        .run(|app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app_handle.try_state::<AppState>() {
+                    lock_recover(&state.tray_indicator).clear_dock_badge(app_handle);
+                    // Drop all mounted PST/AccountMirror handles cleanly so `.lck` files
+                    // are always removed and SQLite WALs flushed on exit.
+                    let mut reg = lock_recover(&state.stores);
+                    reg.mounted.clear();
+                    reg.order.clear();
+                    reg.active_store_id = None;
+                }
+            }
+        });
 }
 
 #[cfg(test)]
