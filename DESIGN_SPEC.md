@@ -1,6 +1,6 @@
 # OpenOutlookRust — Comprehensive Design Specification
 
-**Version:** `v0.1.7` (`Rev 27`)  
+**Version:** `v0.1.8` (`Rev 31`)  
 **Stack:** Rust (2021) · Statically Linked C11 `openpst` · Tauri v2 (`WebKitGTK` on Linux / `WebView2` on Windows) · Vanilla HTML/CSS/ES2022 Frontend  
 **License:** MIT  
 
@@ -250,7 +250,7 @@ cargo build --release -p openoutlook-desktop
 
 ---
 
-## 9. Planned Next Phase (Phase F — `v0.1.8`)
+## 9. Planned Next Phase (Phase F — `v0.1.9`)
 
 1. Resizable/reorderable message-list columns + **Field Chooser** (`openoutlook-rust-view-layout.json`).
 2. User-configurable keyboard shortcuts (`openoutlook-rust-shortcuts.json`).

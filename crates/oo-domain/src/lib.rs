@@ -1,4 +1,5 @@
 pub mod folder_order;
+pub mod message_view;
 pub mod models;
 pub mod paths;
 pub mod recipients;

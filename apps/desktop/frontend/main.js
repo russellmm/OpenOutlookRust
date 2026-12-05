@@ -420,26 +420,6 @@ function formatBytes(n) {
   return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
-function filetimeToDate(ft) {
-  if (!ft || ft <= 0) return null;
-  const ms = Math.floor(ft / 10000 - 11644473600000);
-  if (!Number.isFinite(ms) || ms <= 0) return null;
-  return new Date(ms);
-}
-
-function formatOutlookDate(ft) {
-  const d = filetimeToDate(ft);
-  if (!d) return "";
-  const mo = d.getMonth() + 1;
-  const da = d.getDate();
-  const yr = d.getFullYear();
-  let hr = d.getHours();
-  const mn = String(d.getMinutes()).padStart(2, "0");
-  const ampm = hr >= 12 ? "PM" : "AM";
-  hr = hr % 12 || 12;
-  return `${mo}/${da}/${yr} ${hr}:${mn} ${ampm}`;
-}
-
 function formatReaderDate(isoStr) {
   if (!isoStr) return "";
   const d = new Date(isoStr);
@@ -453,26 +433,6 @@ function formatReaderDate(isoStr) {
   const ampm = hr >= 12 ? "PM" : "AM";
   hr = hr % 12 || 12;
   return `${weekday} ${mo}/${da}/${yr} ${hr}:${mn} ${ampm}`;
-}
-
-function dateGroupBucket(ft) {
-  const d = filetimeToDate(ft);
-  if (!d) return "Older";
-  const now = new Date();
-  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const startYesterday = startToday - 86400000;
-  const startWeek = startToday - now.getDay() * 86400000;
-  const startLastWeek = startWeek - 7 * 86400000;
-  const startMonth = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-  const startLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime();
-  const t = d.getTime();
-  if (t >= startToday) return "Today";
-  if (t >= startYesterday) return "Yesterday";
-  if (t >= startWeek) return "Earlier This Week";
-  if (t >= startLastWeek) return "Last Week";
-  if (t >= startMonth) return "Earlier This Month";
-  if (t >= startLastMonth) return "Last Month";
-  return "Older";
 }
 
 function avatarColor(str) {
@@ -491,10 +451,6 @@ function initialsFrom(name, email) {
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
   }
   return raw.slice(0, 2).toUpperCase() || "?";
-}
-
-function msgTimestamp(row) {
-  return row.received || row.sent || 0;
 }
 
 function isRowUnread(row) {
@@ -522,19 +478,6 @@ const SORT_LABELS = {
   unread: "By Unread",
   flagged: "By Flagged",
 };
-
-function formatSearchLocation(row) {
-  const storeName =
-    row.store_name ||
-    getStoreById(row._store_id || row.store_id)?.display_name ||
-    "";
-  let fpath = String(row.folder_path || "").trim();
-  fpath = fpath
-    .replace(/^\/+/, "")
-    .replace(/^(Top of Outlook data file|Top of Personal Folders|IPM_SUBTREE|Top of Information Store)\//i, "");
-  if (storeName && fpath) return `${storeName} › ${fpath}`;
-  return storeName || fpath || "";
-}
 
 function syncSortUI() {
   document.getElementById("sort-menu-label").textContent = SORT_LABELS[sortField] || "By date";
@@ -573,42 +516,50 @@ function setSort(field) {
   renderMessageList();
 }
 
-function getFilteredAndSortedMessages() {
-  let rows = [...activeMessages];
-  if (listFilter === "unread") {
-    rows = rows.filter((r) => isRowUnread(r));
-  } else if (listFilter === "flagged") {
-    rows = rows.filter((r) => r.flag_status === 2);
-  }
+// Filtering, sorting, date groups, list dates and "In Folder" text are computed in Rust
+// (oo-domain message_view, Tauri command arrange_message_list). The last result is cached here.
+let arrangedRows = []; // activeMessages rows that are shown, in display order
+let arrangedMeta = new Map(); // row object -> { date_text, location }
+let arrangeSeq = 0;
 
-  const dir = sortDir === "asc" ? 1 : -1;
-  rows.sort((a, b) => {
-    let cmp = 0;
-    if (sortField === "date") {
-      cmp = msgTimestamp(a) - msgTimestamp(b);
-    } else if (sortField === "sender") {
-      cmp = (a.sender || "").toLowerCase().localeCompare((b.sender || "").toLowerCase());
-    } else if (sortField === "subject") {
-      cmp = (a.subject || "").toLowerCase().localeCompare((b.subject || "").toLowerCase());
-    } else if (sortField === "folder") {
-      cmp = formatSearchLocation(a).toLowerCase().localeCompare(formatSearchLocation(b).toLowerCase());
-    } else if (sortField === "size") {
-      cmp = (a.size || 0) - (b.size || 0);
-    } else if (sortField === "unread") {
-      cmp = (isRowUnread(a) ? 1 : 0) - (isRowUnread(b) ? 1 : 0);
-    } else if (sortField === "flagged") {
-      cmp = (a.flag_status === 2 ? 1 : 0) - (b.flag_status === 2 ? 1 : 0);
-    }
-    if (cmp === 0) cmp = msgTimestamp(a) - msgTimestamp(b);
-    return cmp * dir;
-  });
-  return rows;
+function getFilteredAndSortedMessages() {
+  return arrangedRows;
+}
+
+function toListRow(r, i) {
+  return {
+    i,
+    received: Number(r.received) || 0,
+    sent: Number(r.sent) || 0,
+    sender: r.sender || "",
+    subject: r.subject || "",
+    size: Number(r.size) || 0,
+    is_read: typeof r.is_read === "boolean" ? r.is_read : null,
+    flags: Number(r.flags) || 0,
+    flag_status: Number(r.flag_status) || 0,
+    store_name: r.store_name || getStoreById(r._store_id || r.store_id)?.display_name || "",
+    folder_path: String(r.folder_path || ""),
+  };
+}
+
+async function arrangeActiveMessages() {
+  const source = activeMessages;
+  let arranged;
+  try {
+    arranged = await invoke("arrange_message_list", {
+      rows: source.map(toListRow),
+      opts: { sort_field: sortField, sort_dir: sortDir, filter: listFilter, group_by_date: groupByDate },
+    });
+  } catch (err) {
+    log(`Arranging the message list failed: ${err}`, "err");
+    arranged = { items: source.map((_, i) => ({ i, date_text: "", location: "" })), groups: [] };
+  }
+  return { source, arranged };
 }
 
 // ==================== POINTER-EVENT DRAG: MESSAGES ONTO FOLDERS (LEFT + RIGHT DRAG) ====================
 let dragState = null;
 let folderDragState = null;
-let folderOrders = {}; // { "<store_id>|<parent_nid>": ["<child_nid>", ...] }
 let suppressNextContextMenuUntil = 0;
 let suppressNextFolderClickUntil = 0;
 
@@ -1085,11 +1036,11 @@ async function onFolderDragUp() {
   filtered.splice(insertAt, 0, childKey);
 
   try {
-    folderOrders = await invoke("reorder_child_folders", {
+    await invoke("reorder_child_folders", {
       parentKey,
       childKeys: filtered,
     });
-    renderFolderTree();
+    await refreshMountedStores(false); // re-reads the stores, now sorted with the new order, and redraws the tree
     setStatus("Updated folder order.");
   } catch (err) {
     log(`Folder reorder failed: ${err}`, "err");
@@ -1236,45 +1187,11 @@ function beginStoreReorderDrag(e, store, rootEl) {
 }
 
 // ==================== MULTI-STORE FOLDER TREE ====================
-const WELL_KNOWN_FOLDER_ORDER = [
-  "inbox",
-  "starred",
-  "important",
-  "sent",
-  "sent items",
-  "drafts",
-  "spam",
-  "junk email",
-  "trash",
-  "deleted items",
-  "outbox",
-  "archive",
-];
-
-function folderSortRank(name) {
-  const idx = WELL_KNOWN_FOLDER_ORDER.indexOf((name || "").toLowerCase());
-  return idx >= 0 ? idx : WELL_KNOWN_FOLDER_ORDER.length;
-}
-
+// The backend returns each store's folders already in folder-pane order (saved drag order, then
+// well-known folders at the top level, then by name: oo-domain message_view::folder_sibling_cmp).
 function flattenFolders(nodes, depth = 0, out = [], storeId = "", parentNid = 0) {
   const parentKey = `${storeId}|${parentNid}`;
-  const saved = storeId ? folderOrders[parentKey] : null;
-  const ordered = [...(nodes || [])].sort((a, b) => {
-    if (saved && saved.length > 0) {
-      const ia = saved.indexOf(String(a.info?.nid));
-      const ib = saved.indexOf(String(b.info?.nid));
-      const ra = ia >= 0 ? ia : Number.MAX_SAFE_INTEGER;
-      const rb = ib >= 0 ? ib : Number.MAX_SAFE_INTEGER;
-      if (ra !== rb) return ra - rb;
-    }
-    if (depth === 0) {
-      const ra = folderSortRank(a.info?.name);
-      const rb = folderSortRank(b.info?.name);
-      if (ra !== rb) return ra - rb;
-    }
-    return (a.info?.name || "").toLowerCase().localeCompare((b.info?.name || "").toLowerCase());
-  });
-  for (const n of ordered) {
+  for (const n of nodes || []) {
     const childKey = String(n.info?.nid);
     out.push({ ...n.info, depth, parentKey, childKey });
     if (n.children && n.children.length > 0) {
@@ -1696,14 +1613,20 @@ function updateSpamInfoBar() {
   elSpamBar.classList.remove("hidden");
 }
 
-function renderMessageList() {
+async function renderMessageList() {
+  const seq = ++arrangeSeq;
+  const { source, arranged } = await arrangeActiveMessages();
+  if (seq !== arrangeSeq) return; // a newer render has started; let it draw
+  arrangedRows = arranged.items.map((it) => source[it.i]);
+  arrangedMeta = new Map(arranged.items.map((it) => [source[it.i], it]));
+
   const isSearchMode = Boolean(activeSearchQuery);
   elMsgList.innerHTML = "";
   elMsgList.classList.toggle("has-checked", checkedNids.size > 0);
   elMsgList.classList.toggle("search-mode", isSearchMode);
   elColHeader.classList.toggle("search-mode", isSearchMode);
   document.getElementById("col-hdr-folder")?.classList.toggle("hidden", !isSearchMode);
-  const rows = getFilteredAndSortedMessages();
+  const rows = arrangedRows;
   const checkedInRows = rows.filter((r) => checkedNids.has(r.nid)).length;
   elStatusItems.textContent =
     checkedNids.size > 1
@@ -1723,16 +1646,10 @@ function renderMessageList() {
     return;
   }
 
-  const useGroups = groupByDate && sortField === "date";
-  if (useGroups) {
-    const groups = new Map();
-    for (const r of rows) {
-      const bucket = dateGroupBucket(msgTimestamp(r));
-      if (!groups.has(bucket)) groups.set(bucket, []);
-      groups.get(bucket).push(r);
-    }
-
-    for (const [bucket, items] of groups.entries()) {
+  if (arranged.groups.length > 0) {
+    for (const g of arranged.groups) {
+      const bucket = g.label;
+      const items = rows.slice(g.start, g.start + g.count);
       const isCollapsed = collapsedGroups.has(bucket);
       const hdr = document.createElement("div");
       hdr.className = "date-group-hdr";
@@ -1778,19 +1695,22 @@ function buildMessageRowElement(row) {
   }
 
   const isSearchMode = Boolean(activeSearchQuery);
-  const searchLoc = isSearchMode ? formatSearchLocation(row) : "";
+  const meta = arrangedMeta.get(row);
+  const dateText = meta?.date_text || "";
+  const searchLoc = isSearchMode ? meta?.location || "" : "";
 
   if (listDensity === "compact") {
     el.innerHTML = `
       <div class="compact-top">
         <span class="compact-sender"></span>
-        <span class="compact-date">${formatOutlookDate(msgTimestamp(row))}</span>
+        <span class="compact-date"></span>
       </div>
       <div class="compact-sub"></div>
       ${searchLoc ? '<div class="compact-folder"></div>' : ""}
     `;
     el.querySelector(".compact-sender").textContent =
       (row.has_attachments ? "📎 " : "") + (isFlagged ? "⚑ " : "") + (row.sender || "(Unknown)");
+    el.querySelector(".compact-date").textContent = dateText;
     el.querySelector(".compact-sub").textContent = row.subject || "(No subject)";
     if (searchLoc) {
       const cf = el.querySelector(".compact-folder");
@@ -1848,7 +1768,7 @@ function buildMessageRowElement(row) {
 
     const colDate = document.createElement("div");
     colDate.className = "col-date";
-    colDate.textContent = formatOutlookDate(msgTimestamp(row));
+    colDate.textContent = dateText;
 
     const colSize = document.createElement("div");
     colSize.className = "col-size";
@@ -2081,7 +2001,7 @@ async function openMessage(storeId, msgNid, loadExternal) {
       const matchedRow = activeSearchQuery
         ? activeMessages.find((r) => r.nid === msgNid && (r._store_id || activeStoreId) === sid)
         : null;
-      const loc = matchedRow ? formatSearchLocation(matchedRow) : "";
+      const loc = matchedRow ? arrangedMeta.get(matchedRow)?.location || "" : "";
       if (loc) {
         hdrFolderEl.textContent = `In: ${loc}`;
         hdrFolderEl.classList.remove("hidden");
@@ -3901,11 +3821,6 @@ async function bootApp() {
     const initialRems = await invoke("get_reminders");
     updateRemindersBadge(initialRems);
   } catch (_) {}
-  try {
-    folderOrders = (await invoke("get_folder_orders")) || {};
-  } catch (_) {
-    folderOrders = {};
-  }
 
   // Mount ALL connected accounts + ALL pinned PST files simultaneously!
   try {

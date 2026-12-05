@@ -1184,15 +1184,58 @@ fn mount_all_stores(
     if reg.active_store_id.is_none() {
         reg.active_store_id = reg.order.first().cloned();
     }
-    let trees = reg.build_tree_list();
+    let mut trees = reg.build_tree_list();
     drop(reg);
+    sort_store_trees(&mut trees, &state);
     reconcile_tray_indicator(&app, &state);
     Ok(trees)
 }
 
 #[tauri::command]
 fn list_mounted_stores(state: State<'_, AppState>) -> Vec<MountedStoreTree> {
-    lock_recover(&state.stores).build_tree_list()
+    let mut trees = lock_recover(&state.stores).build_tree_list();
+    sort_store_trees(&mut trees, &state);
+    trees
+}
+
+/// Puts each store's folders in folder-pane order (saved drag order, well-known folders, name) so the frontend
+/// only has to walk the tree.
+fn sort_store_trees(trees: &mut [MountedStoreTree], state: &AppState) {
+    let orders = lock_recover(&state.folder_orders);
+    for tree in trees.iter_mut() {
+        sort_folder_nodes(&mut tree.folders, &tree.store_id, tree.ipm_root, true, &orders);
+    }
+}
+
+fn sort_folder_nodes(
+    nodes: &mut [FolderNode],
+    store_id: &str,
+    parent_nid: u32,
+    top_level: bool,
+    orders: &oo_domain::FolderOrderStore,
+) {
+    let parent_key = format!("{store_id}|{parent_nid}");
+    nodes.sort_by(|a, b| {
+        oo_domain::message_view::folder_sibling_cmp(
+            orders,
+            &parent_key,
+            top_level,
+            (a.info.nid, &a.info.name),
+            (b.info.nid, &b.info.name),
+        )
+    });
+    for node in nodes.iter_mut() {
+        sort_folder_nodes(&mut node.children, store_id, node.info.nid, false, orders);
+    }
+}
+
+/// Filters, sorts and date-groups the message list for display (dates in the local time zone).
+#[tauri::command]
+fn arrange_message_list(
+    rows: Vec<oo_domain::message_view::ListRow>,
+    opts: oo_domain::message_view::ArrangeOptions,
+) -> oo_domain::message_view::ArrangedList {
+    oo_domain::message_view::arrange_messages_local(&rows, &opts)
 }
 
 #[tauri::command]
@@ -1211,8 +1254,9 @@ fn reorder_stores(store_ids: Vec<String>, state: State<'_, AppState>) -> Result<
         let mut reg = lock_recover(&state.stores);
         reg.apply_order(&store_ids);
         let final_order = reg.order.clone();
-        let trees = reg.build_tree_list();
+        let mut trees = reg.build_tree_list();
         drop(reg);
+        sort_store_trees(&mut trees, &state);
 
         let mut settings = lock_recover(&state.settings);
         settings.store_order = final_order;
@@ -7772,6 +7816,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             get_env_info,
+            arrange_message_list,
             get_settings,
             save_outlook_options,
             import_original_openoutlook_options,

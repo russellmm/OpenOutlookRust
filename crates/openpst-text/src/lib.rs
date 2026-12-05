@@ -45,7 +45,11 @@ pub fn fold_char(c: char, mut emit: impl FnMut(char)) -> bool {
     if first == Some(c) && second.is_none() {
         return false;
     }
-    first.into_iter().chain(second).chain(folded).for_each(&mut emit);
+    first
+        .into_iter()
+        .chain(second)
+        .chain(folded)
+        .for_each(&mut emit);
     true
 }
 
@@ -197,7 +201,10 @@ mod tests {
         assert_eq!(html_entity("eacute"), Some(("é", true)));
         assert_eq!(html_entity("mdash"), Some(("\u{2014}", false)));
         assert_eq!(html_entity("amp"), Some(("&", true)));
-        assert_eq!(html_entity("NotEqualTilde"), Some(("\u{2242}\u{338}", false)));
+        assert_eq!(
+            html_entity("NotEqualTilde"),
+            Some(("\u{2242}\u{338}", false))
+        );
         assert_eq!(html_entity("notanentity"), None);
         assert_eq!(html_entity_count(), 2125);
         let mut legacy = 0;

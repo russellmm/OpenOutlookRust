@@ -4,7 +4,7 @@
 **Current Version:** `v0.1.7 (Rev 27)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
-**Built Linux Package:** `dist/openoutlook-rust_0.1.7_amd64.deb` (7.1 MB, gitignored)  
+**Built Linux Package:** `dist/openoutlook-rust_0.1.8_amd64.deb` (7.1 MB, gitignored)  
 **Windows 11 Standalone Build:** `scripts/build-windows-docker.sh` → `dist/windows-x64/` (`OpenOutlook.exe` + `WebView2Loader.dll` + `openoutlook-oauth.json`)
 
 ---
@@ -41,7 +41,7 @@ The Docker build runs:
 2. `cargo clippy --workspace --all-targets -- -D warnings`
 3. `cargo build --release -p openoutlook-desktop`
 4. Static `libopenpst` link check + zero-OpenSSL check
-5. `.deb` packaging to `dist/openoutlook-rust_0.1.7_amd64.deb`
+5. `.deb` packaging to `dist/openoutlook-rust_0.1.8_amd64.deb`
 6. Automatic in-place upgrade via `scripts/install-linux-user.sh` → `~/.local/bin/openoutlook-desktop` + Apps menu shortcut
 
 > **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `27`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
@@ -68,7 +68,7 @@ The Docker build runs:
 
 ---
 
-## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 30`)
+## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 31`)
 
 ### Foundation & Spike (`v0.1.0 – v0.1.1`, `Rev 1 – 3`)
 - Statically linked `openpst` + pure-Rust TLS + Tauri v2 multi-window desktop shell.
@@ -194,11 +194,18 @@ The Docker build runs:
 - **Note:** the original OpenOutlook (.NET) has its own copy of the C engine and is unaffected; if it ever takes this version, it needs the `openpst-text` staticlib too.
 - **Not done:** Docker `.deb` / Windows cross-build packaging not re-run (builder image not present in WSL Docker on this PC).
 
+### Message List & Folder Ordering Moved from JS to Rust (`v0.1.8`, `Rev 31`)
+- **New module `crates/oo-domain/src/message_view.rs`:** filter (All / Unread / Flagged), sort (date, From, Subject, In Folder, size, unread, flagged; ties by date), Outlook date groups (Today … Older, weeks start Sunday, local time zone via `chrono`), list date text (`M/D/YYYY h:mm AM`) and search "In Folder" text. Text sorts ignore case and accents (`openpst-text` folding). 8 unit tests.
+- **Tauri command `arrange_message_list`:** `renderMessageList()` in `main.js` is now async: it sends slim row keys, gets back display order + groups + date/location text, and ignores results superseded by a newer render (`arrangeSeq`). `getFilteredAndSortedMessages()` returns the cached `arrangedRows`. Removed JS: `filetimeToDate`, `formatOutlookDate`, `dateGroupBucket`, `msgTimestamp`, `formatSearchLocation`, sort/filter body.
+- **Folder pane order:** `list_mounted_stores`, `mount_all_stores` and `reorder_stores` return folders already sorted (`folder_sibling_cmp`: saved drag order, well-known folders at top level, name). JS `flattenFolders` only walks the tree; folder drag-reorder refreshes the stores. Removed JS `WELL_KNOWN_FOLDER_ORDER`, `folderSortRank`, `folderOrders`.
+- **Checked:** workspace tests + clippy (Windows), WSL tests + release + `.deb`; live app on Windows shows date groups, local times, From sort and folder order correctly.
+- **Builds:** Windows MSVC exe in `C:\StandAlone\OpenOutlookRust\OpenOutlook.exe` (0.1.8); Linux `dist/openoutlook-rust_0.1.8_amd64.deb` built natively in WSL (Ubuntu 26.04). The Docker builder image is not present on this PC.
+
 ---
 
 ## 5. Remaining Roadmap (What to Build Next)
 
-1. **Phase F (`v0.1.8`) — Power-User Polish & Installers** *(Next recommended phase!)*
+1. **Phase F (`v0.1.9`) — Power-User Polish & Installers** *(Next recommended phase!)*
    - Resizable/movable message-list columns + **Field Chooser** (`openoutlook-rust-view-layout.json`).
    - Configurable keyboard shortcuts (`openoutlook-rust-shortcuts.json`).
    - Persistent 2 MB rotating `openoutlook-rust.log` + **View Log** window.
