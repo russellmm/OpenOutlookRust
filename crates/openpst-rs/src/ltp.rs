@@ -7,6 +7,9 @@ use crate::error::{bail, err, Result};
 use crate::ndb::{Fmt, Node, Pst, Subs};
 use crate::util::{ansi_to_utf8, u16le, u32le, u64le, utf16_to_utf8};
 
+/// Callback for BTH walks: `cb(key, value)` per leaf record.
+pub(crate) type BthCb<'a> = &'a mut dyn FnMut(&[u8], &[u8]) -> Result<()>;
+
 // ---- heap-on-node -----------------------------------------------------------------------------------------------------
 
 pub(crate) struct Heap {
@@ -57,7 +60,7 @@ impl Heap {
         Ok(&b[s..e])
     }
 
-    fn bth_rec(&self, hid: u32, level: u32, cbkey: usize, cbent: usize, cb: &mut dyn FnMut(&[u8], &[u8]) -> Result<()>) -> Result<()> {
+    fn bth_rec(&self, hid: u32, level: u32, cbkey: usize, cbent: usize, cb: BthCb<'_>) -> Result<()> {
         let d = self.get(hid)?;
         if level == 0 {
             let sz = cbkey + cbent;
@@ -78,7 +81,7 @@ impl Heap {
     }
 
     /// Walks a BTH, calling `cb(key, value)` for every leaf record. Returns (cbKey, cbEnt).
-    pub fn bth_walk(&self, hid: u32, cb: &mut dyn FnMut(&[u8], &[u8]) -> Result<()>) -> Result<(usize, usize)> {
+    pub fn bth_walk(&self, hid: u32, cb: BthCb<'_>) -> Result<(usize, usize)> {
         let d = self.get(hid)?;
         if d.len() < 8 || d[0] != 0xB5 {
             bail!(Format, "bad BTH header at HID 0x{hid:x}");
@@ -167,6 +170,7 @@ impl Pc {
         self.resolve(p, &pr).ok().map(|d| (pr.ptype, d))
     }
 
+    #[allow(dead_code)] // kept for the app swap; remove if still unused
     /// Like [`Pc::value`] but an unresolvable value is empty (C: op_pc_value's result ignored).
     pub fn value_lossy(&self, p: &Pst, pid: u16) -> Option<(u16, Cow<'_, [u8]>)> {
         let pr = *self.find(pid)?;
@@ -178,6 +182,7 @@ impl Pc {
         value_to_utf8(t, &d, cp)
     }
 
+    #[allow(dead_code)]
     pub fn i64(&self, p: &Pst, pid: u16, dflt: i64) -> i64 {
         match self.value(p, pid) {
             Some((t, d)) => value_i64(t, &d, dflt),

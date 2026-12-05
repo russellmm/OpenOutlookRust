@@ -4,6 +4,7 @@
 use crate::error::{bail, err, Error, Kind, Result};
 use crate::ndb::crypt_block;
 use crate::util::{u16le, u32le, u64le, wr16, wr32};
+use crate::ltp::BthCb;
 use crate::wr::{Opw, BIGDISPLAY, BLOCKMAX, MAXALLOC};
 
 fn bad(msg: String) -> Error {
@@ -60,7 +61,7 @@ pub(crate) fn heap_get(h: &Hb, hid: u32) -> Result<&[u8]> {
     Ok(&h[b][s..e])
 }
 
-fn bthw_rec(h: &Hb, x: u32, level: u32, cbk: usize, cbe: usize, cb: &mut dyn FnMut(&[u8], &[u8]) -> Result<()>, depth: u32) -> Result<()> {
+fn bthw_rec(h: &Hb, x: u32, level: u32, cbk: usize, cbe: usize, cb: BthCb<'_>, depth: u32) -> Result<()> {
     if depth > 8 {
         return Err(bad("BTH too deep".into()));
     }
@@ -80,7 +81,7 @@ fn bthw_rec(h: &Hb, x: u32, level: u32, cbk: usize, cbe: usize, cb: &mut dyn FnM
 }
 
 /// Walks a BTH; `cb(key, value)` for each leaf record in order. Returns (cbKey, cbEnt).
-pub(crate) fn heap_bth_walk(h: &Hb, hdr_hid: u32, cb: Option<&mut dyn FnMut(&[u8], &[u8]) -> Result<()>>) -> Result<(usize, usize)> {
+pub(crate) fn heap_bth_walk(h: &Hb, hdr_hid: u32, cb: Option<BthCb<'_>>) -> Result<(usize, usize)> {
     let d = heap_get(h, hdr_hid)?;
     if d.len() < 8 || d[0] != 0xB5 {
         return Err(bad("bad BTH header".into()));
@@ -267,7 +268,7 @@ pub(crate) fn heap_append_item(h: &mut Hb, data: &[u8]) -> Result<u32> {
         bail!(Unsupported, "the heap has too many blocks");
     }
     // block 8, 136, 264 ... start with an HNBITMAPHDR: ibHnpm (2 bytes) + the fill levels of the next 128 blocks (64 bytes)
-    let hdr = if nb >= 8 && (nb - 8) % 128 == 0 { 66 } else { 2 };
+    let hdr = if nb >= 8 && (nb - 8).is_multiple_of(128) { 66 } else { 2 };
     if h[l].len() < BLOCKMAX {
         h[l].resize(BLOCKMAX, 0); // a non-final block must be full
     }
@@ -288,6 +289,7 @@ pub(crate) fn heap_append_item(h: &mut Hb, data: &[u8]) -> Result<u32> {
     Ok(((nb << 16) | (1 << 5)) as u32)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn repoint_rec(h: &mut Hb, x: u32, level: u32, cbk: usize, cbe: usize, old: u32, new: u32, depth: u32) -> bool {
     if depth > 8 {
         return false;
@@ -402,8 +404,8 @@ pub(crate) fn heap_bth_insert(h: &mut Hb, key: u32, val: u32) -> Result<()> {
             break;
         }
         let mut pos = 0;
-        for i in 0..n {
-            if nd.k[i] <= key {
+        for (i, &k) in nd.k.iter().enumerate().take(n) {
+            if k <= key {
                 pos = i;
             }
         }
@@ -477,7 +479,7 @@ pub(crate) struct HBuild {
 fn hb_hdr(bi: usize) -> usize {
     if bi == 0 {
         12
-    } else if bi >= 8 && (bi - 8) % 128 == 0 {
+    } else if bi >= 8 && (bi - 8).is_multiple_of(128) {
         66
     } else {
         2
@@ -724,6 +726,7 @@ impl Opw {
         self.xblock(2, &subs, total as u32)
     }
 
+    #[allow(dead_code)]
     pub fn put_bytes(&mut self, d: &[u8]) -> Result<u64> {
         self.put_block_slices(&[d])
     }
@@ -934,6 +937,7 @@ impl Tctx {
         }
         Ok(())
     }
+    #[allow(dead_code)]
     pub fn copy_row(&mut self, src: &Tctx, srow: usize, newid: u32) -> Result<()> {
         let v = src.row_pidvals(srow);
         self.add_by_pid(newid, &v)
@@ -961,8 +965,8 @@ fn tc_parse(w: &Opw, hp: &Hb, subs: &[WSub]) -> Result<Tctx> {
     if info.len() < 22 + 8 * ccols {
         return Err(bad("table context column list is truncated".into()));
     }
-    for i in 0..4 {
-        tc.rgib[i] = u16le(info, 2 + 2 * i);
+    for (i, r) in tc.rgib.iter_mut().enumerate() {
+        *r = u16le(info, 2 + 2 * i);
     }
     let hid_ri = u32le(info, 10);
     let hnid_rows = u32le(info, 14);

@@ -85,11 +85,12 @@ impl NameMap {
                 _ => m.strings.extend_from_slice(&data),
             }
         }
-        m.guids = g.chunks_exact(16).map(|c| c.try_into().expect("16")).collect();
-        m.ent = en.chunks_exact(8).map(|c| NmEnt { dw: u32le(c, 0), wg: u16le(c, 4), idx: u16le(c, 6) }).collect();
+        m.guids = g.as_chunks::<16>().0.to_vec();
+        m.ent = en.as_chunks::<8>().0.iter().map(|c| NmEnt { dw: u32le(c, 0), wg: u16le(c, 4), idx: u16le(c, 6) }).collect();
         Ok(m)
     }
 
+    #[allow(dead_code)]
     pub fn count(&self) -> usize {
         self.ent.len()
     }
@@ -193,6 +194,7 @@ impl NameMap {
     }
 
     /// Subnode ids of the name map's streams (for the NID high-water marks).
+    #[allow(dead_code)]
     pub fn subnids(&self) -> Vec<u32> {
         self.subs.iter().map(|s| s.1).collect()
     }

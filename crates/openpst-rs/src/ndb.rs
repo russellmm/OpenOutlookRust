@@ -78,6 +78,7 @@ pub struct Pst {
     pub(crate) display_name: String,
     pub(crate) ipm_root: u32,
     pub(crate) deleted: u32,
+    #[allow(dead_code)]
     pub(crate) store_cp: u32,
     pub(crate) writable: bool,
     /// the allocation maps were reconciled with the B-trees by an earlier committed transaction of this handle

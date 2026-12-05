@@ -105,7 +105,7 @@ fn r3_index(o: &mut Ops, p: &Pst, apply: bool) -> Result<i32> {
         let hpr = &hp;
         let mut cb = |_k: &[u8], v: &[u8]| -> Result<()> {
             let lst = heap_get(hpr, u32le(v, 0))?;
-            for c in lst.chunks_exact(4) {
+            for c in lst.as_chunks::<4>().0 {
                 ms.push(u32le(c, 0));
             }
             Ok(())

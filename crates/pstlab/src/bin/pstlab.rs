@@ -222,7 +222,7 @@ impl eframe::App for App {
 
         egui::Panel::left("folders").resizable(true).default_size(280.0).show(ui, |ui| {
             ui.heading("Folders");
-            egui::ScrollArea::vertical().show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 let mut clicked = None;
                 for f in &self.folders {
                     let txt = format!("{}{}  ({}/{})", "    ".repeat(f.depth), f.name, f.unread, f.count);
@@ -357,8 +357,8 @@ impl eframe::App for App {
                     ui.horizontal(|ui| {
                         ui.checkbox(&mut self.checked[i], "");
                         let flag = match m.flag {
-                            2 => "⚑",
-                            1 => "✔",
+                            2 => "F",
+                            1 => "C",
                             _ => " ",
                         };
                         let txt = format!(

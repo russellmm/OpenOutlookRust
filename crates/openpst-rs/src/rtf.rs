@@ -155,9 +155,7 @@ fn rtf_plain(s: &[u8]) -> (Vec<u8>, bool) {
                 }
                 if fh && s[m..].starts_with(b"\\htmltag") {
                     cur.in_tag = true;
-                } else if fh && s[m..].starts_with(b"\\mhtmltag") {
-                    cur.skip = true;
-                } else if !(fh && cur.in_tag) {
+                } else if (fh && s[m..].starts_with(b"\\mhtmltag")) || !(fh && cur.in_tag) {
                     cur.skip = true;
                 }
             }
@@ -466,7 +464,7 @@ fn tokenize(s: &[u8]) -> Vec<Tok> {
         let ch = s[i];
         if ch == b'{' {
             flush(&mut stack, &mut buf);
-            if stack.len() - 1 >= MAX_DEPTH {
+            if stack.len() > MAX_DEPTH {
                 break; // absurdly deep: stop here, keep what we have
             }
             stack.push(Vec::new());
@@ -1075,6 +1073,7 @@ impl R {
         hex.clear();
     }
 
+    #[allow(clippy::only_used_in_recursion)] // depth mirrors the C recursion guard
     fn walk(&mut self, g: &[Tok], mut st: Style, depth: u32, mut skip: bool, mut uc: i32, mut cur_cp: i32) {
         let mut uc_skip: i32 = 0;
         let mut hexbuf: Vec<u8> = Vec::with_capacity(64);
@@ -1257,7 +1256,7 @@ impl R {
             }
         }
         self.flush_hex(&st, &mut hexbuf, skip, cur_cp);
-        if is_pict && pict_kind != 0 && !pict_hex.is_empty() && !skip && pict_hex.len() % 2 == 0 {
+        if is_pict && pict_kind != 0 && !pict_hex.is_empty() && !skip && pict_hex.len().is_multiple_of(2) {
             let bin: Option<Vec<u8>> = pict_hex
                 .chunks(2)
                 .map(|c| {
@@ -1368,6 +1367,7 @@ pub fn html_to_text(html: &[u8]) -> Result<String> {
     Ok(to_string(html_to_text_bytes(html)))
 }
 
+#[allow(dead_code)]
 pub(crate) fn html_to_text_raw(html: &[u8]) -> Vec<u8> {
     html_to_text_bytes(html)
 }

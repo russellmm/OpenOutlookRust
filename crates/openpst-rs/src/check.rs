@@ -218,8 +218,7 @@ fn check_refs(c: &mut Chk, w: &Opw, mut fix: Option<&mut RefsFix>) -> Result<()>
     }
     let mut nb = 0usize;
     let has_out = c.out.is_some();
-    for i in 0..m.e.len() {
-        let h = m.e[i];
+    for &h in &m.e {
         if !h.used || h.ib == 0 {
             continue; // entries created only by reference counting have no location
         }

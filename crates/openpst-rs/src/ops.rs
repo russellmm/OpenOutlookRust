@@ -308,7 +308,7 @@ impl Ops {
                         Ok(())
                     }),
                 )?;
-                recs.sort_by(|a, b| a.0.cmp(&b.0));
+                recs.sort_by_key(|a| a.0);
                 m.r = recs;
                 m.present = true;
             }

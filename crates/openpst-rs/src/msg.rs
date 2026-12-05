@@ -201,8 +201,11 @@ pub struct Message<'a> {
     bodies: [OnceCell<Option<Vec<u8>>>; 3],
     text: OnceCell<Option<String>>,
     html: OnceCell<Option<String>>,
-    atts: OnceCell<Result<Vec<(u32, Option<Pc>)>>>,
+    atts: OnceCell<Result<AttList>>,
 }
+
+/// (attachment NID, its property context when it could be read).
+type AttList = Vec<(u32, Option<Pc>)>;
 
 impl<'a> Message<'a> {
     pub fn nid(&self) -> u32 {

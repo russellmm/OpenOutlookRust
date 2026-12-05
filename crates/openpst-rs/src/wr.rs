@@ -314,6 +314,7 @@ impl Opw {
         Ok(v)
     }
 
+    #[allow(dead_code)]
     pub fn has_pending(&self) -> bool {
         !self.ov.is_empty()
     }
@@ -535,7 +536,7 @@ impl Opw {
                 self.write(base + 1024, &pg)?;
                 used += 8;
             }
-            if s >= FPMAP_FIRST && (s - FPMAP_FIRST) % FPMAP_EVERY == 0 {
+            if s >= FPMAP_FIRST && (s - FPMAP_FIRST).is_multiple_of(FPMAP_EVERY) {
                 let pg = page_bytes(&body, 0x85, base + 1024, base + 1024, false);
                 self.write(base + 1024, &pg)?;
                 used += 8;

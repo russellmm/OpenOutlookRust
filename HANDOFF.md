@@ -201,7 +201,7 @@ The Docker build runs:
 - **Checked:** workspace tests + clippy (Windows), WSL tests + release + `.deb`; live app on Windows shows date groups, local times, From sort and folder order correctly.
 - **Builds:** Windows MSVC exe in `C:\StandAlone\OpenOutlookRust\OpenOutlook.exe` (0.1.8); Linux `dist/openoutlook-rust_0.1.8_amd64.deb` built natively in WSL (Ubuntu 26.04). The Docker builder image is not present on this PC.
 
-### IN PROGRESS — C `openpst` engine → pure Rust crate `crates/openpst-rs` (committed, NOT yet wired into the app; as of 2026-12-04)
+### IN PROGRESS — C `openpst` engine → pure Rust crate `crates/openpst-rs` (committed, NOT yet wired into the app; as of 2026-12-05 — resume at "Next steps" 1)
 **The request:** port the whole C engine to Rust. Before it goes into the app: build a differential test suite and a simple test GUI that exercise move / delete / create PST / copy / folder operations on **copies** of `PST_Test/*.pst` (never touch the originals; scratch copies go in `F:\PSTWork`). ScanPST flags errors in both test files: check that the C engine catches and fixes them, and that the Rust engine does too.
 
 **Done:**
@@ -217,20 +217,29 @@ The Docker build runs:
   - `pstop <c|rs> <file> <script>` runs an op script with one engine, one engine per process. The script language is documented at the top of `src/lib.rs`: `create`, `dump`, `fcreate`/`frename`/`fmove`/`fdelete`/`fpurge`/`fprot`, `move`/`copy`/`delete`/`purge`/`state`, `import`, `xcopy`, `fix`, `check`, `reopen`, `ro`. Folder specs: `ipm`, `deleted`, `last`, `0x…`, `p:Path`. Message specs: `m:<folder>:<start>:<count>`, `new`, joined with `+`.
   - `pstdiff [filter]` copies each scenario's base, runs C and Rust with `OPST_TEST_RANDOM=1` and `OPST_TEST_NOW=1767225600`, and compares the logs and the result files byte for byte. Work dir: `F:\PSTWork\diff` (logs are kept).
   - The bases `F:\PSTWork\h1_orig.pst` (2.8 GB) and `h2_orig.pst` (930 MB) are read-only copies of `PST_Test`. Note: h2 has no Inbox; its folders are Amex, Sent, ….
-  - `pstlab` (GUI, `--features gui`, eframe 0.38) picks the engine (C/Rust), makes working copies of h1/h2, and creates new PSTs. It has a folder tree and a message list with checkboxes, and buttons for every folder and message op, imports, copying to another PST, Check / Fix, and running the suite. It builds and launches; **not yet clicked through.**
-- **Result: all 14 scenarios PASS, logs equal and files byte-identical.**
+  - `pstlab` (GUI, `--features gui`, eframe 0.38) picks the engine (C/Rust), makes working copies of h1/h2, and creates new PSTs. It has a folder tree and a message list with checkboxes, and buttons for every folder and message op, imports, copying to another PST, Check / Fix, and running the suite. **Clicked through 2026-12-05 (see below).**
+- **Result: all 13 scenarios PASS, logs equal and files byte-identical** (earlier notes said 14; the real count is 13: 7 new-PST + 4 h2 + 2 h1). Re-run after the clippy cleanup on 2026-12-05: 13/13, ~77 s total.
   - New-PST scenarios: empty, folders, import, message ops, folder delete/purge, fix, and an xcopy of 25 h2 messages.
   - h2 copies: check, fix, message ops, folders (the Deleted Items rename is refused with -8).
   - h1 copies: check, fix.
   - **ScanPST problems:** both engines find h1's 187 rows without IDs and 55 stale FMap bytes, fix them identically, and the copy then re-checks with 0 problems. They also find and fix h2's 4 AMap issues identically.
+- **PST Lab click-through (2026-12-05, h2 work copy `F:\PSTWork\lab_h2.pst`), all PASS:**
+  - Rust engine: Check (the 4 AMap issues) → create subfolder "Lab: Test" under Archive → move 3 messages (Archive 35→32) → copy 2 → flag 1 → delete 2 (to Deleted Items) → import 5.
+  - Then the C engine on the Rust-edited file: Check reads it cleanly (only 1 leftover stale-FMap issue; the Rust writes had refreshed the other 3 pages) → Fix (repair) → 0 problems, 2800 messages (2793 + 2 + 5).
+  - Back to Rust: Check 0 problems → create `F:\PSTWork\lab_other.pst` and xcopy 2 messages into it (2 rows) → folder delete of Lab: Test (moved under Deleted Items) → rename of Deleted Items refused (Err -8).
+  - GUI fixes from it: the flag column shows `F`/`C` (the font had no ⚑/✔ glyphs), and the folder list no longer shrinks to a narrow column.
+  - Computer-use note: when the window is maximized, the right-hand action panel ignores clicks. Something invisible covers the right edge of the screen; it's not a pstlab bug. Use the restored (non-maximized) window.
+- **Clippy: 27 → 0 warnings** (`cargo clippy -p openpst-rs -p pstlab --all-features --all-targets`).
+  - Changes: is_multiple_of, as_chunks, sort_by_key, iterator loops, merged identical `if` arms in rtf.rs, the `BthCb` alias (ltp.rs) and the `AttList` alias (msg.rs), and an allow for too_many_arguments on `repoint_rec` and for only_used_in_recursion on `rtf walk`.
+  - The 8 unused items are marked `#[allow(dead_code)]` for now; delete whichever are still unused after the app swap: `edit::put_bytes`, `copy_row`, `ltp::value_lossy`, `i64`, `ndb::store_cp`, `npm::count`, `subnids`, `rtf::html_to_text_raw`, `wr::has_pending`.
 - Build: `cargo build --release -p pstlab --features gui` gives `target/release/{pstop,pstdiff,pstlab}.exe`.
 
 **Next steps:**
-1. Click through PST Lab (computer use: the window title is "PST Lab — C vs Rust PST engine", process `pstlab.exe`).
-2. Clean up the 27 clippy warnings in `openpst-rs` (the workspace builds with `-D warnings`); remove dead code.
-3. Optional: ScanPST GUI check of `F:\PSTWork\h1_c.pst` (fixed by the C engine) and of a Rust-fixed copy.
-4. Swap `openpst` → `openpst-rs` in the app (`apps/desktop/src-tauri`, `oo-*` users of the `openpst` crate). The API is the same, except `Pst::open`/`create` take `&str` instead of `&Path` and the error type differs (`openpst_rs::Error{kind,message}`; there is no `Locked` variant, since `PstLock` lives in the wrapper crate). Keep `openpst-sys`/the C engine buildable for the diff tests.
-5. Bump the version, build Windows + Linux (WSL), copy the exe to `C:\StandAlone\OpenOutlookRust`, then commit and push.
+1. ~~Click through PST Lab~~ done. ~~Clippy cleanup~~ done (dead code still to remove after the swap).
+2. Optional: ScanPST GUI check of `F:\PSTWork\h1_c.pst` (fixed by the C engine) and of a Rust-fixed copy.
+3. **Resume here:** swap `openpst` → `openpst-rs` in the app (`apps/desktop/src-tauri`, `oo-*` users of the `openpst` crate). The API is the same, except `Pst::open`/`create` take `&str` instead of `&Path` and the error type differs (`openpst_rs::Error{kind,message}`; there is no `Locked` variant, since `PstLock` lives in the wrapper crate). Keep `openpst-sys`/the C engine buildable for the diff tests.
+   Then remove the dead code that is still unused and re-run `pstdiff` (it must stay 13/13).
+4. Bump the version, build Windows + Linux (WSL), copy the exe to `C:\StandAlone\OpenOutlookRust`, then commit and push.
 
 ---
 
