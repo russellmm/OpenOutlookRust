@@ -82,6 +82,60 @@ fn pc_remap(h: &mut Hb, tmap: &PidMap) -> Result<()> {
     Ok(())
 }
 
+/// Named property ids among a table context's columns (ascending); empty for anything else.
+fn tc_named_pids(h: &Hb) -> Result<Vec<u16>> {
+    let mut out: Vec<u16> = Vec::new();
+    if !heap_is_heap(h) || heap_client(h) != 0x7C {
+        return Ok(out);
+    }
+    let ti = heap_get(h, heap_root(h))?;
+    let n = ti.get(1).copied().unwrap_or(0) as usize;
+    if ti.len() < 22 + 8 * n {
+        bail!(Format, "bad TCINFO");
+    }
+    for i in 0..n {
+        let pid = u16le(ti, 22 + 8 * i + 2);
+        if pid >= 0x8000 && !out.contains(&pid) {
+            out.push(pid);
+        }
+    }
+    out.sort_unstable();
+    Ok(out)
+}
+
+/// Re-keys the named-property columns of a table context (a message's attachment or recipient table) like [`pc_remap`] re-keys the
+/// objects, so that the cells keep matching them (SCANPST: "Attachment table ..., row doesn't match sub-object"). The column
+/// descriptors are re-sorted by tag; the rows are unchanged. A column whose name is unknown in the source keeps its id.
+fn tc_remap(h: &mut Hb, tmap: &PidMap) -> Result<()> {
+    if !heap_is_heap(h) || heap_client(h) != 0x7C {
+        return Ok(());
+    }
+    let root = heap_root(h);
+    let old = heap_get(h, root)?.to_vec();
+    let n = old.get(1).copied().unwrap_or(0) as usize;
+    if old.len() < 22 + 8 * n {
+        bail!(Format, "bad TCINFO");
+    }
+    let mut cols: Vec<[u8; 8]> = old[22..22 + 8 * n].as_chunks::<8>().0.to_vec();
+    for c in &mut cols {
+        let pid = u16le(c, 2);
+        if pid >= 0x8000 {
+            if let Some(to) = pidmap_find(tmap, pid).filter(|&t| t != 0) {
+                c[2..4].copy_from_slice(&to.to_le_bytes());
+            }
+        }
+    }
+    cols.sort_by_key(|c| u32le(c, 0)); // stable
+    let mut nw = old.clone();
+    for (i, c) in cols.iter().enumerate() {
+        nw[22 + 8 * i..30 + 8 * i].copy_from_slice(c);
+    }
+    if nw != old && !heap_grow_item(h, root, &nw)? {
+        bail!(Unsupported, "no room to re-key a table");
+    }
+    Ok(())
+}
+
 struct XCtx {
     snpm: NameMap,
     dnpm: NameMap,
@@ -104,9 +158,15 @@ impl XCtx {
         Ok(())
     }
 
-    /// A sub-node that is not a property context (recipient / attachment tables, ...) is copied as it is.
-    fn clone_plain(&mut self, src: &Opw, dst: &mut Opw, bd: u64, bs: u64) -> Result<(u64, u64)> {
-        let blocks = src.leaf_blocks(bd)?;
+    /// A sub-node that is not a property context is copied as it is, except that a message's own tables (`tables`: recipient /
+    /// attachment table) get their named-property columns re-keyed.
+    fn clone_plain(&mut self, src: &Opw, dst: &mut Opw, bd: u64, bs: u64, tables: bool) -> Result<(u64, u64)> {
+        let mut blocks = src.leaf_blocks(bd)?;
+        if tables {
+            let pids = tc_named_pids(&blocks)?;
+            self.translate(&pids)?;
+            tc_remap(&mut blocks, &self.tmap)?;
+        }
         let nbd = dst.put_blocks(&blocks)?;
         let nbs = if bs != 0 { self.clone_subs(src, dst, bs, false)? } else { 0 };
         Ok((nbd, nbs))
@@ -130,7 +190,8 @@ impl XCtx {
             let (bd, b2) = if pc && s.nid & 0x1F == 5 {
                 self.clone_pc(src, dst, s.bd, s.bs)? // attachment
             } else {
-                self.clone_plain(src, dst, s.bd, s.bs)?
+                // a message's / attachment's own recipient (0x692) and attachment (0x671) tables
+                self.clone_plain(src, dst, s.bd, s.bs, pc && (s.nid == 0x692 || s.nid == 0x671))?
             };
             ns.push(WSub { nid: s.nid, bd, bs: b2 });
         }

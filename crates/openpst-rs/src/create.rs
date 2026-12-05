@@ -234,8 +234,8 @@ impl Ops {
         put_template(w, 0x64C, TMPL_64C_COLS, TMPL_64C_RGIB)?; // the outgoing queue
         self.put_receive_table()?;
         let w = &mut self.w;
-        for n in [0x1E1u32, 0x201, 0x261, 0xE41, 0xEC1, 0xF21] {
-            w.node_put(n, 0, 0, 0)?; // search queues, activity list, outgoing queue: present but empty
+        for n in [0x1E1u32, 0x201, 0xE41, 0xEC1, 0xF21] {
+            w.node_put(n, 0, 0, 0)?; // search queues, activity list, outgoing queue: present but empty (no search domain object 0x261: SCANPST deletes an empty one)
         }
         put_empty_idmap(w)?;
         put_empty_msgindex(w)?;

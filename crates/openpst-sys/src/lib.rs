@@ -221,6 +221,7 @@ pub struct opst_fix_report {
     pub refs_issues: i32,
     pub rowsync_issues: i32,
     pub table_issues: i32,
+    pub id_conflicts: i32,
 }
 
 #[repr(C)]

@@ -12,6 +12,9 @@ const H2: &str = "F:/PSTWork/h2_orig.pst";
 /// The >8 GB file (about 10.4 GB): h1 three times, h2, then h1 a fourth time, built by both engines (byte-identical) with
 /// crates/pstlab/scripts/big_build.sh and big_grow.sh (run from F:/PSTWork/big). Only the `big_`
 /// scenarios use it, and only when asked for by name (`pstdiff big`): each copies 10.4 GB twice.
+/// A small file with duplicate IDs, made by `dup_base()`: two separate processes with the same fixed random stream both import
+/// messages, so the second process hands out the first one's IDs again.
+const DUP: &str = "F:/PSTWork/diff/dup_base.pst";
 const BIG: &str = "F:/PSTWork/big/big_rs.pst";
 
 struct Sc {
@@ -25,6 +28,7 @@ fn scenarios() -> Vec<Sc> {
     let h2 = |name, s: &str| Sc { name, base: Some(H2), script: s.to_string() };
     let h1 = |name, s: &str| Sc { name, base: Some(H1), script: s.to_string() };
     let big = |name, s: &str| Sc { name, base: Some(BIG), script: s.to_string() };
+    let dup = |name, s: &str| Sc { name, base: Some(DUP), script: s.to_string() };
     vec![
         new("new_empty", "dump;check"),
         new("new_folders", "fcreate,ipm,Projects;fcreate,last,Sub A;fcreate,p:Projects,Sub B,IPF.Note;frename,p:Projects/Sub B,Sub B2;fmove,p:Projects/Sub A,ipm;fcreate,ipm,projects;fprot,ipm;fprot,p:Projects;dump;check"),
@@ -39,6 +43,8 @@ fn scenarios() -> Vec<Sc> {
         h2("h2_folders", "fcreate,ipm,Lab F;fcreate,last,Inner;frename,p:Lab F,Lab G;fmove,p:Lab G/Inner,ipm;frename,p:Deleted Items,Nope;fdelete,p:Amex;fprot,p:Amex;fprot,p:Deleted Items;fdelete,p:Lab G;fpurge,p:Inner;dump;check"),
         h1("h1_check", "fix,0;check"),
         h1("h1_fix", "fix,1;fix,0;check"),
+        // R14: the fixer gives duplicate IDs new ones (check before: "ID ... maps to"; after: clean)
+        dup("dup_ids", "check;fix,0;fix,1;fix,0;check;dump"),
         big("big_check", "ro;dump;fix,0;check"),
         // messages from the start (h1 copy 1), the middle (h1 copy 3, h2 copy) and the end (h1 copy 4, past 8 GB) of the file.
         // Its final check shows 116 idmap problems in BOTH engines, expected: OPST_TEST_RANDOM restarts the same ID stream in every
@@ -116,9 +122,29 @@ fn run(engine: &str, file: &Path, script: &str) -> String {
     s
 }
 
+/// Builds DUP (see there) with the C engine: one process creates the file, then two processes each add a folder and import, so the
+/// second one repeats the first one's IDs.
+fn dup_base() {
+    let p = Path::new(DUP);
+    if p.exists() {
+        return;
+    }
+    let tmp = PathBuf::from(format!("{DUP}.tmp"));
+    let _ = std::fs::remove_file(&tmp);
+    for script in ["create,Dup", "reopen;fcreate,ipm,A;import,last,4", "reopen;fcreate,ipm,B;import,last,4"] {
+        let log = run("c", &tmp, script);
+        assert!(!log.contains("Err") && !log.contains("EXIT"), "building {DUP}: {log}");
+    }
+    std::fs::rename(&tmp, p).unwrap();
+    let mut perm = std::fs::metadata(p).unwrap().permissions();
+    perm.set_readonly(true);
+    std::fs::set_permissions(p, perm).unwrap();
+}
+
 fn main() {
     let filter = std::env::args().nth(1).unwrap_or_default();
     std::fs::create_dir_all(WORK).unwrap();
+    dup_base();
     let mut fails = 0;
     // the big_ scenarios run only when the filter asks for them
     let wanted = |s: &Sc| s.name.contains(filter.as_str()) && (!s.name.starts_with("big_") || filter.starts_with("big"));

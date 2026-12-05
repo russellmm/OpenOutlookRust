@@ -6,8 +6,8 @@ S="fcreate,ipm,Lab;copy,p:Lab,m:p:h2 copy/Amex:0:20;copy,p:Lab,m:p:h1 copy 1/Ama
 for e in rs c; do
   f=F:/PSTWork/big/real_$e.pst
   rm -f $f; cp F:/PSTWork/big/big_rs.pst $f; chmod u+w $f
-  ./target/release/pstop.exe $e $f "$S" > F:/PSTWork/big/real_$e.log 2>&1
-  echo "$e: $(grep -c 'Err' F:/PSTWork/big/real_$e.log) errors; $(grep '^check' F:/PSTWork/big/real_$e.log | tail -1 | cut -c1-60)"
+  ./target/release/pstop.exe $e $f "$S" > F:/PSTWork/big/ops_$e.log 2>&1
+  echo "$e: $(grep -c 'Err' F:/PSTWork/big/ops_$e.log) errors; $(grep '^check' F:/PSTWork/big/ops_$e.log | tail -1 | cut -c1-60)"
   # cross-check with the other engine
   o=$([ $e = rs ] && echo c || echo rs)
   echo "  checked by $o: $(./target/release/pstop.exe $o $f 'ro;check' | head -1 | cut -c1-60)"

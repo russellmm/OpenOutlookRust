@@ -252,8 +252,8 @@ The Docker build runs:
   - GUI: 4 text fields and the row checkboxes had no accessible name; they're now `labelled_by` their label, and the checkbox by its row text. Sender and subject are drawn proportional (egui 0.38 bundles no emoji fonts, so symbols show as boxes in the app; the harness uses `allow_missing_glyphs()` to match).
   - My earlier misreading: the cross-PST copy's `count=0` line was IPM_COMMON_VIEWS. The copied folder shows `count=2 rows=2`, which is correct.
 - **Speed (release, h1 2.8 GB, read-only):** dump 0.19 s C vs 0.17 s Rust, check 3.47 s vs 3.48 s, fix count 2.73 s vs 2.72 s. The same.
-- After the reader fix: `pstdiff` 13/13 byte-identical, clippy clean.
-- **>8 GB PST (2026-12-05), `F:\PSTWorkigig_rs.pst`, 10,345,260,032 bytes (read-only base):**
+- After the reader fix: `pstdiff` 13/13 byte-identical, clippy clean (14/14 with `dup_ids`, see below).
+- **>8 GB PST (2026-12-05), `F:\PSTWork\big\big_rs.pst`, 10,345,260,032 bytes (read-only base):**
   - Contents: h1 three times, h2, then h1 a fourth time; 58,345 messages in 185 copied folders.
   - Built with the new script op `xtree` (re-creates a source PST's IPM folder tree and copies every message, one `copy_messages_to` per folder). Scripts: `crates/pstlab/scripts/big_build.sh` (~27 min per engine) and `big_grow.sh` (~17 min per engine).
   - **Both engines built byte-identical 10.3 GB files with identical logs** (`big_c.pst` = `big_rs.pst`).
@@ -261,16 +261,22 @@ The Docker build runs:
     - `big_check` (dump, fix count, check; 73 s): 0 problems; 57,645 messages, 239,452 data-tree blocks, 12,175 attachments.
     - `big_ops` (181 s): copy/move/delete/state/purge/import/folder ops on messages from the start, middle and **past 8 GB** of the file, an xcopy from h2, fix, reopen, check.
   - `big_ops`' final check shows 116 idmap (duplicate ID) problems in BOTH engines. That's expected: `OPST_TEST_RANDOM` restarts the same ID stream in every process, and the big file was built in two earlier processes.
-  - With real random IDs (`scripts/big_realrand.sh` → `F:\PSTWorkigeal_{rs,c}.pst`), all 20 operations succeed in both engines, and each result checks with 0 problems, also when checked by the other engine.
-  - Possible improvement (both engines): `check` reports duplicate IDs but `fix` has no rule to repair them.
-  - ScanPST (`C:\Program Files\Microsoft Office\root\Office16\SCANPST.EXE`, GUI only) on the big files: still to do, as the user's final test.
+  - With real random IDs (`scripts/big_realrand.sh` → `F:\PSTWork\big\real_{rs,c}.pst`), all 20 operations succeed in both engines, and each result checks with 0 problems, also when checked by the other engine.
+  - ScanPST run by the user (first build): "Errors were found" in both `real_rs.pst` and `real_c.pst`. Two causes, both fixed (below), and the big files were rebuilt.
+- **Fixes from the ScanPST run (2026-12-05, both engines, byte-identical):**
+  - **Attachment table vs attachment (ScanPST "Attachment table for N, row doesn't match sub-object: irow = 6"):** cross-PST copy didn't remap named-property columns (pid 0x8000+) in the copied attachment table (subnode 0x671) and recipient table (0x692). The attachment objects were remapped, so the row and the object disagreed. Fix: `xcopy.rs` `tc_named_pids`/`tc_remap` (C `op_xcopy.c` same names; struct `xc_tcdesc`), which remap the column tags and re-sort the column descriptors. The fixer does NOT repair this in files copied by the old engine (only test files have it).
+  - **"??Deleting SDO":** `create` wrote the search domain object (node 0x261) as an empty node; Outlook's has a list of folder NIDs, and ScanPST deletes an empty one. `create` no longer writes 0x261 (the state ScanPST leaves).
+- **New fixer rule R14 (duplicate IDs, both engines):** a row whose 16-byte ID (0x0E30) doesn't map back to it in the ID map: if another object owns the ID, the row gets a new ID (plus change number and replica blob, as in R1); if the ID has no record, the record is added. New IDs come from `fresh_id`, which retries until the ID map doesn't have it (R1 and R14). Report field `id_conflicts` (C `opst_fix_report`, sys, wrapper, Rust `FixReport`). pstdiff scenario `dup_ids` (base file `F:/PSTWork/diff/dup_base.pst`, built by 3 C processes that repeat IDs): check 5 → fix count 5 → fix 5 → fix count 0 → check 0, byte-identical.
+- **Regression after these fixes (all PASS):** pstdiff 14/14 byte-identical (incl. `dup_ids`), headless GUI tests 3/3 (`--include-ignored`), clippy 0 warnings, `cargo test -p openpst -p openpst-rs`, C ctest 3/3 in WSL with `OPST_SANITIZE=ON` (`OPST_TEST_PST` = a copy of `F:/PSTWork/diff/new_import_c.pst`; `dup_base.pst` is broken on purpose and fails the write test's round trips).
+- **Rebuilt >8 GB files with the fixed engines (2026-12-05):** build ~27 min, grow ~17 min per engine, logs identical, `big_c.pst` = `big_rs.pst` byte for byte (10,345,260,032 bytes, set read-only again, no node 0x261). `big_realrand.sh` (its logs are now `ops_{rs,c}.log`; ScanPST writes `real_*.log` next to the PST): both engines 0 errors, both `real_*.pst` check 0 problems, also when checked by the other engine.
+  - **Waiting for the user's ScanPST run on `F:\PSTWork\big\real_rs.pst` and `real_c.pst`.**
 - Build: `cargo build --release -p pstlab --features gui` gives `target/release/{pstop,pstdiff,pstlab}.exe`.
 
 **Next steps:**
 1. ~~Click through PST Lab~~ done. ~~Clippy cleanup~~ done (dead code still to remove after the swap). ~~Headless GUI tests~~ done (3/3 pass). **The Rust engine is fully tested; the user is to confirm before the app swap.**
-2. Optional: ScanPST GUI check of `F:\PSTWork\h1_c.pst` (fixed by the C engine) and of a Rust-fixed copy.
+2. User's ScanPST run on the rebuilt `F:\PSTWork\big\real_{rs,c}.pst` (see above). Optional: ScanPST GUI check of `F:\PSTWork\h1_c.pst` (fixed by the C engine) and of a Rust-fixed copy.
 3. **Resume here:** swap `openpst` → `openpst-rs` in the app (`apps/desktop/src-tauri`, `oo-*` users of the `openpst` crate). The API is the same, except `Pst::open`/`create` take `&str` instead of `&Path` and the error type differs (`openpst_rs::Error{kind,message}`; there is no `Locked` variant, since `PstLock` lives in the wrapper crate). Keep `openpst-sys`/the C engine buildable for the diff tests.
-   Then remove the dead code that is still unused and re-run `pstdiff` (it must stay 13/13).
+   Then remove the dead code that is still unused and re-run `pstdiff` (it must stay 14/14).
 4. Bump the version, build Windows + Linux (WSL), copy the exe to `C:\StandAlone\OpenOutlookRust`, then commit and push.
 
 ---

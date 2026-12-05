@@ -183,6 +183,8 @@ pub struct FixReport {
     pub refs_issues: i32,
     pub rowsync_issues: i32,
     pub table_issues: i32,
+    /// R14: table rows whose ID does not map back to them (duplicate IDs get a new ID; a missing record is added).
+    pub id_conflicts: i32,
 }
 
 impl FixReport {
@@ -198,6 +200,7 @@ impl FixReport {
             + self.refs_issues
             + self.rowsync_issues
             + self.table_issues
+            + self.id_conflicts
     }
 }
 

@@ -434,3 +434,81 @@ impl<'a> Message<'a> {
         Ok(pc.resolve(self.p, &pr)?.into_owned())
     }
 }
+
+#[cfg(test)]
+mod diag {
+    //! Diagnostic (ignored): `DIAG_PST=<file> DIAG_NID=<message nid hex> cargo test -p openpst-rs --lib diag -- --ignored --nocapture`
+    //! prints the message's attachment table, each cell next to the attachment object's own value. `DIAG_FIND=<pst>` also lists the
+    //! messages with the same subject in that file and prints theirs.
+    use super::*;
+
+    /// `DIAG_PST=<file> DIAG_RAW=<node nid hex>`: prints the node's data blocks as hex.
+    #[test]
+    #[ignore]
+    fn raw_node() {
+        let (Ok(f), Ok(n)) = (std::env::var("DIAG_PST"), std::env::var("DIAG_RAW")) else { return };
+        let p = Pst::open(&f, false).unwrap();
+        let nid = u32::from_str_radix(n.trim_start_matches("0x"), 16).unwrap();
+        let nd = p.node_get(nid).unwrap();
+        println!("node 0x{nid:x} bd 0x{:x} bs 0x{:x}", nd.bd, nd.bs);
+        for b in p.blocks_load(nd.bd).unwrap() {
+            println!("block {} bytes", b.len());
+            for c in b.chunks(16) {
+                println!("  {}", c.iter().map(|x| format!("{x:02x}")).collect::<Vec<_>>().join(" "));
+            }
+        }
+    }
+
+    fn dump(p: &Pst, nid: u32) {
+        let m = p.open_message(nid).unwrap();
+        println!("== 0x{nid:x} {:?}", m.subject());
+        let subs = m.pc.heap.subs(p);
+        let Some(s) = subs.find(NID_ATTACH_TBL).copied() else { return println!("  no attachment table") };
+        let tc = Tc::open(p, &Node { nid: s.nid, bd: s.bd, bs: s.bs }).unwrap();
+        println!("  columns: {}", tc.cols.iter().map(|c| format!("{:04x}/{:04x}", c.pid, c.ptype)).collect::<Vec<_>>().join(" "));
+        for i in 0..tc.nrows() {
+            let Some(row) = tc.row(i) else { continue };
+            let rid = tc.rowid[i];
+            let apc = subs.find(rid).map(|s| Pc::open(p, &Node { nid: s.nid, bd: s.bd, bs: s.bs }));
+            println!("  row {i} rowid 0x{rid:x} sub {}", if apc.is_some() { "found" } else { "MISSING" });
+            for (ci, c) in tc.cols.iter().enumerate() {
+                let cell = tc.cell(p, row, Some(ci)).map(|(t, d)| format!("{t:04x}:{}", hex(&d)));
+                let own = apc.as_ref().and_then(|r| r.as_ref().ok()).and_then(|pc| pc.value(p, c.pid)).map(|(t, d)| format!("{t:04x}:{}", hex(&d)));
+                let mark = if cell != own { "  <-- differs" } else { "" };
+                println!("    {:04x} row={:?} att={:?}{mark}", c.pid, cell, own);
+            }
+        }
+    }
+
+    fn hex(d: &[u8]) -> String {
+        let s: String = d.iter().take(24).map(|b| format!("{b:02x}")).collect();
+        if d.len() > 24 { format!("{s}..({} bytes)", d.len()) } else { s }
+    }
+
+    fn walk(p: &Pst, f: u32, subj: &str, out: &mut Vec<u32>) {
+        if let Ok(rows) = p.messages(f) {
+            out.extend(rows.iter().filter(|r| r.subject == subj).map(|r| r.nid));
+        }
+        for k in p.folder_children(f).unwrap_or_default() {
+            walk(p, k.nid, subj, out);
+        }
+    }
+
+    #[test]
+    #[ignore = "diagnostic; needs DIAG_PST and DIAG_NID"]
+    fn attachment_table() {
+        let p = Pst::open(&std::env::var("DIAG_PST").unwrap(), false).unwrap();
+        let nid = u32::from_str_radix(std::env::var("DIAG_NID").unwrap().trim_start_matches("0x"), 16).unwrap();
+        dump(&p, nid);
+        if let Ok(src) = std::env::var("DIAG_FIND") {
+            let subj = p.open_message(nid).unwrap().subject();
+            let q = Pst::open(&src, false).unwrap();
+            let mut v = Vec::new();
+            walk(&q, q.root_folder(), &subj, &mut v);
+            println!("== {} message(s) with that subject in {src}", v.len());
+            for n in v {
+                dump(&q, n);
+            }
+        }
+    }
+}

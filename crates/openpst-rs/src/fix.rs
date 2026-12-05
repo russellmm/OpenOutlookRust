@@ -395,6 +395,18 @@ fn any_issue(r: &FixReport) -> bool {
     r.total_issues() != 0
 }
 
+/// A new random ID that no object in the ID map owns yet.
+fn fresh_id(o: &mut Ops) -> Result<[u8; 16]> {
+    for _ in 0..64 {
+        let mut g = [0u8; 16];
+        platform::random(&mut g)?;
+        if o.idmap()?.lookup(&g).is_none() {
+            return Ok(g);
+        }
+    }
+    bail!(Format, "no free ID")
+}
+
 /// One pass of all rules.
 pub(crate) fn fix_run(o: &mut Ops, p: &Pst, apply: bool) -> Result<FixReport> {
     let mut rep = FixReport::default();
@@ -431,8 +443,7 @@ pub(crate) fn fix_run(o: &mut Ops, p: &Pst, apply: bool) -> Result<FixReport> {
             }
             rep.rows_without_ids += 1;
             if apply {
-                let mut g = [0u8; 16];
-                platform::random(&mut g)?;
+                let g = fresh_id(o)?;
                 tc.set_cell(r, c30, &g);
                 if let Some(c33) = c33 {
                     change += 4;
@@ -445,6 +456,47 @@ pub(crate) fn fix_run(o: &mut Ops, p: &Pst, apply: bool) -> Result<FixReport> {
                 o.idmap()?.add(&g, rid);
                 changed = true;
             }
+        }
+        if changed {
+            o.w.store_tc(tn, &mut tc)?;
+        }
+    }
+
+    // ---- R14 ---- rows whose ID does not map back to them in the ID map (check: "ID ... maps to N"): when another object owns the ID
+    // (duplicate IDs, e.g. from a file built by tools that reused IDs) the row gets a new ID like R1; when the ID has no record, the
+    // record is added and the row keeps its ID.
+    for &tn in &tabs {
+        let Ok(mut tc) = o.w.load_tc(tn) else { continue };
+        let (Some(c30), true, Some(b)) = (tc.col(0x0E30), im_present, blob.as_ref()) else { continue };
+        let (c33, c34) = (tc.col(0x0E33), tc.col(0x0E34));
+        let mut changed = false;
+        for r in 0..tc.rows.len() {
+            let Some(id) = tc.rows[r].cell[c30].as_ref().filter(|v| v.len() == 16) else { continue };
+            let id: [u8; 16] = id[..].try_into().expect("16");
+            let rid = tc.rows[r].rowid;
+            let got = o.idmap()?.lookup(&id);
+            if got == Some(rid) {
+                continue;
+            }
+            rep.id_conflicts += 1;
+            if !apply {
+                continue;
+            }
+            if got.is_none() {
+                o.idmap()?.add(&id, rid);
+                continue;
+            }
+            let g = fresh_id(o)?;
+            tc.set_cell(r, c30, &g);
+            if let Some(c33) = c33 {
+                change += 4;
+                tc.set_cell(r, c33, &change.to_le_bytes());
+            }
+            if let Some(c34) = c34 {
+                tc.set_cell(r, c34, b);
+            }
+            o.idmap()?.add(&g, rid);
+            changed = true;
         }
         if changed {
             o.w.store_tc(tn, &mut tc)?;
