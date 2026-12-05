@@ -20,3 +20,6 @@ required-features = ["gui"]
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+egui_kittest = "0.38.0"

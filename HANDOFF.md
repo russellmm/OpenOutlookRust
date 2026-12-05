@@ -201,7 +201,7 @@ The Docker build runs:
 - **Checked:** workspace tests + clippy (Windows), WSL tests + release + `.deb`; live app on Windows shows date groups, local times, From sort and folder order correctly.
 - **Builds:** Windows MSVC exe in `C:\StandAlone\OpenOutlookRust\OpenOutlook.exe` (0.1.8); Linux `dist/openoutlook-rust_0.1.8_amd64.deb` built natively in WSL (Ubuntu 26.04). The Docker builder image is not present on this PC.
 
-### IN PROGRESS — C `openpst` engine → pure Rust crate `crates/openpst-rs` (committed, NOT yet wired into the app; as of 2026-12-05 — resume at "Next steps" 1)
+### IN PROGRESS — C `openpst` engine → pure Rust crate `crates/openpst-rs` (committed, NOT yet wired into the app; as of 2026-12-05 — testing complete, resume at "Next steps")
 **The request:** port the whole C engine to Rust. Before it goes into the app: build a differential test suite and a simple test GUI that exercise move / delete / create PST / copy / folder operations on **copies** of `PST_Test/*.pst` (never touch the originals; scratch copies go in `F:\PSTWork`). ScanPST flags errors in both test files: check that the C engine catches and fixes them, and that the Rust engine does too.
 
 **Done:**
@@ -232,10 +232,31 @@ The Docker build runs:
 - **Clippy: 27 → 0 warnings** (`cargo clippy -p openpst-rs -p pstlab --all-features --all-targets`).
   - Changes: is_multiple_of, as_chunks, sort_by_key, iterator loops, merged identical `if` arms in rtf.rs, the `BthCb` alias (ltp.rs) and the `AttList` alias (msg.rs), and an allow for too_many_arguments on `repoint_rec` and for only_used_in_recursion on `rtf walk`.
   - The 8 unused items are marked `#[allow(dead_code)]` for now; delete whichever are still unused after the app swap: `edit::put_bytes`, `copy_row`, `ltp::value_lossy`, `i64`, `ndb::store_cp`, `npm::count`, `subnids`, `rtf::html_to_text_raw`, `wr::has_pending`.
+- **Headless GUI tests (2026-12-05), `crates/pstlab/src/bin/pstlab.rs` `mod tests`, egui_kittest 0.38:** drive the real PST Lab UI (the same `App::draw`, no window) by button label.
+  - Each `gui_*_c_vs_rust` test re-runs the test binary once per engine (`child_*`), so each engine is in its own process with `OPST_TEST_RANDOM=1`/`OPST_TEST_NOW` set before start (the MSVC C runtime reads its environment only at startup). The child asserts the effect of every click; the parent compares the logs (paths normalized) and the PST files byte for byte.
+  - `gui_new_pst_c_vs_rust` (default run, ~2.5 s) covers every button:
+    - New PST.
+    - Folder create, including names with ':' and ',;' (the GUI turns ',;' into spaces), set target, import 6.
+    - All/None, move, copy, mark read/unread (unread counts must match the list), Flag/Complete/Clear flag, delete twice (to Deleted Items, then for good), and message purge.
+    - Folder rename, move, delete twice, folder purge.
+    - The protected checks: "Is protected?" on Deleted Items and the top folder; rename, delete and purge of Deleted Items are refused.
+    - Create a second PST and copy into it (count=3), Check, Fix (count), Fix (repair), Open/Reload.
+    - A cross-read: the radio switches to the other engine, which must read the same tree and check clean.
+  - `gui_h2_c_vs_rust` (ignored by default, ~34 s) and `gui_h1_c_vs_rust` (ignored, ~92 s) use work copies (`work_dir` = `F:/PSTWork/gui/<kind>/<engine>`; the PSTs are deleted on success, the logs are kept).
+    - h2: Check finds the 4 AMap issues; move/copy/flag/unread/delete on Amex → Archive; new folder plus import; a folder move; Deleted Items move/rename refused; Fix (repair) → 0 problems; cross-read.
+    - h1: Check → problems; Fix (repair) → 0; then create, import and delete, re-check 0; cross-read.
+  - Run: `cargo test -p pstlab --features gui --bin pstlab` (add `-- --ignored` for h1/h2). **All 3 PASS**, logs and files byte-identical.
+  - Not covered by the GUI tests: the two "Run … suite" buttons, which only launch `pstdiff` (tested directly).
+- **Bugs the GUI tests found (fixed):**
+  - **Engine (C and Rust alike): flags didn't show in the message list for PSTs the engine creates.** The template contents table (TMPL_60E) has no PidTagFlagStatus (0x1090) column, so `set_message_state` set the flag on the message but `messages()` read 0 from the table. Fix (read side, both engines, so parity holds): when the table lacks the column, `flag_status` is read from the message's own PC (`op_msg.c msg_flag_status`, `msg.rs Pst::msg_flag_status`). Tables with the column are unchanged.
+  - GUI: 4 text fields and the row checkboxes had no accessible name; they're now `labelled_by` their label, and the checkbox by its row text. Sender and subject are drawn proportional (egui 0.38 bundles no emoji fonts, so symbols show as boxes in the app; the harness uses `allow_missing_glyphs()` to match).
+  - My earlier misreading: the cross-PST copy's `count=0` line was IPM_COMMON_VIEWS. The copied folder shows `count=2 rows=2`, which is correct.
+- **Speed (release, h1 2.8 GB, read-only):** dump 0.19 s C vs 0.17 s Rust, check 3.47 s vs 3.48 s, fix count 2.73 s vs 2.72 s. The same.
+- After the reader fix: `pstdiff` 13/13 byte-identical, clippy clean.
 - Build: `cargo build --release -p pstlab --features gui` gives `target/release/{pstop,pstdiff,pstlab}.exe`.
 
 **Next steps:**
-1. ~~Click through PST Lab~~ done. ~~Clippy cleanup~~ done (dead code still to remove after the swap).
+1. ~~Click through PST Lab~~ done. ~~Clippy cleanup~~ done (dead code still to remove after the swap). ~~Headless GUI tests~~ done (3/3 pass). **The Rust engine is fully tested; the user is to confirm before the app swap.**
 2. Optional: ScanPST GUI check of `F:\PSTWork\h1_c.pst` (fixed by the C engine) and of a Rust-fixed copy.
 3. **Resume here:** swap `openpst` → `openpst-rs` in the app (`apps/desktop/src-tauri`, `oo-*` users of the `openpst` crate). The API is the same, except `Pst::open`/`create` take `&str` instead of `&Path` and the error type differs (`openpst_rs::Error{kind,message}`; there is no `Locked` variant, since `PstLock` lives in the wrapper crate). Keep `openpst-sys`/the C engine buildable for the diff tests.
    Then remove the dead code that is still unused and re-run `pstdiff` (it must stay 13/13).

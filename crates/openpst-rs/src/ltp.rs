@@ -182,7 +182,6 @@ impl Pc {
         value_to_utf8(t, &d, cp)
     }
 
-    #[allow(dead_code)]
     pub fn i64(&self, p: &Pst, pid: u16, dflt: i64) -> i64 {
         match self.value(p, pid) {
             Some((t, d)) => value_i64(t, &d, dflt),

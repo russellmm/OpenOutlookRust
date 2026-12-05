@@ -101,6 +101,14 @@ impl Pst {
         Ok(cur)
     }
 
+    /// PidTagFlagStatus from the message itself: for contents tables without that column (tables built from the PST template, as
+    /// in files this engine creates), where a flag set on the message would otherwise not show in the list.
+    fn msg_flag_status(&self, nid: u32) -> i32 {
+        let Ok(n) = self.node_get(nid) else { return 0 };
+        let Ok(pc) = Pc::open(self, &n) else { return 0 };
+        pc.i64(self, 0x1090, 0) as i32
+    }
+
     /// Rows of a folder's contents table (type 0x0E) or associated contents table (type 0x0F, hidden FAI messages).
     fn table_messages(&self, table_nid: u32) -> Result<Vec<MsgRow>> {
         let mut out = Vec::new();
@@ -154,7 +162,7 @@ impl Pst {
                 cc: cell_str(&tc, self, row, c_cc, 0, false),
                 topic: cell_str(&tc, self, row, c_topic, 0, false),
                 message_class: cell_str(&tc, self, row, c_cls, 0, false),
-                flag_status: tc.cell_i64(self, row, c_flag, 0) as i32,
+                flag_status: if c_flag.is_some() { tc.cell_i64(self, row, c_flag, 0) as i32 } else { self.msg_flag_status(tc.rowid[i]) },
             });
         }
         Ok(out)

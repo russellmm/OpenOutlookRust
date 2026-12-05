@@ -329,7 +329,7 @@ mod tests {
     #[test]
     fn crc_and_time() {
         assert_eq!(crc(b""), 0);
-        assert_eq!(filetime_to_iso(132_000_000_000_000_000).as_deref(), Some("2019-04-17T04:00:00Z"));
+        assert_eq!(filetime_to_iso(132_000_000_000_000_000).as_deref(), Some("2019-04-17T18:40:00Z"));
         assert_eq!(filetime_to_unix(116_444_736_000_000_000), 0);
     }
 
