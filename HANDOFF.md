@@ -263,7 +263,7 @@ The Docker build runs:
   - `big_ops`' final check shows 116 idmap (duplicate ID) problems in BOTH engines. That's expected: `OPST_TEST_RANDOM` restarts the same ID stream in every process, and the big file was built in two earlier processes.
   - With real random IDs (`scripts/big_realrand.sh` → `F:\PSTWorkigeal_{rs,c}.pst`), all 20 operations succeed in both engines, and each result checks with 0 problems, also when checked by the other engine.
   - Possible improvement (both engines): `check` reports duplicate IDs but `fix` has no rule to repair them.
-  - ScanPST (`C:\Program Files\Microsoft Officeoot\Office16\SCANPST.EXE`, GUI only) on the big files: still to do, as the user's final test.
+  - ScanPST (`C:\Program Files\Microsoft Office\root\Office16\SCANPST.EXE`, GUI only) on the big files: still to do, as the user's final test.
 - Build: `cargo build --release -p pstlab --features gui` gives `target/release/{pstop,pstdiff,pstlab}.exe`.
 
 **Next steps:**
