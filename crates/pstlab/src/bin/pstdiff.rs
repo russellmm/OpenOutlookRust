@@ -9,6 +9,10 @@ use std::process::Command;
 const WORK: &str = "F:/PSTWork/diff";
 const H1: &str = "F:/PSTWork/h1_orig.pst";
 const H2: &str = "F:/PSTWork/h2_orig.pst";
+/// The >8 GB file (about 10.4 GB): h1 three times, h2, then h1 a fourth time, built by both engines (byte-identical) with
+/// crates/pstlab/scripts/big_build.sh and big_grow.sh (run from F:/PSTWork/big). Only the `big_`
+/// scenarios use it, and only when asked for by name (`pstdiff big`): each copies 10.4 GB twice.
+const BIG: &str = "F:/PSTWork/big/big_rs.pst";
 
 struct Sc {
     name: &'static str,
@@ -20,6 +24,7 @@ fn scenarios() -> Vec<Sc> {
     let new = |name, s: &str| Sc { name, base: None, script: format!("create,PST Lab;{s}") };
     let h2 = |name, s: &str| Sc { name, base: Some(H2), script: s.to_string() };
     let h1 = |name, s: &str| Sc { name, base: Some(H1), script: s.to_string() };
+    let big = |name, s: &str| Sc { name, base: Some(BIG), script: s.to_string() };
     vec![
         new("new_empty", "dump;check"),
         new("new_folders", "fcreate,ipm,Projects;fcreate,last,Sub A;fcreate,p:Projects,Sub B,IPF.Note;frename,p:Projects/Sub B,Sub B2;fmove,p:Projects/Sub A,ipm;fcreate,ipm,projects;fprot,ipm;fprot,p:Projects;dump;check"),
@@ -34,6 +39,22 @@ fn scenarios() -> Vec<Sc> {
         h2("h2_folders", "fcreate,ipm,Lab F;fcreate,last,Inner;frename,p:Lab F,Lab G;fmove,p:Lab G/Inner,ipm;frename,p:Deleted Items,Nope;fdelete,p:Amex;fprot,p:Amex;fprot,p:Deleted Items;fdelete,p:Lab G;fpurge,p:Inner;dump;check"),
         h1("h1_check", "fix,0;check"),
         h1("h1_fix", "fix,1;fix,0;check"),
+        big("big_check", "ro;dump;fix,0;check"),
+        // messages from the start (h1 copy 1), the middle (h1 copy 3, h2 copy) and the end (h1 copy 4, past 8 GB) of the file.
+        // Its final check shows 116 idmap problems in BOTH engines, expected: OPST_TEST_RANDOM restarts the same ID stream in every
+        // process, and the big file was built in two earlier processes, so new IDs repeat old ones. With real random IDs the same
+        // script checks clean in both engines (scripts/big_realrand.sh).
+        big(
+            "big_ops",
+            concat!(
+                "fcreate,ipm,Lab;copy,p:Lab,m:p:h2 copy/Amex:0:20;copy,p:Lab,m:p:h1 copy 1/Amazon:0:20;",
+                "move,p:Lab,m:p:h1 copy 3/Amazon/Vine:0:10;copy,p:Lab,m:p:h1 copy 4/Amazon/Vine:0:20;",
+                "move,p:h1 copy 4,m:p:h1 copy 4/Read:0:30;delete,m:p:h1 copy 4/Banks:0:10;",
+                "state,0,2,m:p:Lab:0:15;delete,m:p:Lab:0:5;purge,m:p:Lab:0:3;import,p:Lab,5;",
+                "fdelete,p:h1 copy 2/Banks;fpurge,p:h1 copy 2/Comcast;frename,p:h2 copy,h2 renamed;fdelete,p:h1 copy 4/Hobbies;",
+                "fmove,p:h1 copy 2/Read,p:Lab;xcopy,F:/PSTWork/h2_orig.pst,p:Lab,m:p:Sent:0:50;fix,1;reopen;dump;check",
+            ),
+        ),
     ]
 }
 
@@ -99,7 +120,9 @@ fn main() {
     let filter = std::env::args().nth(1).unwrap_or_default();
     std::fs::create_dir_all(WORK).unwrap();
     let mut fails = 0;
-    for sc in scenarios().into_iter().filter(|s| s.name.contains(filter.as_str())) {
+    // the big_ scenarios run only when the filter asks for them
+    let wanted = |s: &Sc| s.name.contains(filter.as_str()) && (!s.name.starts_with("big_") || filter.starts_with("big"));
+    for sc in scenarios().into_iter().filter(wanted) {
         let fc = PathBuf::from(format!("{WORK}/{}_c.pst", sc.name));
         let fr = PathBuf::from(format!("{WORK}/{}_rs.pst", sc.name));
         for f in [&fc, &fr] {

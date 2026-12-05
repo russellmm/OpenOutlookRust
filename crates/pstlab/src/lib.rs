@@ -15,6 +15,7 @@
 //! | `state` | read (-1 / 0 / 1), flag (-1 / 0 / 1 / 2), messages |
 //! | `import` | folder, count (synthesized messages: recipients incl. Bcc, HTML + text, an attachment) |
 //! | `xcopy` | source PST path, destination folder, messages (messages are resolved in the source) |
+//! | `xtree` | source PST path, destination parent folder, name: a new folder `name` gets the source's whole IPM folder tree, every message copied (one `copy_messages_to` per folder) |
 //! | `fix` | 0 (count) / 1 (repair) |
 //! | `check` | – |
 //! | `reopen` | – (closes and opens the file again) |
@@ -317,6 +318,52 @@ macro_rules! runner {
                             new_msgs = v.clone();
                         }
                         out!(r);
+                    }
+                    "xtree" => {
+                        let src = match Pst::open($conv(a.get(1).copied().unwrap_or("")), false) {
+                            Ok(s) => s,
+                            Err(e) => {
+                                log.push(format!("{op} -> source Err({})", $code(&e)));
+                                continue;
+                            }
+                        };
+                        let parent = f!(2);
+                        let top = match p.folder_create(parent, a.get(3).copied().unwrap_or("Copy"), None) {
+                            Ok(n) => n,
+                            Err(e) => {
+                                log.push(format!("{op} -> Err({})", $code(&e)));
+                                continue;
+                            }
+                        };
+                        let (mut nf, mut nm, mut errs) = (0usize, 0usize, 0usize);
+                        let mut stack = vec![(src.ipm_root(), top, 0usize)];
+                        while let Some((sf, df, depth)) = stack.pop() {
+                            nf += 1;
+                            let rows: Vec<u32> = src.messages(sf).map(|v| v.into_iter().map(|r| r.nid).collect()).unwrap_or_default();
+                            if !rows.is_empty() {
+                                match src.copy_messages_to(&rows, p, df) {
+                                    Ok(v) => nm += v.len(),
+                                    Err(e) => {
+                                        errs += 1;
+                                        log.push(format!("    folder 0x{sf:x}: {} messages -> Err({})", rows.len(), $code(&e)));
+                                    }
+                                }
+                            }
+                            if depth >= 40 {
+                                continue;
+                            }
+                            let Ok(kids) = src.folder_children(sf) else { continue };
+                            for k in kids.into_iter().rev() {
+                                match p.folder_create(df, &k.name, None) {
+                                    Ok(n) => stack.push((k.nid, n, depth + 1)),
+                                    Err(e) => {
+                                        errs += 1;
+                                        log.push(format!("    folder {:?}: create -> Err({})", k.name, $code(&e)));
+                                    }
+                                }
+                            }
+                        }
+                        log.push(format!("{op} -> Ok({nf} folders, {nm} messages, {errs} errors)"));
                     }
                     "fix" => {
                         let apply = a.get(1).is_some_and(|s| *s == "1");

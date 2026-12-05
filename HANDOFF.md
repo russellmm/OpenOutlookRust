@@ -253,6 +253,17 @@ The Docker build runs:
   - My earlier misreading: the cross-PST copy's `count=0` line was IPM_COMMON_VIEWS. The copied folder shows `count=2 rows=2`, which is correct.
 - **Speed (release, h1 2.8 GB, read-only):** dump 0.19 s C vs 0.17 s Rust, check 3.47 s vs 3.48 s, fix count 2.73 s vs 2.72 s. The same.
 - After the reader fix: `pstdiff` 13/13 byte-identical, clippy clean.
+- **>8 GB PST (2026-12-05), `F:\PSTWorkigig_rs.pst`, 10,345,260,032 bytes (read-only base):**
+  - Contents: h1 three times, h2, then h1 a fourth time; 58,345 messages in 185 copied folders.
+  - Built with the new script op `xtree` (re-creates a source PST's IPM folder tree and copies every message, one `copy_messages_to` per folder). Scripts: `crates/pstlab/scripts/big_build.sh` (~27 min per engine) and `big_grow.sh` (~17 min per engine).
+  - **Both engines built byte-identical 10.3 GB files with identical logs** (`big_c.pst` = `big_rs.pst`).
+  - `pstdiff big` (only runs when asked by name), both PASS with logs and files byte-identical:
+    - `big_check` (dump, fix count, check; 73 s): 0 problems; 57,645 messages, 239,452 data-tree blocks, 12,175 attachments.
+    - `big_ops` (181 s): copy/move/delete/state/purge/import/folder ops on messages from the start, middle and **past 8 GB** of the file, an xcopy from h2, fix, reopen, check.
+  - `big_ops`' final check shows 116 idmap (duplicate ID) problems in BOTH engines. That's expected: `OPST_TEST_RANDOM` restarts the same ID stream in every process, and the big file was built in two earlier processes.
+  - With real random IDs (`scripts/big_realrand.sh` → `F:\PSTWorkigeal_{rs,c}.pst`), all 20 operations succeed in both engines, and each result checks with 0 problems, also when checked by the other engine.
+  - Possible improvement (both engines): `check` reports duplicate IDs but `fix` has no rule to repair them.
+  - ScanPST (`C:\Program Files\Microsoft Officeoot\Office16\SCANPST.EXE`, GUI only) on the big files: still to do, as the user's final test.
 - Build: `cargo build --release -p pstlab --features gui` gives `target/release/{pstop,pstdiff,pstlab}.exe`.
 
 **Next steps:**
