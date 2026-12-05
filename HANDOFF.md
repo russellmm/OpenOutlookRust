@@ -228,7 +228,7 @@ The Docker build runs:
   - Then the C engine on the Rust-edited file: Check reads it cleanly (only 1 leftover stale-FMap issue; the Rust writes had refreshed the other 3 pages) → Fix (repair) → 0 problems, 2800 messages (2793 + 2 + 5).
   - Back to Rust: Check 0 problems → create `F:\PSTWork\lab_other.pst` and xcopy 2 messages into it (2 rows) → folder delete of Lab: Test (moved under Deleted Items) → rename of Deleted Items refused (Err -8).
   - GUI fixes from it: the flag column shows `F`/`C` (the font had no ⚑/✔ glyphs), and the folder list no longer shrinks to a narrow column.
-  - Computer-use note: when the window is maximized, the right-hand action panel ignores clicks. Something invisible covers the right edge of the screen; it's not a pstlab bug. Use the restored (non-maximized) window.
+  - Computer-use note: clicks on the right side of a maximized window landed on the Claude Code window, which sits in the upper right corner. Screenshots hide it because it isn't an allowed app. It's not a pstlab bug: keep the pstlab window clear of it.
 - **Clippy: 27 → 0 warnings** (`cargo clippy -p openpst-rs -p pstlab --all-features --all-targets`).
   - Changes: is_multiple_of, as_chunks, sort_by_key, iterator loops, merged identical `if` arms in rtf.rs, the `BthCb` alias (ltp.rs) and the `AttList` alias (msg.rs), and an allow for too_many_arguments on `repoint_rec` and for only_used_in_recursion on `rtf walk`.
   - The 8 unused items are marked `#[allow(dead_code)]` for now; delete whichever are still unused after the app swap: `edit::put_bytes`, `copy_row`, `ltp::value_lossy`, `i64`, `ndb::store_cp`, `npm::count`, `subnids`, `rtf::html_to_text_raw`, `wr::has_pending`.
