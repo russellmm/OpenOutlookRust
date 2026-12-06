@@ -11,12 +11,12 @@ BIN="target/release/openoutlook-desktop"
 echo "=== Direct DT_NEEDED ==="
 readelf -d "$BIN" | grep NEEDED
 
-echo "=== OpenPST static link check ==="
+echo "=== PST engine check ==="
 if ldd "$BIN" | grep -iq openpst; then
-  echo "ERROR: libopenpst is dynamically linked!"
+  echo "ERROR: a libopenpst shared library is linked (the app uses the pure-Rust openpst-rs engine)!"
   exit 1
 fi
-echo "PASS: libopenpst is statically linked (zero libopenpst.so dependency)"
+echo "PASS: no libopenpst shared library (pure-Rust openpst-rs engine)"
 
 echo "=== Zero OpenSSL runtime dependency check ==="
 if ldd "$BIN" | grep -iqE 'libssl|libcrypto'; then
@@ -51,7 +51,7 @@ cp apps/desktop/src-tauri/icons/icon.png       "$PKG_DIR/usr/share/icons/hicolor
 cat > "$PKG_DIR/usr/share/applications/openoutlook-rust.desktop" <<'EOF'
 [Desktop Entry]
 Name=OpenOutlook
-Comment=OpenOutlook — Rust + statically linked openpst desktop mail client
+Comment=OpenOutlook — Rust desktop mail client (pure-Rust openpst-rs PST engine)
 Exec=/usr/bin/openoutlook-desktop
 Icon=openoutlook-desktop
 Terminal=false
@@ -72,8 +72,8 @@ Installed-Size: ${INSTALLED_SIZE}
 Maintainer: OpenOutlook Contributors <dev@openoutlook.local>
 Depends: libwebkit2gtk-4.1-0, libgtk-3-0t64 | libgtk-3-0, libcairo2, libgdk-pixbuf-2.0-0, libglib2.0-0t64 | libglib2.0-0, libpango-1.0-0, libsoup-3.0-0, libjavascriptcoregtk-4.1-0, libdbus-1-3
 Recommends: libayatana-appindicator3-1 | libappindicator3-1
-Description: OpenOutlookRust Tauri v2 + openpst desktop client
- Rust + statically linked C11 openpst + Tauri v2 desktop mail client
+Description: OpenOutlookRust Tauri v2 + openpst-rs desktop client
+ Rust (pure-Rust openpst-rs PST engine) + Tauri v2 desktop mail client
  with sandboxed WebKitGTK HTML reading pane, custom oo-img URI scheme,
  multi-window WYSIWYG compose, and OS Secret Service integration.
 EOF

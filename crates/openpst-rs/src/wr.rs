@@ -314,11 +314,6 @@ impl Opw {
         Ok(v)
     }
 
-    #[allow(dead_code)]
-    pub fn has_pending(&self) -> bool {
-        !self.ov.is_empty()
-    }
-
     // ---- allocation maps --------------------------------------------------------------------------------------------------
 
     fn cap_secs(&mut self, need: usize) {

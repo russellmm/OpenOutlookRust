@@ -1,10 +1,10 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
-**Last Updated:** 2026-12-04  
-**Current Version:** `v0.1.7 (Rev 27)`  
+**Last Updated:** 2026-12-05  
+**Current Version:** `v0.1.9 (Rev 32)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
-**Built Linux Package:** `dist/openoutlook-rust_0.1.8_amd64.deb` (7.1 MB, gitignored)  
+**Built Linux Package:** `dist/openoutlook-rust_0.1.9_amd64.deb` (7.1 MB, gitignored)  
 **Windows 11 Standalone Build:** `scripts/build-windows-docker.sh` → `dist/windows-x64/` (`OpenOutlook.exe` + `WebView2Loader.dll` + `openoutlook-oauth.json`)
 
 ---
@@ -44,7 +44,7 @@ The Docker build runs:
 5. `.deb` packaging to `dist/openoutlook-rust_0.1.8_amd64.deb`
 6. Automatic in-place upgrade via `scripts/install-linux-user.sh` → `~/.local/bin/openoutlook-desktop` + Apps menu shortcut
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `27`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `32`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -201,7 +201,7 @@ The Docker build runs:
 - **Checked:** workspace tests + clippy (Windows), WSL tests + release + `.deb`; live app on Windows shows date groups, local times, From sort and folder order correctly.
 - **Builds:** Windows MSVC exe in `C:\StandAlone\OpenOutlookRust\OpenOutlook.exe` (0.1.8); Linux `dist/openoutlook-rust_0.1.8_amd64.deb` built natively in WSL (Ubuntu 26.04). The Docker builder image is not present on this PC.
 
-### IN PROGRESS — C `openpst` engine → pure Rust crate `crates/openpst-rs` (committed, NOT yet wired into the app; as of 2026-12-05 — testing complete, resume at "Next steps")
+### DONE — C `openpst` engine → pure Rust crate `crates/openpst-rs` (in the app since `v0.1.9`, `Rev 32`, 2026-12-05; see "App swap" below)
 **The request:** port the whole C engine to Rust. Before it goes into the app: build a differential test suite and a simple test GUI that exercise move / delete / create PST / copy / folder operations on **copies** of `PST_Test/*.pst` (never touch the originals; scratch copies go in `F:\PSTWork`). ScanPST flags errors in both test files: check that the C engine catches and fixes them, and that the Rust engine does too.
 
 **Done:**
@@ -281,12 +281,18 @@ The Docker build runs:
   - **big_rescan result (2026-12-05), the original failing recipe with the fixed engines:** build + grow byte-identical across engines (10,345,260,032 bytes), big_ops 0 errors in both, cross-engine checks 0. ScanPST (headless): `scan_big.pst` (before the ops) NO_ERRORS, 190 folders / 57,645 items; `real_rs.pst` and `real_c.pst` (after the ops) NO_ERRORS, 190 / 57,466 (the same counts as the user's failing scan); 0 flagged lines in all three, so no "Deleting SDO". The 8 attachment-row errors and the SDO note are both gone.
 - Build: `cargo build --release -p pstlab --features gui` gives `target/release/{pstop,pstdiff,pstlab}.exe`.
 
+**App swap (`v0.1.9`, `Rev 32`, 2026-12-05):**
+- `apps/desktop/src-tauri`, `oo-mirror` and `oo-junk` now depend on `openpst-rs`; the app no longer links the C engine (`cargo tree -p openoutlook-desktop` shows only `openpst-rs` + `openpst-text`). `openpst` / `openpst-sys` / `native/openpst` stay in the workspace for `pstlab`/`pstdiff` and as the reference engine.
+- API adjustments: `Pst::open`, `create`, `create_ex` take `impl AsRef<Path>` (UTF-8 only, else `Kind::Arg`); `verify()` returns `VerifyReport` with `.text` (serde-skipped), and `VerifyReport` is `Serialize`; `html_to_text` takes bytes; `display_name()` returns `&str`. `PstLock` moved from the wrapper crate to `oo-mirror::lock` (error `MirrorError::Locked{path,detail}`). The app's `OpenStore::RawPst` holds `Box<Pst>` (the Rust `Pst` is ~760 bytes).
+- Dead code removed from `openpst-rs` (no `allow(dead_code)` left). `openpst-sys` ABI test updated: `opst_fix_report` is 48 bytes (R14's `id_conflicts`).
+- Labels: About/status bar say `openpst-rs <ver> (Rust engine)`; the sample PST, the deb description and the .desktop comment no longer say C11/statically linked. `build-linux-deb.sh`'s check now verifies no libopenpst shared library is linked.
+- Verified: clippy 0 warnings (workspace, all targets); `cargo test --workspace` (24 suites); pstdiff 14/14 byte-identical; pstlab headless GUI tests 6/6 (`--include-ignored`); new ignored app test `real_pst_reads_through_app_paths` (`OO_TEST_PST`, default `F:/PSTWork/h2_orig.pst`) runs the app's folder tree, message list, body extraction, EML build, check and verify over every message: h2 2,793 messages, h1 13,713 (2 over the 25 MB EML cap, skipped), verify 0 problems on both (check reports each file's own 1 problem, same as the C engine).
+- Builds: Windows `C:\StandAlone\OpenOutlookRust\OpenOutlook.exe` (0.1.9); Linux `dist/openoutlook-rust_0.1.9_amd64.deb` (WSL; the build copy needs `chmod -R u+rwX` after rsync because drvfs files can show mode 000).
+
 **Next steps:**
-1. ~~Click through PST Lab~~ done. ~~Clippy cleanup~~ done (dead code still to remove after the swap). ~~Headless GUI tests~~ done (3/3 pass). **The Rust engine is fully tested; the user is to confirm before the app swap.**
-2. ~~ScanPST on the rebuilt >8 GB files~~ done: all clean (see "big_rescan result" above). Optional: ScanPST GUI check of `F:\PSTWork\h1_c.pst` (fixed by the C engine) and of a Rust-fixed copy.
-3. **Resume here:** swap `openpst` → `openpst-rs` in the app (`apps/desktop/src-tauri`, `oo-*` users of the `openpst` crate). The API is the same, except `Pst::open`/`create` take `&str` instead of `&Path` and the error type differs (`openpst_rs::Error{kind,message}`; there is no `Locked` variant, since `PstLock` lives in the wrapper crate). Keep `openpst-sys`/the C engine buildable for the diff tests.
-   Then remove the dead code that is still unused and re-run `pstdiff` (it must stay 14/14).
-4. Bump the version, build Windows + Linux (WSL), copy the exe to `C:\StandAlone\OpenOutlookRust`, then commit and push.
+1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).
+2. Known limit (pre-existing): `transfer_messages` builds every message's fallback MIME with the Gmail builder (25 MB cap) before knowing the destination, and one oversize message fails the whole batch, even to Hotmail (Graph import cap in code: 35 MB).
+3. Phase F (below).
 
 ---
 

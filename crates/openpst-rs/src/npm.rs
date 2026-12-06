@@ -90,11 +90,6 @@ impl NameMap {
         Ok(m)
     }
 
-    #[allow(dead_code)]
-    pub fn count(&self) -> usize {
-        self.ent.len()
-    }
-
     fn guid_of(&self, wg: u16) -> Option<[u8; 16]> {
         let gi = (wg >> 1) as usize;
         match gi {
@@ -191,12 +186,6 @@ impl NameMap {
         self.ent.push(NmEnt { dw, wg, idx });
         self.dirty = true;
         Ok(0x8000 + idx as u32)
-    }
-
-    /// Subnode ids of the name map's streams (for the NID high-water marks).
-    #[allow(dead_code)]
-    pub fn subnids(&self) -> Vec<u32> {
-        self.subs.iter().map(|s| s.1).collect()
     }
 }
 

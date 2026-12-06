@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use openpst::Pst;
+use openpst_rs::Pst;
 
 use crate::lists::{JunkLists, Result, normalize_domain};
 

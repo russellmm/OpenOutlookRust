@@ -3257,7 +3257,7 @@ function openAboutModal() {
     document.getElementById("about-ver").textContent = env.app_version;
     document.getElementById("about-rev").textContent = `Rev ${env.build_revision}`;
     document.getElementById("about-time").textContent = env.build_timestamp || "—";
-    document.getElementById("about-openpst").textContent = `openpst ${env.openpst_version} (statically linked)`;
+    document.getElementById("about-openpst").textContent = `openpst-rs ${env.openpst_version} (Rust engine)`;
     document.getElementById("about-platform").textContent = `${env.os} / ${env.arch}`;
     document.getElementById("about-session").textContent = env.xdg_session_type
       ? `${env.xdg_session_type}${env.wayland_display ? ` (${env.wayland_display})` : ""}`
@@ -3278,7 +3278,7 @@ elAboutModal.addEventListener("click", (e) => {
 document.getElementById("btn-about-copy").addEventListener("click", async () => {
   const env = cachedEnvInfo;
   if (!env) return;
-  const text = `OpenOutlook v${env.app_version} (Rev ${env.build_revision}) | Built ${env.build_timestamp} | openpst ${env.openpst_version} | ${env.os}/${env.arch} (${env.xdg_session_type || "native"})`;
+  const text = `OpenOutlook v${env.app_version} (Rev ${env.build_revision}) | Built ${env.build_timestamp} | openpst-rs ${env.openpst_version} | ${env.os}/${env.arch} (${env.xdg_session_type || "native"})`;
   try {
     await navigator.clipboard.writeText(text);
     setStatus("Copied version info to clipboard.");
@@ -3812,7 +3812,7 @@ async function bootApp() {
   try {
     const env = await invoke("get_env_info");
     cachedEnvInfo = env;
-    elBadgeEnv.textContent = `v${env.app_version} (Rev ${env.build_revision}) · ${env.os}/${env.arch} · openpst ${env.openpst_version} · ${env.xdg_session_type || "native"}`;
+    elBadgeEnv.textContent = `v${env.app_version} (Rev ${env.build_revision}) · ${env.os}/${env.arch} · openpst-rs ${env.openpst_version} · ${env.xdg_session_type || "native"}`;
   } catch (_) {}
 
   await setupListeners();
@@ -4741,7 +4741,7 @@ function refreshOfficeAccountPage() {
     }
     if (detEl) {
       detEl.textContent =
-        `Built ${cachedEnvInfo.build_timestamp || "—"} · openpst ${cachedEnvInfo.openpst_version} (statically linked) · ${cachedEnvInfo.os}/${cachedEnvInfo.arch} (${cachedEnvInfo.xdg_session_type || "native"})`;
+        `Built ${cachedEnvInfo.build_timestamp || "—"} · openpst-rs ${cachedEnvInfo.openpst_version} (Rust engine) · ${cachedEnvInfo.os}/${cachedEnvInfo.arch} (${cachedEnvInfo.xdg_session_type || "native"})`;
     }
   }
 }
@@ -5419,7 +5419,7 @@ const OPT_PLACEHOLDER_LABELS = {
   accessibility: ["Accessibility", "High-contrast theme and interface text scaling are available today under the General category."],
   ribbon: ["Customize Ribbon", "Ribbon layout customization is planned for a future update."],
   qat: ["Quick Access Toolbar", "The Quick Access Toolbar currently provides Send/Receive All Folders (F9), New Email (Ctrl+N), and Delete (Del). Customization is planned for a future update."],
-  addins: ["Add-ins", "OpenOutlook uses native compiled Rust crates and statically linked openpst instead of COM/VSTO add-ins."],
+  addins: ["Add-ins", "OpenOutlook uses native compiled Rust crates (including the openpst-rs PST engine) instead of COM/VSTO add-ins."],
 };
 
 function setOptFeedback(msg) {

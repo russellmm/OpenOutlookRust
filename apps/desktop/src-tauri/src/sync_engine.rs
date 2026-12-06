@@ -992,7 +992,7 @@ pub async fn load_more_folder_messages_remote(
             .iter()
             .filter_map(|r| {
                 let ft = if r.received > 0 { r.received } else { r.sent };
-                let u = openpst::filetime_to_unix(ft);
+                let u = openpst_rs::filetime_to_unix(ft);
                 if u > 0 { Some(u) } else { None }
             })
             .min()
@@ -1685,5 +1685,5 @@ pub async fn refresh_inbox_remote(
 
 pub(crate) fn unix_to_iso_utc(unix_secs: i64) -> String {
     let ft = oo_mirror::unix_to_filetime(unix_secs.max(0));
-    openpst::filetime_to_iso(ft).unwrap_or_else(|| "2026-01-01T00:00:00Z".into())
+    openpst_rs::filetime_to_iso(ft).unwrap_or_else(|| "2026-01-01T00:00:00Z".into())
 }

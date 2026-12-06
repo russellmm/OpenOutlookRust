@@ -283,11 +283,12 @@ pub(crate) fn create_file(path: &str, display_name: &str, top_name: Option<&str>
 
 impl Pst {
     /// Creates a new empty PST (the file must not exist) and opens it for writing.
-    pub fn create(path: &str, display_name: &str) -> Result<Pst> {
+    pub fn create(path: impl AsRef<std::path::Path>, display_name: &str) -> Result<Pst> {
         Pst::create_ex(path, display_name, None)
     }
 
-    pub fn create_ex(path: &str, display_name: &str, top_folder_name: Option<&str>) -> Result<Pst> {
+    pub fn create_ex(path: impl AsRef<std::path::Path>, display_name: &str, top_folder_name: Option<&str>) -> Result<Pst> {
+        let path = crate::util::path_str(path.as_ref())?;
         create_file(path, display_name, top_folder_name)?;
         Pst::open(path, true)
     }

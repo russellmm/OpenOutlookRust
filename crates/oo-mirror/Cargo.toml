@@ -7,7 +7,7 @@ description = "Local-first PST + SQLite offline mailbox mirror and optimistic sy
 
 [dependencies]
 oo-domain = { workspace = true }
-openpst = { workspace = true }
+openpst-rs = { workspace = true }
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

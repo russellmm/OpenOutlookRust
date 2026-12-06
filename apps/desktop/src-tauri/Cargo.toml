@@ -3,13 +3,13 @@ name = "openoutlook-desktop"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "OpenOutlookRust Tauri v2 + openpst desktop application"
+description = "OpenOutlookRust Tauri v2 + openpst-rs desktop application"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-openpst = { workspace = true }
+openpst-rs = { workspace = true }
 oo-html = { workspace = true }
 oo-domain = { workspace = true }
 oo-auth = { workspace = true }

@@ -1,8 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use oo_domain::{FlagStatus, FolderRole, ensure_private_dir};
-use openpst::{
-    CheckReport, ImportAttachment, ImportMessage, ImportRecipient, Pst, PstLock,
+use crate::lock::PstLock;
+use openpst_rs::{
+    CheckReport, ImportAttachment, ImportMessage, ImportRecipient, Pst,
 };
 
 use crate::error::{MirrorError, Result};

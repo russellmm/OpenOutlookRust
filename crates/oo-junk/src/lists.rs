@@ -19,7 +19,7 @@ pub enum JunkError {
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
     #[error("PST/OST read error: {0}")]
-    Pst(#[from] openpst::Error),
+    Pst(#[from] openpst_rs::Error),
 }
 
 pub type Result<T> = std::result::Result<T, JunkError>;

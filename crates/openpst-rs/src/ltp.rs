@@ -170,13 +170,6 @@ impl Pc {
         self.resolve(p, &pr).ok().map(|d| (pr.ptype, d))
     }
 
-    #[allow(dead_code)] // kept for the app swap; remove if still unused
-    /// Like [`Pc::value`] but an unresolvable value is empty (C: op_pc_value's result ignored).
-    pub fn value_lossy(&self, p: &Pst, pid: u16) -> Option<(u16, Cow<'_, [u8]>)> {
-        let pr = *self.find(pid)?;
-        Some((pr.ptype, self.resolve(p, &pr).unwrap_or(Cow::Borrowed(&[]))))
-    }
-
     pub fn str(&self, p: &Pst, pid: u16, cp: u32) -> Option<String> {
         let (t, d) = self.value(p, pid)?;
         value_to_utf8(t, &d, cp)

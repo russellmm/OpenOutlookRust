@@ -37,7 +37,7 @@ use oo_junk::{
     import_junk_lists_from_ost_readonly, import_legacy_cleaner_file, read_cleaner_log,
 };
 use oo_mirror::{AccountMirror, MappedMessage};
-use openpst::{
+use openpst_rs::{
     AttachmentInfo, CheckReport, FixReport, FolderInfo, ImportAttachment, ImportMessage,
     ImportRecipient, MsgRow, Pst, SearchHit, SearchOptions, VerifyReport,
 };
@@ -139,9 +139,9 @@ impl Drop for SamplePstCleanup {
 
 enum OpenStore {
     RawPst {
-        // Field order matters: `pst` drops first (calling `opst_close`), then `_cleanup` deletes
+        // Field order matters: `pst` drops first (closing the file), then `_cleanup` deletes
         // the temporary sample file if `is_sample` is true.
-        pst: Pst,
+        pst: Box<Pst>,
         is_sample: bool,
         allow_editing: bool,
         _cleanup: SamplePstCleanup,
@@ -796,7 +796,7 @@ fn get_env_info(state: State<'_, AppState>) -> EnvInfo {
         build_timestamp: env!("OO_BUILD_TIMESTAMP").to_string(),
         os: std::env::consts::OS.to_string(),
         arch: std::env::consts::ARCH.to_string(),
-        openpst_version: openpst::version().to_string(),
+        openpst_version: openpst_rs::version().to_string(),
         image_scheme_origin: image_scheme_origin().to_string(),
         xdg_session_type: std::env::var("XDG_SESSION_TYPE").ok(),
         wayland_display: std::env::var("WAYLAND_DISPLAY").ok(),
@@ -1154,7 +1154,7 @@ fn mount_all_stores(
             Pst::open(&pb, false).map(|p| (p, false))
         };
         if let Ok((pst, allow_editing)) = opened {
-            let name = pst.display_name();
+            let name = pst.display_name().to_string();
             let display_name = if name.trim().is_empty() {
                 pb.file_name()
                     .map(|n| n.to_string_lossy().into_owned())
@@ -1169,7 +1169,7 @@ fn mount_all_stores(
                     path: pb.display().to_string(),
                     kind: "pst".into(),
                     store: OpenStore::RawPst {
-                        pst,
+                        pst: Box::new(pst),
                         is_sample: false,
                         allow_editing,
                         _cleanup: SamplePstCleanup(None),
@@ -2404,7 +2404,7 @@ fn store_own_email(entry: &MountedStore) -> Option<&str> {
 #[allow(clippy::too_many_arguments)]
 fn evaluate_pst_message(
     engine: &JunkEngine,
-    msg: &openpst::Message<'_>,
+    msg: &openpst_rs::Message<'_>,
     flag_status: i32,
     own_address: Option<&str>,
     rules: &JunkRuleOptions,
@@ -3052,7 +3052,7 @@ fn open_external_url(url: String, app: AppHandle) -> Result<(), String> {
 fn create_sample_pst(state: State<'_, AppState>) -> Result<StoreSummary, String> {
     let (path, pst) = sample_pst::create_spike_sample_pst().map_err(|e| e.to_string())?;
     let sid = "sample".to_string();
-    let display_name = pst.display_name();
+    let display_name = pst.display_name().to_string();
     let summary = StoreSummary {
         store_id: sid.clone(),
         path: path.display().to_string(),
@@ -3070,7 +3070,7 @@ fn create_sample_pst(state: State<'_, AppState>) -> Result<StoreSummary, String>
             path: path.display().to_string(),
             kind: "sample".into(),
             store: OpenStore::RawPst {
-                pst,
+                pst: Box::new(pst),
                 is_sample: true,
                 allow_editing: true,
                 _cleanup: SamplePstCleanup(Some(path)),
@@ -3089,7 +3089,7 @@ fn open_pst_readonly(path: String, state: State<'_, AppState>) -> Result<StoreSu
     // Always open user-selected PSTs strictly READ-ONLY so real files are never touched.
     // Mounted alongside all existing mailboxes (never closes your email accounts!).
     let pst = Pst::open(&pb, false).map_err(|e| e.to_string())?;
-    let raw_name = pst.display_name();
+    let raw_name = pst.display_name().to_string();
     let display_name = if raw_name.trim().is_empty() {
         pb.file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -3115,7 +3115,7 @@ fn open_pst_readonly(path: String, state: State<'_, AppState>) -> Result<StoreSu
             path: pb.display().to_string(),
             kind: "pst".into(),
             store: OpenStore::RawPst {
-                pst,
+                pst: Box::new(pst),
                 is_sample: false,
                 allow_editing: false,
                 _cleanup: SamplePstCleanup(None),
@@ -3314,7 +3314,7 @@ fn create_new_pst(
             path: pb.display().to_string(),
             kind: "pst".into(),
             store: OpenStore::RawPst {
-                pst,
+                pst: Box::new(pst),
                 is_sample: false,
                 allow_editing: true,
                 _cleanup: SamplePstCleanup(None),
@@ -3410,7 +3410,7 @@ fn set_pst_editable_mode(
                                 path: path_str,
                                 kind: "pst".into(),
                                 store: OpenStore::RawPst {
-                                    pst: ro,
+                                    pst: Box::new(ro),
                                     is_sample: false,
                                     allow_editing: false,
                                     _cleanup: SamplePstCleanup(None),
@@ -3435,7 +3435,7 @@ fn set_pst_editable_mode(
                     path: path_str,
                     kind: "pst".into(),
                     store: OpenStore::RawPst {
-                        pst,
+                        pst: Box::new(pst),
                         is_sample: false,
                         allow_editing,
                         _cleanup: SamplePstCleanup(None),
@@ -3468,7 +3468,7 @@ fn set_pst_editable_mode(
                         path: path_str,
                         kind: "pst".into(),
                         store: OpenStore::RawPst {
-                            pst: ro,
+                            pst: Box::new(ro),
                             is_sample: false,
                             allow_editing: false,
                             _cleanup: SamplePstCleanup(None),
@@ -3542,7 +3542,8 @@ async fn repair_pst_store(
             None
         };
         let (check, check_text) = store.pst().check().map_err(|e| e.to_string())?;
-        let (verify, verify_text) = store.pst().verify().map_err(|e| e.to_string())?;
+        let verify = store.pst().verify().map_err(|e| e.to_string())?;
+        let verify_text = verify.text.clone();
         Ok(PstRepairReport {
             store_name,
             applied: apply,
@@ -3567,7 +3568,7 @@ fn build_folder_tree(
     parent: u32,
     depth: usize,
     mapped_mirror_names: Option<&HashMap<u32, String>>,
-) -> Result<Vec<FolderNode>, openpst::Error> {
+) -> Result<Vec<FolderNode>, openpst_rs::Error> {
     if depth > 16 {
         return Ok(Vec::new());
     }
@@ -3689,7 +3690,8 @@ async fn check_pst_health(
         let reg = lock_recover(&stores_arc);
         let store = reg.get(store_id.as_deref())?;
         let (check, check_text) = store.pst().check().map_err(|e| e.to_string())?;
-        let (verify, verify_text) = store.pst().verify().map_err(|e| e.to_string())?;
+        let verify = store.pst().verify().map_err(|e| e.to_string())?;
+        let verify_text = verify.text.clone();
         Ok(PstHealthReport {
             check,
             verify,
@@ -3871,8 +3873,8 @@ async fn read_message(
             importance: msg.i64_prop(0x0017, 1) as i32,
             is_flagged: msg.i64_prop(0x1090, 0) == 2,
             own_address,
-            sent_iso: openpst::filetime_to_iso(msg.sent()),
-            received_iso: openpst::filetime_to_iso(msg.received()),
+            sent_iso: openpst_rs::filetime_to_iso(msg.sent()),
+            received_iso: openpst_rs::filetime_to_iso(msg.received()),
             attachments,
             html_opt: msg.html_body(),
             text_opt: msg.text_body(),
@@ -3993,7 +3995,7 @@ async fn read_message(
     let plain_text = payload
         .text_opt
         .filter(|t| !t.trim().is_empty())
-        .unwrap_or_else(|| openpst::html_to_text(&raw_html).unwrap_or_default());
+        .unwrap_or_else(|| openpst_rs::html_to_text(raw_html.as_bytes()).unwrap_or_default());
 
     lock_recover(&state.image_cache).insert(token, final_doc.served_images);
 
@@ -4057,7 +4059,7 @@ fn set_message_state(
                     ok: true,
                     simulated: false,
                     message: format!(
-                        "Updated {} message(s) via opst_msgs_set_state(read={read:?}, flag={flag:?}).",
+                        "Updated {} message(s) (read={read:?}, flag={flag:?}).",
                         msg_nids.len()
                     ),
                 }
@@ -4196,7 +4198,7 @@ fn move_message(
                     ok: true,
                     simulated: false,
                     message: format!(
-                        "Moved message NID 0x{msg_nid:X} to folder 0x{dest_folder_nid:X} via opst_msgs_move()."
+                        "Moved message NID 0x{msg_nid:X} to folder 0x{dest_folder_nid:X}."
                     ),
                 }
             }
@@ -4435,7 +4437,7 @@ fn reorder_child_folders(
     Ok(orders.orders.clone())
 }
 
-fn build_eml_bytes_from_pst_message(msg: &openpst::Message<'_>) -> Result<Vec<u8>, String> {
+fn build_eml_bytes_from_pst_message(msg: &openpst_rs::Message<'_>) -> Result<Vec<u8>, String> {
     let from_addr = if msg.sender_email().trim().is_empty() {
         "unknown@openoutlook.local".to_string()
     } else if msg.sender_name().trim().is_empty()
@@ -4869,7 +4871,7 @@ async fn transfer_messages(
         });
     }
 
-    // 3. CROSS-STORE FAST PATH: ANY SOURCE -> LOCAL WRITABLE PST (RawPst) via openpst::copy_messages_to
+    // 3. CROSS-STORE FAST PATH: ANY SOURCE -> LOCAL WRITABLE PST (RawPst) via openpst_rs::copy_messages_to
     if dst_acct_id.is_none() {
         let copied_nids: Vec<u32> = {
             let mut reg = lock_recover(&state.stores);
@@ -4995,7 +4997,7 @@ async fn transfer_messages(
             };
             let fallback_mime = build_eml_bytes_from_pst_message(&msg)?;
             let received_unix =
-                openpst::filetime_to_unix(if msg.received() > 0 { msg.received() } else { msg.sent() });
+                openpst_rs::filetime_to_unix(if msg.received() > 0 { msg.received() } else { msg.sent() });
             prepared.push(PreparedTransferMsg {
                 src_nid: nid,
                 src_remote_id,
@@ -5403,7 +5405,7 @@ fn seed_recent_recipients_from_pst(
         let Ok(msg) = pst.open_message(row.nid) else {
             continue;
         };
-        let ts = openpst::filetime_to_unix(if row.sent > 0 { row.sent } else { row.received });
+        let ts = openpst_rs::filetime_to_unix(if row.sent > 0 { row.sent } else { row.received });
         let when = if ts > 0 { ts } else { 1 };
         let mut got_recips = false;
         if let Ok(recips) = msg.recipients() {
@@ -5671,7 +5673,7 @@ fn inspect_attach_file(path: String) -> Result<ComposeAttachmentDto, String> {
 fn extract_regular_attachments_for_compose(
     store_id: &str,
     msg_nid: u32,
-    msg: &openpst::Message<'_>,
+    msg: &openpst_rs::Message<'_>,
 ) -> Vec<ComposeAttachmentDto> {
     let mut out = Vec::new();
     let Ok(atts) = msg.attachments() else {
@@ -5920,8 +5922,8 @@ fn load_reply_forward_data(
         .str_prop(0x1035)
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
-    let date_str = openpst::filetime_to_iso(msg.received())
-        .or_else(|| openpst::filetime_to_iso(msg.sent()))
+    let date_str = openpst_rs::filetime_to_iso(msg.received())
+        .or_else(|| openpst_rs::filetime_to_iso(msg.sent()))
         .unwrap_or_default();
 
     let (to, cc, subject) = match mode.as_str() {
@@ -6015,7 +6017,7 @@ fn load_reply_forward_data(
     })
 }
 
-fn extract_sanitizable_body(msg: &openpst::Message<'_>) -> (String, HashMap<String, Vec<u8>>) {
+fn extract_sanitizable_body(msg: &openpst_rs::Message<'_>) -> (String, HashMap<String, Vec<u8>>) {
     let raw_html = msg
         .html_body()
         .or_else(|| {
@@ -7009,8 +7011,8 @@ fn get_message_properties(
         sender_email: msg.sender_email(),
         to: msg.to(),
         cc: msg.cc(),
-        sent_iso: openpst::filetime_to_iso(msg.sent()),
-        received_iso: openpst::filetime_to_iso(msg.received()),
+        sent_iso: openpst_rs::filetime_to_iso(msg.sent()),
+        received_iso: openpst_rs::filetime_to_iso(msg.received()),
         message_class: msg.message_class(),
         internet_message_id: msg.str_prop(0x1035).unwrap_or_default(),
         importance: msg.i64_prop(0x0017, 1) as i32,
@@ -7937,6 +7939,56 @@ fn main() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod real_pst_tests {
+    use super::*;
+
+    fn walk(pst: &Pst, nodes: &[FolderNode], stats: &mut (usize, usize, usize, usize, usize)) {
+        for n in nodes {
+            stats.0 += 1;
+            for row in pst.messages(n.info.nid).expect("message list") {
+                let msg = pst.open_message(row.nid).expect("open message");
+                let (body, _images) = extract_sanitizable_body(&msg);
+                let eml = match build_eml_bytes_from_pst_message(&msg) {
+                    Ok(e) => e,
+                    Err(e) if e.contains("exceeds Gmail") => {
+                        stats.4 += 1; // the app's 25 MB upload limit, by design
+                        Vec::new()
+                    }
+                    Err(e) => panic!("eml for message 0x{:x}: {e}", row.nid),
+                };
+                let _ = openpst_rs::filetime_to_iso(msg.received());
+                stats.1 += 1;
+                stats.2 += body.len();
+                stats.3 += eml.len();
+            }
+            walk(pst, &n.children, stats);
+        }
+    }
+
+    /// Reads a real Outlook PST through the app's own code paths (folder tree, message list, body extraction, EML export,
+    /// check, verify), read-only. `cargo test -p openoutlook-desktop real_pst -- --ignored`, with OO_TEST_PST set to a
+    /// COPY of a PST (default F:/PSTWork/h2_orig.pst).
+    #[test]
+    #[ignore = "needs a real PST (OO_TEST_PST)"]
+    fn real_pst_reads_through_app_paths() {
+        let path = std::env::var("OO_TEST_PST").unwrap_or_else(|_| "F:/PSTWork/h2_orig.pst".into());
+        let pst = Pst::open(&path, false).expect("open read-only");
+        let tree = build_folder_tree(&pst, pst.ipm_root(), 0, None).expect("folder tree");
+        let mut stats = (0, 0, 0, 0, 0);
+        walk(&pst, &tree, &mut stats);
+        let (check, _) = pst.check().expect("check");
+        let verify = pst.verify().expect("verify");
+        eprintln!(
+            "folders {} messages {} body bytes {} eml bytes {} (over 25 MB: {}); check problems {}; verify problems {} (crc {}) over {} blocks",
+            stats.0, stats.1, stats.2, stats.3, stats.4, check.problems, verify.problems, verify.crc_errors, verify.blocks
+        );
+        // check problems are the file's own (h2_orig has 1, the C engine reports the same); reading must work regardless
+        assert!(stats.1 > 0);
+        assert_eq!(verify.problems, 0);
+    }
 }
 
 #[cfg(test)]

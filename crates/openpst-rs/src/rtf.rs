@@ -1367,11 +1367,6 @@ pub fn html_to_text(html: &[u8]) -> Result<String> {
     Ok(to_string(html_to_text_bytes(html)))
 }
 
-#[allow(dead_code)]
-pub(crate) fn html_to_text_raw(html: &[u8]) -> Vec<u8> {
-    html_to_text_bytes(html)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

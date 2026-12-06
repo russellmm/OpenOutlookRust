@@ -504,7 +504,7 @@ mod diag {
     #[test]
     #[ignore = "diagnostic; needs DIAG_PST and DIAG_NID"]
     fn attachment_table() {
-        let p = Pst::open(&std::env::var("DIAG_PST").unwrap(), false).unwrap();
+        let p = Pst::open(std::env::var("DIAG_PST").unwrap(), false).unwrap();
         let nid = u32::from_str_radix(std::env::var("DIAG_NID").unwrap().trim_start_matches("0x"), 16).unwrap();
         dump(&p, nid);
         if let Ok(src) = std::env::var("DIAG_FIND") {

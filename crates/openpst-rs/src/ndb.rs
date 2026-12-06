@@ -78,8 +78,6 @@ pub struct Pst {
     pub(crate) display_name: String,
     pub(crate) ipm_root: u32,
     pub(crate) deleted: u32,
-    #[allow(dead_code)]
-    pub(crate) store_cp: u32,
     pub(crate) writable: bool,
     /// the allocation maps were reconciled with the B-trees by an earlier committed transaction of this handle
     pub(crate) reconciled: bool,
@@ -364,7 +362,12 @@ impl Pst {
     }
 
     /// Opens a PST file. With `writable`, a leftover journal of an interrupted write is rolled back first.
-    pub fn open(path: &str, writable: bool) -> Result<Pst> {
+    /// Opens a PST file; `writable` opens it for editing (and first replays a pending journal). Paths must be valid UTF-8.
+    pub fn open(path: impl AsRef<std::path::Path>, writable: bool) -> Result<Pst> {
+        Pst::open_str(crate::util::path_str(path.as_ref())?, writable)
+    }
+
+    fn open_str(path: &str, writable: bool) -> Result<Pst> {
         let mut recovered = false;
         if writable {
             recovered = crate::wr::journal_recover(path)?;
@@ -386,7 +389,6 @@ impl Pst {
             display_name: String::new(),
             ipm_root: 0,
             deleted: 0,
-            store_cp: 0,
             writable,
             reconciled: false,
             recovered,
@@ -490,10 +492,12 @@ impl Drop for Pst {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct VerifyReport {
     pub blocks: u64,
     pub crc_errors: u64,
     pub problems: u64,
+    /// One line per problem (callers that serialize the report send this text separately).
+    #[serde(skip)]
     pub text: String,
 }

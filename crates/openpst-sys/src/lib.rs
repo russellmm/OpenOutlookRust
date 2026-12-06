@@ -505,7 +505,7 @@ mod abi_tests {
         assert_eq!(offset_of!(opst_import_msg, recipients), 88);
         assert_eq!(offset_of!(opst_import_msg, attachments), 104);
 
-        assert_eq!(size_of::<opst_fix_report>(), 44);
+        assert_eq!(size_of::<opst_fix_report>(), 48); // 12 x int32 (R14 added id_conflicts)
         assert_eq!(size_of::<opst_check_report>(), 44);
         assert_eq!(size_of::<opst_verify_report>(), 24);
     }

@@ -726,11 +726,6 @@ impl Opw {
         self.xblock(2, &subs, total as u32)
     }
 
-    #[allow(dead_code)]
-    pub fn put_bytes(&mut self, d: &[u8]) -> Result<u64> {
-        self.put_block_slices(&[d])
-    }
-
     /// Single SLBLOCK only; in stored order.
     pub fn subnodes(&self, bs: u64) -> Result<Vec<WSub>> {
         if bs == 0 {
@@ -936,11 +931,6 @@ impl Tctx {
             }
         }
         Ok(())
-    }
-    #[allow(dead_code)]
-    pub fn copy_row(&mut self, src: &Tctx, srow: usize, newid: u32) -> Result<()> {
-        let v = src.row_pidvals(srow);
-        self.add_by_pid(newid, &v)
     }
 }
 

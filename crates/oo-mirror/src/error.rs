@@ -4,7 +4,9 @@ use thiserror::Error;
 #[non_exhaustive]
 pub enum MirrorError {
     #[error("PST error: {0}")]
-    Pst(#[from] openpst::Error),
+    Pst(#[from] openpst_rs::Error),
+    #[error("PST lock file '{path}' is held ({detail})")]
+    Locked { path: String, detail: String },
     #[error("SQLite sync state error: {0}")]
     Sqlite(#[from] rusqlite::Error),
     #[error("I/O error: {0}")]

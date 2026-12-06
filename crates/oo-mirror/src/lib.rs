@@ -1,8 +1,10 @@
 pub mod error;
+pub mod lock;
 pub mod mirror;
 pub mod sync_db;
 
 pub use error::{MirrorError, Result};
+pub use lock::PstLock;
 pub use mirror::{
     AccountMirror, DEFAULT_SYNC_WINDOW_MONTHS, MAX_MIRROR_ATTACHMENT_BYTES, PullStats,
     RemoteMirrorAttachment, RemoteMirrorMessage, RemoteMirrorRecipient, sanitize_mirror_stem,
@@ -64,10 +66,10 @@ mod tests {
         assert!(sanitize_mirror_stem("   ").is_err());
         assert!(sanitize_mirror_stem("..").is_err());
 
-        // 2026-01-01T00:00:00Z = 1767225600 -> roundtrip through openpst::filetime_to_unix
+        // 2026-01-01T00:00:00Z = 1767225600 -> roundtrip through openpst_rs::filetime_to_unix
         let unix = 1_767_225_600i64;
         let ft = unix_to_filetime(unix);
-        assert_eq!(openpst::filetime_to_unix(ft), unix);
+        assert_eq!(openpst_rs::filetime_to_unix(ft), unix);
 
         let cutoff = sync_window_cutoff_unix(unix, 12);
         assert!(cutoff < unix);
@@ -98,7 +100,7 @@ mod tests {
         )
         .err()
         .expect("second open must fail while locked");
-        assert!(matches!(lock_err, MirrorError::Pst(openpst::Error::Locked { .. })));
+        assert!(matches!(lock_err, MirrorError::Locked { .. }));
 
         let inbox_nid = mirror
             .ensure_folder_mapping("graph-inbox", "Inbox", None, FolderRole::Inbox)

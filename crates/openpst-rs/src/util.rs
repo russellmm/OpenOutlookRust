@@ -322,6 +322,11 @@ pub fn filetime_to_iso(ft: i64) -> Option<String> {
     Some(format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", y as i32, m as i32, d as i32, (sod / 3600) as i32, (sod % 3600 / 60) as i32, (sod % 60) as i32))
 }
 
+/// A path as UTF-8 text (the engine works on `&str` paths, like the C engine's `const char *`).
+pub(crate) fn path_str(p: &std::path::Path) -> crate::Result<&str> {
+    p.to_str().ok_or_else(|| crate::Error::new(crate::Kind::Arg, format!("path is not valid UTF-8: {}", p.display())))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

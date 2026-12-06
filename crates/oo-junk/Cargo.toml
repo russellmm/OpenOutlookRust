@@ -7,7 +7,7 @@ description = "Hotmail Junk Cleaner (19 header/subject rules, Safe/Blocked Sende
 
 [dependencies]
 oo-domain = { workspace = true }
-openpst = { workspace = true }
+openpst-rs = { workspace = true }
 regex = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use openpst::{ImportAttachment, ImportMessage, ImportRecipient, Pst};
+use openpst_rs::{ImportAttachment, ImportMessage, ImportRecipient, Pst};
 
 /// Builds a valid uncompressed RGBA PNG of `(width, height)` with a simple geometric gradient/stripe pattern.
 /// Used for self-contained inline `cid:` test images without external binary assets.
@@ -101,13 +101,15 @@ fn zlib_store(data: &[u8]) -> Vec<u8> {
 /// Creates a fresh temporary PST file inside a private `0700` per-user directory with a
 /// cryptographically random suffix, populated with HTML newsletter, Trust Center,
 /// HiDPI scroll stress, and plain-text validation messages.
-pub fn create_spike_sample_pst() -> Result<(PathBuf, Pst), openpst::Error> {
+pub fn create_spike_sample_pst() -> Result<(PathBuf, Pst), openpst_rs::Error> {
     let base_dir = oo_domain::AppPaths::resolve()
         .map(|p| p.state_dir.join("spike"))
         .unwrap_or_else(|_| std::env::temp_dir().join(format!("openoutlook-spike-{}", std::process::id())));
-    oo_domain::ensure_private_dir(&base_dir).map_err(|e| openpst::Error::Io {
-        code: -1,
-        message: format!("failed creating private spike directory '{}': {e}", base_dir.display()),
+    oo_domain::ensure_private_dir(&base_dir).map_err(|e| {
+        openpst_rs::Error::new(
+            openpst_rs::Kind::Io,
+            format!("failed creating private spike directory '{}': {e}", base_dir.display()),
+        )
     })?;
 
     let mut rand_bytes = [0u8; 8];
@@ -158,7 +160,7 @@ pub fn create_spike_sample_pst() -> Result<(PathBuf, Pst), openpst::Error> {
     <div class="hero">
       <span class="pill">Tauri v2 Spike</span>
       <h2 style="margin:10px 0 6px 0;color:#004578;">OpenOutlookRust HTML Fidelity &amp; CID Verification</h2>
-      <p style="margin:0;color:#605e5c;font-size:13px;">Served through statically linked C11 <code>openpst</code> + <code>oo-html</code> + custom <code>oo-img</code> URI scheme.</p>
+      <p style="margin:0;color:#605e5c;font-size:13px;">Served through the Rust <code>openpst-rs</code> engine + <code>oo-html</code> + custom <code>oo-img</code> URI scheme.</p>
     </div>
     <div style="padding:16px;">
       <p><img src="cid:hero-banner@openoutlook.spike" width="480" height="96" alt="Inline CID Banner" style="max-width:100%;height:auto;border-radius:6px;display:block;"></p>
@@ -168,7 +170,7 @@ pub fn create_spike_sample_pst() -> Result<(PathBuf, Pst), openpst::Error> {
           <tr><th>Gate</th><th>Engine</th><th>Status Target</th><th>Notes</th></tr>
         </thead>
         <tbody>
-          <tr><td>PST Engine</td><td>C11 <code>openpst</code> (static)</td><td>Zero loose DLL/SO</td><td>SCANPST-clean R1–R13</td></tr>
+          <tr><td>PST Engine</td><td>Rust <code>openpst-rs</code></td><td>Zero loose DLL/SO</td><td>SCANPST-clean R1–R14</td></tr>
           <tr><td>HTML Reading</td><td>WebView2 / WebKitGTK</td><td>Exact CSS + CSP</td><td>No 270MB headless Chromium</td></tr>
           <tr><td>Inline Media</td><td>Custom <code>oo-img</code> protocol</td><td>Magic-byte &amp; pixel caps</td><td>64 MP message budget</td></tr>
         </tbody>
@@ -331,7 +333,7 @@ pub fn create_spike_sample_pst() -> Result<(PathBuf, Pst), openpst::Error> {
             sender_name: "Plain Text Sender",
             sender_email: "plain@example.com",
             body_text: Some(
-                "Hello!\n\nThis message has only a plain-text body (no HTML).\n\nTry dragging this row from the message list onto the 'Archive' or 'Newsletters' folder on the left to test internal drag-and-drop backed by openpst's atomic opst_msgs_move()!\n\nAlso try dragging any file from your OS file manager onto this window to verify native OS drag-and-drop events.",
+                "Hello!\n\nThis message has only a plain-text body (no HTML).\n\nTry dragging this row from the message list onto the 'Archive' or 'Newsletters' folder on the left to test internal drag-and-drop backed by the PST engine's atomic message move!\n\nAlso try dragging any file from your OS file manager onto this window to verify native OS drag-and-drop events.",
             ),
             body_html: None,
             importance: 1,
