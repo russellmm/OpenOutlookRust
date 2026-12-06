@@ -706,6 +706,12 @@ impl Opw {
         if blocks.len() == 1 {
             return self.add_block(blocks[0], false, 2);
         }
+        // A data tree records its total size in 32 bits and has at most two levels of 1021 entries: refuse a value it
+        // cannot describe before writing anything (no message gets near 4 GiB; this keeps a bad size out of the file).
+        let want: u64 = blocks.iter().map(|b| b.len() as u64).sum();
+        if want > u32::MAX as u64 || blocks.len() > 1021 * 1021 {
+            bail!(Arg, "value of {want} bytes is too large for a PST (the limit is 4 GiB per value)");
+        }
         let mut ids = Vec::with_capacity(blocks.len());
         let mut total = 0u64;
         for b in blocks {
@@ -1339,4 +1345,26 @@ pub(crate) fn pc_build(props: &PcProps) -> Result<Hb> {
         hb.patch_bth_leaf(0x40, &recs)?;
     }
     hb.finalize(hh)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Pst;
+
+    /// A value the data tree can't describe (here: more than 1021 x 1021 blocks) is refused before anything is written.
+    #[test]
+    fn oversize_value_is_refused() {
+        let path = std::env::temp_dir().join(format!("openpst_rs_oversize_{}.pst", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let p = Pst::create(&path, "Oversize").expect("create");
+        let mut w = p.ro_begin().expect("writer");
+        let one = [0u8; 1];
+        let blocks: Vec<&[u8]> = vec![&one[..]; 1021 * 1021 + 1];
+        let e = w.put_block_slices(&blocks).expect_err("must be refused");
+        assert_eq!(e.kind, crate::Kind::Arg);
+        assert!(e.message.contains("too large for a PST"), "{e}");
+        drop(w);
+        drop(p);
+        let _ = std::fs::remove_file(&path);
+    }
 }

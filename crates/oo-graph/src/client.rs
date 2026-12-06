@@ -29,6 +29,8 @@ pub const GRAPH_SIMPLE_ATTACHMENT_MAX_BYTES: usize = 3 * 1024 * 1024;
 const GRAPH_UPLOAD_CHUNK_BYTES: usize = 10 * 320 * 1024;
 /// Hard safety cap per composed attachment on Graph (35 MiB).
 pub const GRAPH_MAX_ATTACHMENT_BYTES: usize = 35 * 1024 * 1024;
+/// Largest raw MIME message imported into a Microsoft (Hotmail / Outlook.com) mailbox: 25 MiB, the same as Gmail.
+pub const GRAPH_MAX_IMPORT_MIME_BYTES: usize = 25 * 1024 * 1024;
 
 const MAX_RETRY_ATTEMPTS: u32 = 4;
 const MAX_RETRY_AFTER_SECS: u64 = 30;
@@ -436,11 +438,10 @@ impl GraphClient {
                 "cannot import empty MIME message".into(),
             ));
         }
-        if mime_bytes.len() > GRAPH_MAX_ATTACHMENT_BYTES {
+        if mime_bytes.len() > GRAPH_MAX_IMPORT_MIME_BYTES {
             return Err(GraphError::InvalidArgument(format!(
-                "MIME message ({} bytes) exceeds {}-byte Graph import cap",
-                mime_bytes.len(),
-                GRAPH_MAX_ATTACHMENT_BYTES
+                "message ({:.1} MB) is over the 25 MB limit for Hotmail / Outlook.com",
+                mime_bytes.len() as f64 / 1_048_576.0
             )));
         }
         let fid = encode_path_segment(dest_folder_id);

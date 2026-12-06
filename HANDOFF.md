@@ -1,10 +1,10 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-05  
-**Current Version:** `v0.1.9 (Rev 32)`  
+**Current Version:** `v0.1.10 (Rev 33)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
-**Built Linux Package:** `dist/openoutlook-rust_0.1.9_amd64.deb` (7.1 MB, gitignored)  
+**Built Linux Package:** `dist/openoutlook-rust_0.1.10_amd64.deb` (7.1 MB, gitignored)  
 **Windows 11 Standalone Build:** `scripts/build-windows-docker.sh` → `dist/windows-x64/` (`OpenOutlook.exe` + `WebView2Loader.dll` + `openoutlook-oauth.json`)
 
 ---
@@ -44,7 +44,7 @@ The Docker build runs:
 5. `.deb` packaging to `dist/openoutlook-rust_0.1.8_amd64.deb`
 6. Automatic in-place upgrade via `scripts/install-linux-user.sh` → `~/.local/bin/openoutlook-desktop` + Apps menu shortcut
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `32`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `33`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -289,9 +289,16 @@ The Docker build runs:
 - Verified: clippy 0 warnings (workspace, all targets); `cargo test --workspace` (24 suites); pstdiff 14/14 byte-identical; pstlab headless GUI tests 6/6 (`--include-ignored`); new ignored app test `real_pst_reads_through_app_paths` (`OO_TEST_PST`, default `F:/PSTWork/h2_orig.pst`) runs the app's folder tree, message list, body extraction, EML build, check and verify over every message: h2 2,793 messages, h1 13,713 (2 over the 25 MB EML cap, skipped), verify 0 problems on both (check reports each file's own 1 problem, same as the C engine).
 - Builds: Windows `C:\StandAlone\OpenOutlookRust\OpenOutlook.exe` (0.1.9); Linux `dist/openoutlook-rust_0.1.9_amd64.deb` (WSL; the build copy needs `chmod -R u+rwX` after rsync because drvfs files can show mode 000).
 
+**Size limits only at upload (`v0.1.10`, `Rev 33`, 2026-12-05):**
+- The PST engines have no message or attachment cap; a value can be up to 4 GiB (the data tree's 32-bit size). New guard in both engines (`put_block_slices` / `opw_put_blocks`): a value over 4 GiB or 1021 x 1021 blocks is refused with `Arg` ("too large for a PST") before anything is written, instead of writing a wrong size. Test `edit::tests::oversize_value_is_refused`.
+- `oo_gmail::build_rfc2822_mime` no longer caps the size (EML export and PST transfers build any size). Gmail uploads check `ensure_gmail_size` (25 MB: send, draft, import). Hotmail/Outlook.com import (`import_mime_message`) checks `GRAPH_MAX_IMPORT_MIME_BYTES` = 25 MB (user: Hotmail's cap is also about 25 MB; was 35 MB, the attachment cap `GRAPH_MAX_ATTACHMENT_BYTES` is unchanged).
+- `transfer_messages`: an oversize message now fails only itself at upload; it stays in the source (also on a move) and the result says "N not transferred and left in place". Before, the 25 MB check ran while preparing the batch and one big message failed the whole transfer, even to Hotmail.
+- Verified: clippy 0, 24 test suites, pstdiff 14/14, C ctest 3/3 with sanitizers (WSL), app test `real_pst_reads_through_app_paths` on h1: all 13,713 messages export to EML (2 are over 25 MB).
+- Builds: `C:\StandAlone\OpenOutlookRust\OpenOutlook.exe` (0.1.10), `dist/openoutlook-rust_0.1.10_amd64.deb`.
+
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).
-2. Known limit (pre-existing): `transfer_messages` builds every message's fallback MIME with the Gmail builder (25 MB cap) before knowing the destination, and one oversize message fails the whole batch, even to Hotmail (Graph import cap in code: 35 MB).
+2. Optional: import messages over 25 MB into Hotmail by recreating them with Graph upload sessions (attachments up to 150 MB) instead of raw MIME import.
 3. Phase F (below).
 
 ---

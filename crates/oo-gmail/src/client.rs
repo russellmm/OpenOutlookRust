@@ -477,12 +477,7 @@ impl GmailClient {
                 "cannot import empty MIME message".into(),
             ));
         }
-        if mime_bytes.len() > crate::mime::GMAIL_MAX_MIME_BYTES {
-            return Err(GmailError::MessageTooLarge {
-                size: mime_bytes.len(),
-                limit: crate::mime::GMAIL_MAX_MIME_BYTES,
-            });
-        }
+        crate::mime::ensure_gmail_size(mime_bytes)?;
         let mut labels: Vec<String> = label_ids
             .iter()
             .filter(|l| !l.trim().is_empty() && **l != "UNREAD")
@@ -564,13 +559,14 @@ impl GmailClient {
         Ok(())
     }
 
-    /// Builds a local RFC 2822 MIME message (enforcing the 25 MB limit) and sends it via Gmail.
+    /// Builds a local RFC 2822 MIME message and sends it via Gmail (25 MB limit, `ensure_gmail_size`).
     pub async fn send_message(
         &self,
         token: &str,
         outgoing: &OutgoingMimeMessage,
     ) -> Result<GmailMessageStub> {
         let raw_bytes = build_rfc2822_mime(outgoing)?;
+        crate::mime::ensure_gmail_size(&raw_bytes)?;
         let encoded = URL_SAFE_NO_PAD.encode(raw_bytes);
         let url = self.url("users/me/messages/send");
         let body = json!({ "raw": encoded });
@@ -588,6 +584,7 @@ impl GmailClient {
         outgoing: &OutgoingMimeMessage,
     ) -> Result<String> {
         let raw_bytes = build_rfc2822_mime_draft(outgoing)?;
+        crate::mime::ensure_gmail_size(&raw_bytes)?;
         let encoded = URL_SAFE_NO_PAD.encode(raw_bytes);
         let body = json!({ "message": { "raw": encoded } });
         let (method, url) = match existing_draft_id.filter(|s| !s.trim().is_empty()) {

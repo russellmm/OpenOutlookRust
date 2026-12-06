@@ -5146,10 +5146,11 @@ async fn transfer_messages(
 
     let _ = app.emit("store-updated", dest_folder_nid);
     let verb = if is_copy { "Copied" } else { "Moved" };
-    let fail_note = if failures.is_empty() {
-        String::new()
-    } else {
-        format!(" ({} failed: {})", failures.len(), failures[0])
+    // Failed messages (e.g. over the destination's size limit) stay in the source, even on a move.
+    let fail_note = match failures.len() {
+        0 => String::new(),
+        1 => format!(" (1 not transferred and left in place: {})", failures[0]),
+        n => format!(" ({n} not transferred and left in place; first: {})", failures[0]),
     };
     Ok(TransferResultDto {
         ok: transferred > 0,
@@ -7951,14 +7952,11 @@ mod real_pst_tests {
             for row in pst.messages(n.info.nid).expect("message list") {
                 let msg = pst.open_message(row.nid).expect("open message");
                 let (body, _images) = extract_sanitizable_body(&msg);
-                let eml = match build_eml_bytes_from_pst_message(&msg) {
-                    Ok(e) => e,
-                    Err(e) if e.contains("exceeds Gmail") => {
-                        stats.4 += 1; // the app's 25 MB upload limit, by design
-                        Vec::new()
-                    }
-                    Err(e) => panic!("eml for message 0x{:x}: {e}", row.nid),
-                };
+                // EML has no size cap (only uploads do); count the messages a 25 MB upload limit would refuse
+                let eml = build_eml_bytes_from_pst_message(&msg).unwrap_or_else(|e| panic!("eml for 0x{:x}: {e}", row.nid));
+                if eml.len() > oo_gmail::GMAIL_MAX_MIME_BYTES {
+                    stats.4 += 1;
+                }
                 let _ = openpst_rs::filetime_to_iso(msg.received());
                 stats.1 += 1;
                 stats.2 += body.len();

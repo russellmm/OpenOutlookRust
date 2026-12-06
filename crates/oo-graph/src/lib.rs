@@ -3,7 +3,7 @@ pub mod error;
 pub mod models;
 
 pub use client::{
-    DEFAULT_GRAPH_BASE_URL, GRAPH_MAX_ATTACHMENT_BYTES, GRAPH_MAX_BATCH_SIZE,
+    DEFAULT_GRAPH_BASE_URL, GRAPH_MAX_ATTACHMENT_BYTES, GRAPH_MAX_IMPORT_MIME_BYTES, GRAPH_MAX_BATCH_SIZE,
     GRAPH_SIMPLE_ATTACHMENT_MAX_BYTES, GraphCalendarEventUpsert, GraphClient, GraphContactUpsert,
     GraphOutgoingAttachment, GraphOutgoingMail, PermanentDeleteGuard,
 };

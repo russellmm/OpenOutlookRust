@@ -8,7 +8,7 @@ pub use client::{
     GmailPartBody, GmailPayloadPart, decode_gmail_b64url,
 };
 pub use error::{GmailError, Result};
-pub use mime::{GMAIL_MAX_MIME_BYTES, MimeAttachment, OutgoingMimeMessage, build_rfc2822_mime};
+pub use mime::{GMAIL_MAX_MIME_BYTES, MimeAttachment, OutgoingMimeMessage, build_rfc2822_mime, ensure_gmail_size};
 
 #[cfg(test)]
 mod tests {
@@ -64,7 +64,7 @@ mod tests {
             Err(GmailError::HeaderInjection)
         ));
 
-        // 25 MB raw MIME cap enforced
+        // building has no size cap (EML export, PST transfers); Gmail uploads check the 25 MB limit
         let mut huge = msg;
         huge.attachments = vec![MimeAttachment {
             filename: "huge.bin".into(),
@@ -72,10 +72,10 @@ mod tests {
             content_id: None,
             data: vec![0u8; 20 * 1024 * 1024], // base64 expands > 26 MB -> exceeds 25 MB limit!
         }];
-        assert!(matches!(
-            build_rfc2822_mime(&huge),
-            Err(GmailError::MessageTooLarge { .. })
-        ));
+        let raw = build_rfc2822_mime(&huge).expect("large messages build");
+        assert!(raw.len() > GMAIL_MAX_MIME_BYTES);
+        assert!(matches!(ensure_gmail_size(&raw), Err(GmailError::MessageTooLarge { .. })));
+        assert!(ensure_gmail_size(&raw[..1024]).is_ok());
     }
 
     #[test]

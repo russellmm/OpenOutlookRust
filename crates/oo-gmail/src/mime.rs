@@ -190,14 +190,20 @@ fn build_rfc2822_mime_inner(msg: &OutgoingMimeMessage, allow_empty_recips: bool)
         out.push_str(&format!("--{mix_b}--\r\n"));
     }
 
-    let bytes = out.into_bytes();
-    if bytes.len() > GMAIL_MAX_MIME_BYTES {
+    // No size cap here: the same builder makes EML files and PST transfers of any size. Each upload checks its own
+    // service limit (`ensure_gmail_size` for Gmail; the Graph client for Microsoft).
+    Ok(out.into_bytes())
+}
+
+/// Gmail's limit for a message it accepts (send, draft, import): 25 MB of raw MIME.
+pub fn ensure_gmail_size(mime_bytes: &[u8]) -> Result<()> {
+    if mime_bytes.len() > GMAIL_MAX_MIME_BYTES {
         return Err(GmailError::MessageTooLarge {
-            size: bytes.len(),
+            size: mime_bytes.len(),
             limit: GMAIL_MAX_MIME_BYTES,
         });
     }
-    Ok(bytes)
+    Ok(())
 }
 
 fn build_body_section(text: Option<&str>, html: Option<&str>) -> String {
