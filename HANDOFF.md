@@ -1,10 +1,10 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-05  
-**Current Version:** `v0.1.17 (Rev 40)`  
+**Current Version:** `v0.1.18 (Rev 41)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
-**Built Linux Package:** `dist/openoutlook-rust_0.1.17_amd64.deb` (7.4 MB, gitignored)  
+**Built Linux Package:** `dist/openoutlook-rust_0.1.18_amd64.deb` (7.4 MB, gitignored)  
 **Windows 11 Standalone Build:** `scripts/build-windows-docker.sh` → `dist/windows-x64/` (`OpenOutlook.exe` + `WebView2Loader.dll` + `openoutlook-oauth.json`)
 
 ---
@@ -339,6 +339,11 @@ The Docker build runs:
 **PST Integrity Report shows stale FMap bytes (`v0.1.17`, `Rev 40`, 2026-12-05):**
 - User ran Check on a copy of `rmarrash_hotmail.pst`: "1 issue(s) detected" but AMAP 53 in the breakdown. The check counts stale FMap bytes as one problem; the breakdown counts the bytes. The user then ran Repair (R7 rewrote them) and the copy scanned clean in both the app's check and SCANPST.
 - `main.js runVerifyPst` reads the byte count from the check text (`N FMap bytes disagree`) and shows it: Status "⚠ 1 issue(s) detected (53 stale FMap bytes)", Structure Check Problems "1 (53 stale FMap bytes), minor; Repair rewrites them". Rendered with the real frontend and a stubbed backend: wraps cleanly.
+
+**Collapsible folders in the folder pane (`v0.1.18`, `Rev 41`, 2026-12-05):**
+- User: every folder's subfolders were always shown, unlike Outlook Classic. Folders with subfolders now have an arrow (drawn in CSS, `.tree-arrow`, pointing down when open and right when collapsed; the mailbox arrow uses it too). Click the arrow or double-click the folder to collapse / expand; right-click a folder: Expand / Collapse Folder; right-click the mailbox: Expand All Folders / Collapse All Folders.
+- State is remembered across restarts in `localStorage` `oo.collapsedFolders` (`<storeId>|<nid>`), next to `oo.collapsedStores`. Default is expanded. `flattenFolders` now marks `hasChildren`; `renderFolderTree` skips rows below a collapsed folder.
+- Checked with the real frontend and a stubbed backend (a tree like the user's): arrow click, double-click, reload keeps the state, both mailbox menu items. Not clicked in the built app.
 
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).

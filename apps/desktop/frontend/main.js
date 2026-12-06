@@ -97,6 +97,41 @@ function saveCollapsedStores() {
   localStorage.setItem("oo.collapsedStores", JSON.stringify(Array.from(collapsedStores)));
 }
 
+// Folders whose subfolders are hidden, as `${storeId}|${nid}` (remembered like Outlook's folder pane).
+const collapsedFolders = new Set(
+  (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("oo.collapsedFolders") || "[]");
+      return Array.isArray(saved) ? saved : [];
+    } catch (_) {
+      return [];
+    }
+  })()
+);
+
+function saveCollapsedFolders() {
+  localStorage.setItem("oo.collapsedFolders", JSON.stringify(Array.from(collapsedFolders)));
+}
+
+function toggleFolderCollapsed(storeId, nid) {
+  const key = `${storeId}|${nid}`;
+  if (collapsedFolders.has(key)) collapsedFolders.delete(key);
+  else collapsedFolders.add(key);
+  saveCollapsedFolders();
+  renderFolderTree();
+}
+
+// Collapse (or expand) every folder of a store that has subfolders.
+function setAllFoldersCollapsed(store, collapsed) {
+  for (const f of flattenFolders(store.folders, 0, [], store.store_id, store.ipm_root || 0)) {
+    const key = `${store.store_id}|${f.nid}`;
+    if (collapsed && f.hasChildren) collapsedFolders.add(key);
+    else collapsedFolders.delete(key);
+  }
+  saveCollapsedFolders();
+  renderFolderTree();
+}
+
 function getActiveStore() {
   return mountedStores.find((s) => s.store_id === activeStoreId) || mountedStores[0] || null;
 }
@@ -1194,8 +1229,9 @@ function flattenFolders(nodes, depth = 0, out = [], storeId = "", parentNid = 0)
   const parentKey = `${storeId}|${parentNid}`;
   for (const n of nodes || []) {
     const childKey = String(n.info?.nid);
-    out.push({ ...n.info, depth, parentKey, childKey });
-    if (n.children && n.children.length > 0) {
+    const hasChildren = !!(n.children && n.children.length > 0);
+    out.push({ ...n.info, depth, parentKey, childKey, hasChildren });
+    if (hasChildren) {
       flattenFolders(n.children, depth + 1, out, storeId, n.info?.nid || 0);
     }
   }
@@ -1249,8 +1285,7 @@ function renderFolderTree() {
     };
 
     const chev = document.createElement("span");
-    chev.className = "chevron";
-    chev.textContent = isCollapsed ? "›" : "⌄";
+    chev.className = "chevron tree-arrow" + (isCollapsed ? " collapsed" : "");
     chev.title = isCollapsed ? "Expand mailbox folders" : "Collapse mailbox folders";
     chev.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -1341,6 +1376,18 @@ function renderFolderTree() {
             renderFolderTree();
           },
         },
+        {
+          label: "Expand All Folders",
+          onClick: () => {
+            collapsedStores.delete(store.store_id);
+            saveCollapsedStores();
+            setAllFoldersCollapsed(store, false);
+          },
+        },
+        {
+          label: "Collapse All Folders",
+          onClick: () => setAllFoldersCollapsed(store, true),
+        },
       ];
       if (store.kind === "account" && store.account_id) {
         items.push({
@@ -1388,19 +1435,41 @@ function renderFolderTree() {
 
     if (!isCollapsed) {
       const flat = flattenFolders(store.folders, 0, [], store.store_id, store.ipm_root || 0);
+      let hideBelowDepth = -1; // while >= 0, rows deeper than this belong to a collapsed folder
       for (const f of flat) {
+        if (hideBelowDepth >= 0) {
+          if (f.depth > hideBelowDepth) continue;
+          hideBelowDepth = -1;
+        }
+        const folderCollapsed = f.hasChildren && collapsedFolders.has(`${store.store_id}|${f.nid}`);
+        if (folderCollapsed) hideBelowDepth = f.depth;
         const row = document.createElement("div");
         const hasUnread = (f.unread_count || 0) > 0;
         const isActive = store.store_id === activeStoreId && f.nid === activeFolderNid;
         row.className =
           "folder-row" + (isActive ? " active" : "") + (hasUnread ? " has-unread" : "");
-        row.style.paddingLeft = `${22 + f.depth * 14}px`;
+        row.style.paddingLeft = `${10 + f.depth * 14}px`;
         row.dataset.storeId = store.store_id;
         row.dataset.folderNid = String(f.nid);
         row.dataset.folderName = f.name;
         row.dataset.parentKey = f.parentKey;
         row.dataset.childKey = f.childKey;
         row.title = `${f.name} — drag to reorder sibling folders, or drop messages here`;
+
+        // Expand / collapse arrow for folders with subfolders (a blank of the same width keeps names aligned).
+        const fchev = document.createElement("span");
+        fchev.className = "folder-chevron";
+        if (f.hasChildren) {
+          fchev.classList.add("tree-arrow");
+          if (folderCollapsed) fchev.classList.add("collapsed");
+          fchev.title = folderCollapsed ? "Expand subfolders" : "Collapse subfolders";
+          fchev.addEventListener("pointerdown", (e) => e.stopPropagation());
+          fchev.addEventListener("click", (e) => {
+            e.stopPropagation();
+            toggleFolderCollapsed(store.store_id, f.nid);
+          });
+        }
+        row.appendChild(fchev);
 
         const nameEl = document.createElement("span");
         nameEl.className = "folder-name";
@@ -1419,12 +1488,28 @@ function renderFolderTree() {
           if (Date.now() < suppressNextFolderClickUntil) return;
           selectFolder(store.store_id, f.nid, f.name);
         });
+        if (f.hasChildren) {
+          row.addEventListener("dblclick", (e) => {
+            e.stopPropagation();
+            toggleFolderCollapsed(store.store_id, f.nid);
+          });
+        }
         row.addEventListener("contextmenu", (e) => {
           e.preventDefault();
           e.stopPropagation();
           const lowerName = (f.name || "").toLowerCase();
           const isTrash = lowerName === "deleted items" || lowerName === "trash";
-          const items = [
+          const items = [];
+          if (f.hasChildren) {
+            items.push(
+              {
+                label: folderCollapsed ? "Expand Folder" : "Collapse Folder",
+                onClick: () => toggleFolderCollapsed(store.store_id, f.nid),
+              },
+              { sep: true }
+            );
+          }
+          items.push(
             {
               label: "New Subfolder…",
               disabled: !store.writable,
@@ -1446,8 +1531,8 @@ function renderFolderTree() {
               label: "Mark All as Read",
               disabled: !store.writable,
               onClick: () => markFolderAllRead(store.store_id, f.nid),
-            },
-          ];
+            }
+          );
           if (isTrash) {
             items.push({
               label: `Empty "${f.name}"…`,
