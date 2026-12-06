@@ -9,6 +9,9 @@ use crate::error::Result;
 
 pub const SYNC_SCHEMA_VERSION: u32 = 1;
 
+/// Meta key of the Gmail history ID the mirror is synced to (empty: a full listing pass is needed).
+pub const GMAIL_HISTORY_META: &str = "gmail_history_id";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MappedFolder {
     pub remote_id: String,
@@ -258,10 +261,22 @@ impl SyncDb {
         Ok(out)
     }
 
-    /// Forgets every folder's delta state, so the next sync starts a new round for each folder.
+    /// Forgets the sync state (every folder's delta link and the Gmail history ID), so the next sync starts over.
     pub fn clear_delta_tokens(&self) -> Result<()> {
         self.conn.execute("UPDATE folders SET delta_token = NULL", [])?;
+        self.set_meta(GMAIL_HISTORY_META, "")?;
         Ok(())
+    }
+
+    /// Every local copy of a message: rows whose remote ID is `base_id` or `base_id|<folder>` (label copies).
+    pub fn list_messages_with_base_id(&self, base_id: &str) -> Result<Vec<MappedMessage>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT remote_id, pst_nid, folder_remote_id, internet_message_id,
+                    received_unix, size_bytes, is_read, flag_status, etag, updated_unix
+             FROM messages WHERE remote_id = ?1 OR substr(remote_id, 1, length(?1) + 1) = ?1 || '|'",
+        )?;
+        let rows = stmt.query_map(params![base_id], row_to_mapped_message)?;
+        rows.collect::<std::result::Result<Vec<_>, _>>().map_err(Into::into)
     }
 
     /// Remote IDs of the messages received before `cutoff_unix` (unknown received time, 0, left out).
@@ -502,6 +517,17 @@ impl SyncDb {
             ],
         )?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Whether a queued op still refers to message `base_id` or one of its label copies (`base_id|…`).
+    pub fn has_pending_op_for_base_id(&self, base_id: &str) -> Result<bool> {
+        let n: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM pending_ops WHERE message_remote_id = ?1
+               OR substr(message_remote_id, 1, length(?1) + 1) = ?1 || '|'",
+            params![base_id],
+            |r| r.get(0),
+        )?;
+        Ok(n > 0)
     }
 
     pub fn list_pending_ops(&self, limit: usize) -> Result<Vec<PendingOp>> {

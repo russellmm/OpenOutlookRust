@@ -4820,11 +4820,13 @@ async fn transfer_messages(
                             .map_err(|e| e.to_string())
                     }
                     AccountProvider::Google => {
+                        // a Gmail "copy" adds the label; the mirror keeps one copy per label (`id|label`)
                         let gmail = GmailClient::new().map_err(|e| e.to_string())?;
+                        let gid = oo_mirror::base_remote_id(&rid);
                         gmail
-                            .modify_labels(&token, &rid, &[dest_remote_id.as_str()], &[])
+                            .modify_labels(&token, gid, &[dest_remote_id.as_str()], &[])
                             .await
-                            .map(|()| rid.clone())
+                            .map(|()| oo_mirror::label_copy_id(gid, &dest_remote_id))
                             .map_err(|e| e.to_string())
                     }
                     AccountProvider::LocalPst => Err("Not a cloud account".into()),
@@ -4843,12 +4845,16 @@ async fn transfer_messages(
                     let now = now_unix_secs();
                     let mut mapped_rows = Vec::new();
                     for (src_nid, new_rid) in copied_remote {
+                        if account.provider == AccountProvider::Google
+                            && mirror.sync_db().get_message_by_remote_id(&new_rid).ok().flatten().is_some()
+                        {
+                            continue; // already carried that label: its copy is here
+                        }
                         if let Ok(new_nid) =
                             copy_single_message_within_pst(mirror.pst_mut(), src_nid, dest_folder_nid)
                         {
                             copied_count += 1;
-                            if account.provider == AccountProvider::Microsoft && !new_rid.is_empty()
-                            {
+                            if !new_rid.is_empty() {
                                 mapped_rows.push(MappedMessage {
                                     remote_id: new_rid,
                                     pst_nid: new_nid,
@@ -5081,7 +5087,7 @@ async fn transfer_messages(
         ) {
             let downloaded = match sa.provider {
                 AccountProvider::Microsoft => graph.download_mime(stok, rid).await.ok(),
-                AccountProvider::Google => gmail.get_message_raw(stok, rid).await.ok(),
+                AccountProvider::Google => gmail.get_message_raw(stok, oo_mirror::base_remote_id(rid)).await.ok(),
                 AccountProvider::LocalPst => None,
             };
             downloaded.unwrap_or_else(|| item.fallback_mime.clone())
@@ -5102,7 +5108,8 @@ async fn transfer_messages(
                     item.is_read,
                 )
                 .await
-                .map(|stub| stub.id)
+                // the mirror keeps Gmail messages once per label (`id|label`)
+                .map(|stub| oo_mirror::label_copy_id(&stub.id, &dest_remote_folder_id))
                 .map_err(|e| e.to_string()),
             AccountProvider::LocalPst => Err("Destination is not a cloud account".into()),
         };

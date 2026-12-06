@@ -704,8 +704,206 @@ pub async fn sync_microsoft_account(
     })
 }
 
+/// Full Gmail messages downloaded per sync; a larger first download (or a big backlog) continues on the next sync.
+const GMAIL_FETCH_BUDGET: usize = 500;
+/// Messages handled per mirror lock while applying label copies.
+const GMAIL_APPLY_CHUNK: usize = 200;
+
+/// Folders a Gmail message is mirrored in: one per mapped label it carries, like Outlook shows Gmail. A message in
+/// Trash or Spam shows only there (Gmail hides it from its other labels).
+fn gmail_copy_folders(label_ids: &[String], mapped: &std::collections::HashSet<String>) -> Vec<String> {
+    for only in ["TRASH", "SPAM"] {
+        if label_ids.iter().any(|l| l == only) {
+            return if mapped.contains(only) { vec![only.to_string()] } else { Vec::new() };
+        }
+    }
+    label_ids.iter().filter(|l| mapped.contains(l.as_str())).cloned().collect()
+}
+
+/// Downloads a full Gmail message with every attachment and inline picture for the local mirror.
+/// Also returns the message's label IDs.
+async fn gmail_full_message(
+    gmail: &GmailClient,
+    token: &str,
+    id: &str,
+) -> Option<(oo_mirror::RemoteMirrorMessage, Vec<String>)> {
+    let full = gmail.get_message_full(token, id).await.ok()?;
+    let mut m = full.to_mirror_message();
+    for part in full.attachment_parts() {
+        let data = match (part.data, part.attachment_id) {
+            (Some(d), _) => d,
+            (None, Some(aid)) => match gmail.get_attachment(token, id, &aid).await {
+                Ok(d) => d,
+                Err(_) => continue,
+            },
+            (None, None) => continue,
+        };
+        if data.len() > MAX_MIRROR_ATTACHMENT_BYTES {
+            continue;
+        }
+        m.attachments.push(RemoteMirrorAttachment {
+            filename: part.filename,
+            mime: part.mime,
+            content_id: part.content_id,
+            data,
+            hidden: part.inline,
+        });
+    }
+    Some((m, full.label_ids))
+}
+
+/// Downloads the listed Gmail messages the mirror doesn't hold yet into a copy per label (quick refreshes and "load
+/// older"); messages already here are left to the full sync.
+async fn gmail_pull_new(
+    gmail: &GmailClient,
+    token: &str,
+    host: &impl MirrorHost,
+    ids: &[String],
+    notify_new: bool,
+) -> Result<GmailApplyStats, String> {
+    let (missing, mapped) = host.with_mirror(|m| {
+        let missing: Vec<String> = ids
+            .iter()
+            .filter(|id| m.sync_db().list_messages_with_base_id(id).map(|r| r.is_empty()).unwrap_or(false))
+            .cloned()
+            .collect();
+        let mapped: std::collections::HashSet<String> =
+            m.sync_db().list_folders().unwrap_or_default().into_iter().map(|f| f.remote_id).collect();
+        (missing, mapped)
+    })?;
+    let mut st = GmailApplyStats::default();
+    for id in missing {
+        let Some((content, labels)) = gmail_full_message(gmail, token, &id).await else {
+            continue;
+        };
+        let w = GmailWanted {
+            folders: gmail_copy_folders(&labels, &mapped),
+            is_read: content.is_read,
+            flag: content.flag_status,
+            id,
+        };
+        match host.with_mirror(|m| m.set_label_copies(&w.id, &w.folders, w.is_read, w.flag, Some(&content)))? {
+            Ok(oo_mirror::CopiesOutcome::Done(s)) => {
+                st.added += s.added_nids.len();
+                if notify_new && !w.is_read {
+                    st.new_unread_inbox_nids
+                        .extend(s.added_nids.iter().filter(|(f, _)| f == "INBOX").map(|(_, n)| *n));
+                }
+            }
+            Ok(oo_mirror::CopiesOutcome::NeedsContent) => {}
+            Err(e) => st.errors.push(e.to_string()),
+        }
+    }
+    Ok(st)
+}
+
+/// One message's wanted state in the mirror.
+struct GmailWanted {
+    id: String,
+    folders: Vec<String>,
+    is_read: bool,
+    flag: FlagStatus,
+}
+
+#[derive(Default)]
+struct GmailApplyStats {
+    added: usize,
+    removed: usize,
+    updated: usize,
+    new_unread_inbox_nids: Vec<u32>,
+    errors: Vec<String>,
+    /// Messages left for the next sync (download budget used up, or a download failed).
+    deferred: usize,
+}
+
+/// Brings the label copies of `wanted` messages in line, downloading the ones the mirror doesn't hold yet (within
+/// `budget`).
+async fn gmail_apply_wanted(
+    gmail: &GmailClient,
+    token: &str,
+    host: &impl MirrorHost,
+    wanted: &[GmailWanted],
+    notify_new: bool,
+    budget: &mut usize,
+    st: &mut GmailApplyStats,
+) -> Result<(), String> {
+    fn take(st: &mut GmailApplyStats, w: &GmailWanted, s: oo_mirror::CopyStats, notify_new: bool) {
+        if s.added_nids.is_empty() && s.removed == 0 && s.state_changed > 0 {
+            st.updated += 1;
+        }
+        st.added += s.added_nids.len();
+        st.removed += s.removed;
+        if notify_new && !w.is_read {
+            st.new_unread_inbox_nids
+                .extend(s.added_nids.iter().filter(|(f, _)| f == "INBOX").map(|(_, n)| *n));
+        }
+    }
+    for chunk in wanted.chunks(GMAIL_APPLY_CHUNK) {
+        let mut needs: Vec<&GmailWanted> = Vec::new();
+        host.with_mirror(|m| {
+            for w in chunk {
+                match m.set_label_copies(&w.id, &w.folders, w.is_read, w.flag, None) {
+                    Ok(oo_mirror::CopiesOutcome::Done(s)) => take(st, w, s, notify_new),
+                    Ok(oo_mirror::CopiesOutcome::NeedsContent) => needs.push(w),
+                    Err(e) => st.errors.push(format!("{}: {e}", w.id)),
+                }
+            }
+        })?;
+        for w in needs {
+            if *budget == 0 {
+                st.deferred += 1;
+                continue;
+            }
+            *budget -= 1;
+            let Some((content, _)) = gmail_full_message(gmail, token, &w.id).await else {
+                st.deferred += 1;
+                continue;
+            };
+            match host.with_mirror(|m| m.set_label_copies(&w.id, &w.folders, w.is_read, w.flag, Some(&content)))? {
+                Ok(oo_mirror::CopiesOutcome::Done(s)) => take(st, w, s, notify_new),
+                Ok(oo_mirror::CopiesOutcome::NeedsContent) => st.deferred += 1,
+                Err(e) => st.errors.push(format!("{}: {e}", w.id)),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Every message ID carrying `label_id` (newest first), optionally limited by a search query.
+async fn gmail_list_all_ids(
+    gmail: &GmailClient,
+    token: &str,
+    label_id: &str,
+    query: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let mut ids = Vec::new();
+    let mut page_token: Option<String> = None;
+    loop {
+        let page = gmail
+            .list_messages(token, Some(label_id), query, page_token.as_deref(), 500)
+            .await
+            .map_err(|e| format!("{label_id}: {e}"))?;
+        ids.extend(page.messages.into_iter().map(|s| s.id));
+        match page.next_page_token {
+            Some(t) if !t.is_empty() => page_token = Some(t),
+            _ => break,
+        }
+    }
+    Ok(ids)
+}
+
+/// Gmail `after:` date (a day before the window starts, so time zones never cut a message off).
+fn gmail_after_query(cutoff: i64) -> Option<String> {
+    (cutoff > 0).then(|| format!("after:{}", unix_to_iso_utc(cutoff - 86_400)[..10].replace('-', "/")))
+}
+
 /// Performs a sync pass for a Google / Gmail account into its local `AccountMirror`
 /// without ever unmounting the mirror during network I/O.
+///
+/// The mirror is a replica of the mailbox within the account's window (12 months by default, or all of it): every
+/// message is kept once per label folder it carries, like Outlook shows a Gmail account. The first pass (and any pass
+/// after the window changes or Gmail's change history expires) lists each label and reconciles; later passes apply
+/// Gmail's change history from where the last one finished.
 pub async fn sync_google_account(
     account: &AccountConfig,
     host: &impl MirrorHost,
@@ -732,125 +930,152 @@ pub async fn sync_google_account(
         .await
         .map_err(|e| format!("Failed listing Gmail labels: {e}"))?;
 
-    let (mapped_labels, had_initial_sync) = host.with_mirror(|mirror| {
-        let mut mapped: Vec<(String, String, bool)> = Vec::new();
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let (mapped_labels, had_initial_sync, cutoff, history_id) = host.with_mirror(|mirror| {
+        let mut mapped: Vec<String> = Vec::new();
         for label in &labels {
             if let Some((display_name, role)) = label.display_name_and_role() {
                 if mirror
                     .ensure_folder_mapping(&label.id, &display_name, None, role)
                     .is_ok()
                 {
-                    let is_user = label.label_type.eq_ignore_ascii_case("user");
-                    mapped.push((label.id.clone(), display_name, is_user));
+                    mapped.push(label.id.clone());
                 }
             }
         }
         let _ = mirror.cleanup_unmapped_empty_folders();
         let had_init = mirror_has_initial_sync(mirror);
-        (mapped, had_init)
+        let cutoff = oo_mirror::sync_window_cutoff_unix(now_secs, mirror.sync_months());
+        let hist = mirror.sync_db().get_meta(oo_mirror::GMAIL_HISTORY_META).ok().flatten().unwrap_or_default();
+        (mapped, had_init, cutoff, hist)
     })?;
+    let mapped: std::collections::HashSet<String> = mapped_labels.iter().cloned().collect();
 
-    let mapped_count = mapped_labels.len();
-    let mut imported = 0usize;
-    let mut updated = 0usize;
-    let mut new_unread_inbox_nids: Vec<u32> = Vec::new();
+    let mut st = GmailApplyStats::default();
+    let mut budget = GMAIL_FETCH_BUDGET;
+    let mut full_pass = history_id.is_empty();
+    let mut mode = "changes";
 
-    // 1. Sync INBOX (recent 100 + explicit is:unread pass so unread items are never missed or stale)
-    let mut inbox_ids: Vec<String> = Vec::new();
-    let mut inbox_seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-    if let Ok(page) = gmail.list_messages(&token, Some("INBOX"), None, None, 100).await {
-        for stub in page.messages {
-            if inbox_seen.insert(stub.id.clone()) {
-                inbox_ids.push(stub.id);
+    // 1. Changes since the last finished pass
+    if !full_pass {
+        match gmail_sync_history(&gmail, &token, host, &history_id, &mapped, cutoff, had_initial_sync, &mut budget, &mut st)
+            .await?
+        {
+            Some(next) => {
+                if st.errors.is_empty() && st.deferred == 0 {
+                    host.with_mirror(|m| m.sync_db().set_meta(oo_mirror::GMAIL_HISTORY_META, &next))?
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+            None => full_pass = true, // history expired: list everything again
+        }
+    }
+
+    // 2. Full listing pass: every label within the window, then local leftovers removed
+    if full_pass {
+        mode = "full";
+        let start_hist = gmail.get_profile_history_id(&token).await.map_err(|e| e.to_string())?;
+        let query = gmail_after_query(cutoff);
+        let mut order: Vec<String> = Vec::new();
+        let mut labels_of: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+        let mut list_errors = 0usize;
+        // INBOX first, so a first download starts with what the user sees first
+        let mut list_order: Vec<&String> = mapped_labels.iter().filter(|l| *l == "INBOX").collect();
+        list_order.extend(mapped_labels.iter().filter(|l| *l != "INBOX"));
+        for label in list_order {
+            match gmail_list_all_ids(&gmail, &token, label, query.as_deref()).await {
+                Ok(ids) => {
+                    for id in ids {
+                        let e = labels_of.entry(id.clone()).or_default();
+                        if e.is_empty() {
+                            order.push(id);
+                        }
+                        e.push(label.clone());
+                    }
+                }
+                Err(e) => {
+                    list_errors += 1;
+                    st.errors.push(e);
+                }
+            }
+        }
+        let unread: std::collections::HashSet<String> =
+            match gmail_list_all_ids(&gmail, &token, "UNREAD", query.as_deref()).await {
+                Ok(ids) => ids.into_iter().collect(),
+                Err(e) => {
+                    list_errors += 1;
+                    st.errors.push(e);
+                    std::collections::HashSet::new()
+                }
+            };
+        let starred: std::collections::HashSet<&String> = labels_of
+            .iter()
+            .filter(|(_, l)| l.iter().any(|x| x == "STARRED"))
+            .map(|(id, _)| id)
+            .collect();
+        let wanted: Vec<GmailWanted> = order
+            .iter()
+            .map(|id| GmailWanted {
+                id: id.clone(),
+                folders: gmail_copy_folders(&labels_of[id], &mapped),
+                is_read: !unread.contains(id),
+                flag: if starred.contains(id) { FlagStatus::Flagged } else { FlagStatus::None },
+            })
+            .collect();
+        if list_errors == 0 {
+            gmail_apply_wanted(&gmail, &token, host, &wanted, had_initial_sync, &mut budget, &mut st).await?;
+
+            // local messages within the window that no label lists any more
+            let stale: Vec<GmailWanted> = host.with_mirror(|m| {
+                let mut seen = std::collections::HashSet::new();
+                let mut out = Vec::new();
+                for folder in &mapped_labels {
+                    for rid in m.sync_db().list_message_ids_in_folder(folder, cutoff).unwrap_or_default() {
+                        let base = oo_mirror::base_remote_id(&rid).to_string();
+                        if !labels_of.contains_key(&base) && seen.insert(base.clone()) {
+                            out.push(GmailWanted { id: base, folders: Vec::new(), is_read: true, flag: FlagStatus::None });
+                        }
+                    }
+                }
+                out
+            })?;
+            gmail_apply_wanted(&gmail, &token, host, &stale, false, &mut budget, &mut st).await?;
+
+            if st.errors.is_empty() && st.deferred == 0 {
+                host.with_mirror(|m| m.sync_db().set_meta(oo_mirror::GMAIL_HISTORY_META, &start_hist))?
+                    .map_err(|e| e.to_string())?;
             }
         }
     }
-    if let Ok(unread_page) = gmail
-        .list_messages(&token, Some("INBOX"), Some("is:unread"), None, 50)
-        .await
-    {
-        for stub in unread_page.messages {
-            if inbox_seen.insert(stub.id.clone()) {
-                inbox_ids.push(stub.id);
-            }
-        }
-    }
 
-    let mut inbox_fetched = Vec::new();
-    for id in &inbox_ids {
-        // Refresh full message for new items AND for recently listed INBOX items so read/unread stays exact
-        if let Ok(full) = gmail.get_message_full(&token, id).await {
-            inbox_fetched.push(full.to_mirror_message());
-        }
-    }
-    if !inbox_fetched.is_empty() {
-        let stats = host.with_mirror(|mirror| {
-            mirror
-                .apply_remote_messages("INBOX", &inbox_fetched, true)
-                .map_err(|e| e.to_string())
-        })??;
-        imported += stats.imported;
-        updated += stats.updated_existing + stats.moved_existing;
-        if had_initial_sync {
-            new_unread_inbox_nids.extend(stats.imported_unread_nids);
-        }
-    }
-
-    // 2. Sync other primary Gmail labels (Sent, Drafts, Spam, Trash) and user labels
-    for (label_id, _display_name, is_user) in &mapped_labels {
-        if label_id == "INBOX" || label_id == "STARRED" || label_id == "IMPORTANT" {
-            continue;
-        }
-        let max_per_label = if *is_user { 20 } else { 40 };
-        let Ok(page) = gmail
-            .list_messages(&token, Some(label_id), None, None, max_per_label)
-            .await
-        else {
-            continue;
-        };
-
-        let missing_ids: Vec<String> = host.with_mirror(|mirror| {
-            page.messages
-                .iter()
-                .filter(|stub| {
-                    mirror
-                        .sync_db()
-                        .get_message_by_remote_id(&stub.id)
-                        .ok()
-                        .flatten()
-                        .is_none()
-                })
-                .map(|stub| stub.id.clone())
-                .collect()
-        })?;
-
-        let mut fetched = Vec::new();
-        for id in &missing_ids {
-            if let Ok(full) = gmail.get_message_full(&token, id).await {
-                fetched.push(full.to_mirror_message());
-            }
-        }
-        if !fetched.is_empty() {
-            if let Ok(stats) =
-                host.with_mirror(|mirror| mirror.apply_remote_messages(label_id, &fetched, true))?
-            {
-                imported += stats.imported;
-                updated += stats.updated_existing + stats.moved_existing;
-            }
-        }
-    }
-
+    let catch_note = if st.deferred == 0 {
+        String::new()
+    } else {
+        format!(" (download continues next sync: {} message(s) left)", st.deferred)
+    };
+    let warn_note = if st.errors.is_empty() {
+        String::new()
+    } else {
+        format!(" ({} warning(s): {})", st.errors.len(), st.errors[0])
+    };
     let summary = SyncSummary {
         account_id: account.id.clone(),
         email: account.email.clone(),
-        folders_mapped: mapped_count,
-        imported,
-        updated,
+        folders_mapped: mapped_labels.len(),
+        imported: st.added,
+        updated: st.updated,
         pushed_ops,
         calendar_count: 0,
         contacts_count: 0,
         detail: format!(
-            "Gmail synced {mapped_count} label(s): +{imported} new, {updated} updated, {pushed_ops} pushed."
+            "Gmail synced {} label(s) ({mode}): +{} new, {} updated, {} removed, {pushed_ops} pushed{catch_note}{warn_note}.",
+            mapped_labels.len(),
+            st.added,
+            st.updated,
+            st.removed,
         ),
     };
 
@@ -862,8 +1087,120 @@ pub async fn sync_google_account(
         summary,
         calendar_events: Vec::new(),
         contacts: Vec::new(),
-        new_unread_inbox_nids,
+        new_unread_inbox_nids: st.new_unread_inbox_nids,
     })
+}
+
+/// Applies Gmail's change history since `start`. Returns the history ID it reached, or `None` when Gmail no longer
+/// has history that old (a full listing pass is needed).
+#[allow(clippy::too_many_arguments)]
+async fn gmail_sync_history(
+    gmail: &GmailClient,
+    token: &str,
+    host: &impl MirrorHost,
+    start: &str,
+    mapped: &std::collections::HashSet<String>,
+    cutoff: i64,
+    notify_new: bool,
+    budget: &mut usize,
+    st: &mut GmailApplyStats,
+) -> Result<Option<String>, String> {
+    let mut ids: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut latest = start.to_string();
+    let mut page_token: Option<String> = None;
+    loop {
+        let page = match gmail.list_history(token, start, page_token.as_deref()).await {
+            Ok(p) => p,
+            Err(oo_gmail::GmailError::Api { status: 404, .. }) => return Ok(None),
+            Err(e) => return Err(format!("Gmail history: {e}")),
+        };
+        for rec in &page.history {
+            for id in rec.message_ids() {
+                if seen.insert(id.to_string()) {
+                    ids.push(id.to_string());
+                }
+            }
+        }
+        if let Some(h) = page.history_id {
+            latest = h;
+        }
+        match page.next_page_token {
+            Some(t) if !t.is_empty() => page_token = Some(t),
+            _ => break,
+        }
+    }
+
+    let mut wanted = Vec::new();
+    for id in ids {
+        match gmail.get_message_minimal(token, &id).await {
+            Ok(msg) => {
+                let old = msg.internal_unix().is_some_and(|t| cutoff > 0 && t < cutoff);
+                if old && host.with_mirror(|m| m.sync_db().list_messages_with_base_id(&id).map(|r| r.is_empty()))?.unwrap_or(true) {
+                    continue; // outside the window and not kept here
+                }
+                wanted.push(GmailWanted {
+                    folders: gmail_copy_folders(&msg.label_ids, mapped),
+                    is_read: msg.is_read(),
+                    flag: msg.flag_status(),
+                    id,
+                });
+            }
+            // deleted for good on the server
+            Err(oo_gmail::GmailError::Api { status: 404, .. }) => {
+                wanted.push(GmailWanted { id, folders: Vec::new(), is_read: true, flag: FlagStatus::None })
+            }
+            Err(e) => st.errors.push(format!("{id}: {e}")),
+        }
+    }
+    gmail_apply_wanted(gmail, token, host, &wanted, notify_new, budget, st).await?;
+    Ok(Some(latest))
+}
+
+/// Sends one queued local change to Gmail. Messages are stored once per label (`id|label`), so the Gmail ID is the
+/// part before `|` and a move swaps the source label for the destination. Returns the moved copy's new stored ID.
+async fn gmail_push_op(gmail: &GmailClient, token: &str, op: &PendingOp) -> Result<Option<String>, String> {
+    let Some(ref stored_id) = op.message_remote_id else {
+        return Ok(None);
+    };
+    let gid = oo_mirror::base_remote_id(stored_id);
+    let source_label = stored_id.split_once('|').map(|(_, l)| l);
+    match op.payload {
+        PendingOpPayload::SetState { read, flag } => {
+            let mut add: Vec<&str> = Vec::new();
+            let mut remove: Vec<&str> = Vec::new();
+            match read {
+                Some(true) => remove.push("UNREAD"),
+                Some(false) => add.push("UNREAD"),
+                None => {}
+            }
+            match flag {
+                Some(FlagStatus::Flagged) => add.push("STARRED"),
+                Some(_) => remove.push("STARRED"),
+                None => {}
+            }
+            if !add.is_empty() || !remove.is_empty() {
+                gmail.modify_labels(token, gid, &add, &remove).await.map_err(|e| e.to_string())?;
+            }
+            Ok(None)
+        }
+        PendingOpPayload::MoveMessage { ref dest_folder_remote_id } => {
+            let dest = dest_folder_remote_id.as_str();
+            if dest == "TRASH" {
+                gmail.trash_message(token, gid).await.map_err(|e| e.to_string())?;
+            } else {
+                let source = source_label.unwrap_or("INBOX");
+                let remove: Vec<&str> = if source == dest { Vec::new() } else { vec![source] };
+                gmail.modify_labels(token, gid, &[dest], &remove).await.map_err(|e| e.to_string())?;
+            }
+            Ok(Some(oo_mirror::label_copy_id(gid, dest)))
+        }
+        PendingOpPayload::DeleteMessage { .. } => {
+            gmail.trash_message(token, gid).await.map_err(|e| e.to_string())?;
+            Ok(None)
+        }
+        _ => Ok(None),
+    }
 }
 
 /// Pushes queued local mutations (`PendingOp`) for a Gmail account to the Gmail REST API
@@ -878,72 +1215,22 @@ pub async fn push_pending_ops_gmail(
         .unwrap_or_default();
     let mut pushed = 0usize;
     for op in pending {
-        let Some(ref remote_id) = op.message_remote_id else {
-            let _ = host.with_mirror(|mirror| {
+        let res = gmail_push_op(gmail, token, &op).await;
+        let _ = host.with_mirror(|mirror| match &res {
+            Ok(new_id) => {
+                if let (Some(old), Some(new)) = (op.message_remote_id.as_deref(), new_id.as_deref()) {
+                    if old != new {
+                        let _ = mirror.sync_db().update_message_remote_id(old, new);
+                    }
+                }
                 let _ = mirror.mark_op_done(op.id);
-            });
-            continue;
-        };
-        let res = match op.payload {
-            PendingOpPayload::SetState { read, flag } => {
-                let mut add: Vec<&str> = Vec::new();
-                let mut remove: Vec<&str> = Vec::new();
-                if let Some(is_read) = read {
-                    if is_read {
-                        remove.push("UNREAD");
-                    } else {
-                        add.push("UNREAD");
-                    }
-                }
-                if let Some(f) = flag {
-                    if f == FlagStatus::Flagged {
-                        add.push("STARRED");
-                    } else {
-                        remove.push("STARRED");
-                    }
-                }
-                if add.is_empty() && remove.is_empty() {
-                    Ok(())
-                } else {
-                    gmail
-                        .modify_labels(token, remote_id, &add, &remove)
-                        .await
-                        .map_err(|e| e.to_string())
-                }
-            }
-            PendingOpPayload::MoveMessage {
-                ref dest_folder_remote_id,
-            } => {
-                if dest_folder_remote_id == "TRASH" {
-                    gmail
-                        .trash_message(token, remote_id)
-                        .await
-                        .map_err(|e| e.to_string())
-                } else {
-                    gmail
-                        .modify_labels(token, remote_id, &[dest_folder_remote_id.as_str()], &["INBOX"])
-                        .await
-                        .map_err(|e| e.to_string())
-                }
-            }
-            PendingOpPayload::DeleteMessage { .. } => gmail
-                .trash_message(token, remote_id)
-                .await
-                .map_err(|e| e.to_string()),
-            _ => Ok(()),
-        };
-        match res {
-            Ok(()) => {
-                let _ = host.with_mirror(|mirror| {
-                    let _ = mirror.mark_op_done(op.id);
-                });
-                pushed += 1;
             }
             Err(err) => {
-                let _ = host.with_mirror(|mirror| {
-                    let _ = mirror.mark_op_failed(op.id, &err);
-                });
+                let _ = mirror.mark_op_failed(op.id, err);
             }
+        });
+        if res.is_ok() {
+            pushed += 1;
         }
     }
     pushed
@@ -986,64 +1273,8 @@ pub async fn push_pending_ops_detached(
             let gmail = GmailClient::new().map_err(|e| e.to_string())?;
             let mut outcomes = Vec::with_capacity(pending.len());
             for op in pending {
-                let Some(ref remote_id) = op.message_remote_id else {
-                    outcomes.push((op.id, None, Ok(None)));
-                    continue;
-                };
-                let res = match op.payload {
-                    PendingOpPayload::SetState { read, flag } => {
-                        let mut add: Vec<&str> = Vec::new();
-                        let mut remove: Vec<&str> = Vec::new();
-                        if let Some(is_read) = read {
-                            if is_read {
-                                remove.push("UNREAD");
-                            } else {
-                                add.push("UNREAD");
-                            }
-                        }
-                        if let Some(f) = flag {
-                            if f == FlagStatus::Flagged {
-                                add.push("STARRED");
-                            } else {
-                                remove.push("STARRED");
-                            }
-                        }
-                        if add.is_empty() && remove.is_empty() {
-                            Ok(())
-                        } else {
-                            gmail
-                                .modify_labels(&token, remote_id, &add, &remove)
-                                .await
-                                .map_err(|e| e.to_string())
-                        }
-                    }
-                    PendingOpPayload::MoveMessage {
-                        ref dest_folder_remote_id,
-                    } => {
-                        if dest_folder_remote_id == "TRASH" {
-                            gmail
-                                .trash_message(&token, remote_id)
-                                .await
-                                .map_err(|e| e.to_string())
-                        } else {
-                            gmail
-                                .modify_labels(
-                                    &token,
-                                    remote_id,
-                                    &[dest_folder_remote_id.as_str()],
-                                    &["INBOX"],
-                                )
-                                .await
-                                .map_err(|e| e.to_string())
-                        }
-                    }
-                    PendingOpPayload::DeleteMessage { .. } => gmail
-                        .trash_message(&token, remote_id)
-                        .await
-                        .map_err(|e| e.to_string()),
-                    _ => Ok(()),
-                };
-                outcomes.push((op.id, Some(remote_id.clone()), res.map(|()| None)));
+                let res = gmail_push_op(&gmail, &token, op).await;
+                outcomes.push((op.id, op.message_remote_id.clone(), res));
             }
             Ok(outcomes)
         }
@@ -1142,35 +1373,9 @@ pub async fn load_more_folder_messages_remote(
                 .list_messages(&token, Some(&folder.remote_id), Some(&q), None, 100)
                 .await
                 .map_err(|e| format!("Failed loading older Gmail messages: {e}"))?;
-            let missing_ids: Vec<String> = host.with_mirror(|mirror| {
-                page.messages
-                    .iter()
-                    .filter(|stub| {
-                        mirror
-                            .sync_db()
-                            .get_message_by_remote_id(&stub.id)
-                            .ok()
-                            .flatten()
-                            .is_none()
-                    })
-                    .map(|stub| stub.id.clone())
-                    .collect()
-            })?;
-            let mut fetched = Vec::new();
-            for id in &missing_ids {
-                if let Ok(full) = gmail.get_message_full(&token, id).await {
-                    fetched.push(full.to_mirror_message());
-                }
-            }
-            if fetched.is_empty() {
-                return Ok(0);
-            }
-            let stats = host.with_mirror(|mirror| {
-                mirror
-                    .apply_remote_messages(&folder.remote_id, &fetched, false)
-                    .map_err(|e| e.to_string())
-            })??;
-            Ok(stats.imported)
+            let ids: Vec<String> = page.messages.into_iter().map(|s| s.id).collect();
+            let stats = gmail_pull_new(&gmail, &token, host, &ids, false).await?;
+            Ok(stats.added)
         }
         AccountProvider::LocalPst => Ok(0),
     }
@@ -1551,35 +1756,9 @@ pub async fn refresh_sent_items_remote(
                 .list_messages(&token, Some("SENT"), None, None, 10)
                 .await
                 .map_err(|e| e.to_string())?;
-            let missing_ids: Vec<String> = host.with_mirror(|mirror| {
-                page.messages
-                    .iter()
-                    .filter(|stub| {
-                        mirror
-                            .sync_db()
-                            .get_message_by_remote_id(&stub.id)
-                            .ok()
-                            .flatten()
-                            .is_none()
-                    })
-                    .map(|stub| stub.id.clone())
-                    .collect()
-            })?;
-            let mut fetched = Vec::new();
-            for id in &missing_ids {
-                if let Ok(full) = gmail.get_message_full(&token, id).await {
-                    fetched.push(full.to_mirror_message());
-                }
-            }
-            if fetched.is_empty() {
-                return Ok(0);
-            }
-            let stats = host.with_mirror(|mirror| {
-                mirror
-                    .apply_remote_messages("SENT", &fetched, false)
-                    .map_err(|e| e.to_string())
-            })??;
-            Ok(stats.imported)
+            let ids: Vec<String> = page.messages.into_iter().map(|s| s.id).collect();
+            let stats = gmail_pull_new(&gmail, &token, host, &ids, false).await?;
+            Ok(stats.added)
         }
         AccountProvider::LocalPst => Ok(0),
     }
@@ -1678,41 +1857,11 @@ pub async fn refresh_inbox_remote(
                 .list_messages(&token, Some("INBOX"), None, None, 20)
                 .await
                 .map_err(|e| e.to_string())?;
-            let missing_ids: Vec<String> = host.with_mirror(|mirror| {
-                page.messages
-                    .iter()
-                    .filter(|stub| {
-                        mirror
-                            .sync_db()
-                            .get_message_by_remote_id(&stub.id)
-                            .ok()
-                            .flatten()
-                            .is_none()
-                    })
-                    .map(|stub| stub.id.clone())
-                    .collect()
-            })?;
-            let mut fetched = Vec::new();
-            for id in &missing_ids {
-                if let Ok(full) = gmail.get_message_full(&token, id).await {
-                    fetched.push(full.to_mirror_message());
-                }
-            }
-            if fetched.is_empty() {
-                return Ok(InboxRefreshOutput::default());
-            }
-            let stats = host.with_mirror(|mirror| {
-                mirror
-                    .apply_remote_messages("INBOX", &fetched, true)
-                    .map_err(|e| e.to_string())
-            })??;
+            let ids: Vec<String> = page.messages.into_iter().map(|s| s.id).collect();
+            let stats = gmail_pull_new(&gmail, &token, host, &ids, had_initial_sync).await?;
             Ok(InboxRefreshOutput {
-                imported: stats.imported,
-                new_unread_nids: if had_initial_sync {
-                    stats.imported_unread_nids
-                } else {
-                    Vec::new()
-                },
+                imported: stats.added,
+                new_unread_nids: stats.new_unread_inbox_nids,
             })
         }
         AccountProvider::LocalPst => Ok(InboxRefreshOutput::default()),

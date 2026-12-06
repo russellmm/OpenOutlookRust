@@ -8,9 +8,9 @@ pub use lock::PstLock;
 pub use mirror::{
     AccountMirror, DEFAULT_SYNC_WINDOW_MONTHS, MAX_MIRROR_ATTACHMENT_BYTES, PullStats,
     RemoteMirrorAttachment, RemoteMirrorMessage, RemoteMirrorRecipient, sanitize_mirror_stem,
-    sync_window_cutoff_unix, unix_to_filetime,
+    sync_window_cutoff_unix, unix_to_filetime, base_remote_id, label_copy_id, CopiesOutcome, CopyStats,
 };
-pub use sync_db::{
+pub use sync_db::{GMAIL_HISTORY_META, 
     MappedFolder, MappedMessage, PendingOp, PendingOpPayload, SYNC_SCHEMA_VERSION, SyncDb,
 };
 
@@ -328,6 +328,78 @@ mod tests {
         let mirror = AccountMirror::open_or_create(&tmp.0, "acct-w", "user@hotmail.com", "Hotmail", 0).unwrap();
         assert_eq!(mirror.sync_db().get_folder("inbox-id").unwrap().unwrap().delta_token, None);
         assert!(mirror.sync_db().get_message_by_remote_id("recent").unwrap().is_some());
+    }
+
+    #[test]
+    fn gmail_label_copies_follow_the_labels() {
+        let tmp = TempDirGuard::new("labels");
+        let now = now_secs();
+        let mut mirror =
+            AccountMirror::open_or_create(&tmp.0, "acct-g", "user@gmail.com", "Gmail", 12).unwrap();
+        mirror.ensure_folder_mapping("INBOX", "Inbox", None, FolderRole::Inbox).unwrap();
+        mirror.ensure_folder_mapping("STARRED", "Starred", None, FolderRole::Custom).unwrap();
+        mirror.ensure_folder_mapping("Label_1", "Work", None, FolderRole::Custom).unwrap();
+        let content = RemoteMirrorMessage {
+            remote_id: "g1".into(),
+            internet_message_id: Some("<g1@example.com>".into()),
+            etag: None,
+            subject: "labelled".into(),
+            sender_name: "Bob".into(),
+            sender_email: "bob@example.com".into(),
+            body_text: Some("hello".into()),
+            body_html: None,
+            transport_headers: None,
+            sent_unix: now - 60,
+            received_unix: now - 60,
+            importance: 1,
+            is_read: false,
+            flag_status: FlagStatus::None,
+            size_bytes: 512,
+            recipients: Vec::new(),
+            attachments: Vec::new(),
+        };
+        let f = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let done = |o: CopiesOutcome| match o {
+            CopiesOutcome::Done(s) => s,
+            CopiesOutcome::NeedsContent => panic!("needs content"),
+        };
+        // nothing local yet: asks for the content first
+        assert!(matches!(
+            mirror.set_label_copies("g1", &f(&["INBOX", "Label_1"]), false, FlagStatus::None, None).unwrap(),
+            CopiesOutcome::NeedsContent
+        ));
+        let s = done(
+            mirror.set_label_copies("g1", &f(&["INBOX", "Label_1"]), false, FlagStatus::None, Some(&content)).unwrap(),
+        );
+        assert_eq!(s.added_nids.len(), 2);
+        let rows = mirror.sync_db().list_messages_with_base_id("g1").unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().any(|r| r.remote_id == "g1|INBOX"));
+        assert!(rows.iter().any(|r| r.remote_id == "g1|Label_1"));
+
+        // starred and read, archived out of the inbox: copies follow, no content needed
+        let s = done(
+            mirror.set_label_copies("g1", &f(&["STARRED", "Label_1"]), true, FlagStatus::Flagged, None).unwrap(),
+        );
+        assert_eq!((s.added_nids.len(), s.removed), (1, 1));
+        let rows = mirror.sync_db().list_messages_with_base_id("g1").unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|r| r.is_read && r.flag_status == FlagStatus::Flagged));
+        assert!(rows.iter().all(|r| r.folder_remote_id != "INBOX"));
+
+        // a row from before (bare ID) is taken over as its folder's copy
+        mirror.apply_remote_messages("INBOX", std::slice::from_ref(&RemoteMirrorMessage { remote_id: "g2".into(), internet_message_id: Some("<g2@example.com>".into()), ..content.clone() }), false).unwrap();
+        let s = done(mirror.set_label_copies("g2", &f(&["INBOX"]), false, FlagStatus::None, None).unwrap());
+        assert_eq!((s.added_nids.len(), s.removed), (0, 0));
+        assert!(mirror.sync_db().get_message_by_remote_id("g2|INBOX").unwrap().is_some());
+
+        // no labels left: every copy goes
+        done(mirror.set_label_copies("g1", &[], true, FlagStatus::None, None).unwrap());
+        assert!(mirror.sync_db().list_messages_with_base_id("g1").unwrap().is_empty());
+        let (check, _) = mirror.check_pst().unwrap();
+        assert_eq!(check.problems, 0);
+        assert_eq!(base_remote_id("g1|INBOX"), "g1");
+        assert_eq!(label_copy_id("g1", "INBOX"), "g1|INBOX");
     }
 
     #[test]

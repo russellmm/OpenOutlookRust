@@ -148,6 +148,20 @@ impl GmailMessage {
         }
     }
 
+    /// The message's attachment parts (files and inline pictures), in order.
+    pub fn attachment_parts(&self) -> Vec<GmailAttachmentPart> {
+        let mut out = Vec::new();
+        if let Some(ref root) = self.payload {
+            walk_attachments(root, &mut out);
+        }
+        out
+    }
+
+    /// Received time (Unix seconds) from `internalDate`.
+    pub fn internal_unix(&self) -> Option<i64> {
+        self.internal_date.as_deref().and_then(|s| s.trim().parse::<i64>().ok()).map(|ms| ms / 1000)
+    }
+
     /// Converts a Gmail `format=full` message into `oo-mirror`'s [`RemoteMirrorMessage`].
     pub fn to_mirror_message(&self) -> RemoteMirrorMessage {
         let mut body_text = None;
@@ -226,6 +240,48 @@ impl GmailMessage {
     }
 }
 
+fn part_header<'a>(part: &'a GmailPayloadPart, name: &str) -> Option<&'a str> {
+    part.headers.iter().find(|h| h.name.eq_ignore_ascii_case(name)).map(|h| h.value.as_str())
+}
+
+fn walk_attachments(part: &GmailPayloadPart, out: &mut Vec<GmailAttachmentPart>) {
+    if !part.parts.is_empty() {
+        for child in &part.parts {
+            walk_attachments(child, out);
+        }
+        return;
+    }
+    let lower = part.mime_type.to_ascii_lowercase();
+    let disposition = part_header(part, "Content-Disposition").unwrap_or("").to_ascii_lowercase();
+    let content_id = part_header(part, "Content-ID")
+        .map(|c| c.trim().trim_start_matches('<').trim_end_matches('>').to_string())
+        .filter(|c| !c.is_empty());
+    let is_body = (lower == "text/plain" || lower == "text/html")
+        && part.filename.is_empty()
+        && !disposition.starts_with("attachment");
+    let is_attachment = !part.filename.is_empty() || disposition.starts_with("attachment") || content_id.is_some();
+    if is_body || !is_attachment {
+        return;
+    }
+    let inline = content_id.is_some() && !disposition.starts_with("attachment");
+    let filename = if part.filename.is_empty() {
+        match lower.split_once('/') {
+            Some((_, sub)) => format!("attachment.{sub}"),
+            None => "attachment".to_string(),
+        }
+    } else {
+        part.filename.clone()
+    };
+    out.push(GmailAttachmentPart {
+        filename,
+        mime: (!part.mime_type.is_empty()).then(|| part.mime_type.clone()),
+        content_id,
+        inline,
+        data: part.body.data.as_deref().and_then(decode_gmail_b64url),
+        attachment_id: part.body.attachment_id.clone(),
+    });
+}
+
 fn walk_bodies(part: &GmailPayloadPart, text: &mut Option<String>, html: &mut Option<String>) {
     let lower = part.mime_type.to_ascii_lowercase();
     if lower == "text/plain" && text.is_none() {
@@ -300,6 +356,35 @@ pub struct GmailHistoryRecord {
     pub messages_added: Vec<GmailHistoryMessageEvent>,
     #[serde(default)]
     pub messages_deleted: Vec<GmailHistoryMessageEvent>,
+    #[serde(default)]
+    pub labels_added: Vec<GmailHistoryMessageEvent>,
+    #[serde(default)]
+    pub labels_removed: Vec<GmailHistoryMessageEvent>,
+}
+
+impl GmailHistoryRecord {
+    /// IDs of every message this record touches.
+    pub fn message_ids(&self) -> impl Iterator<Item = &str> {
+        self.messages_added
+            .iter()
+            .chain(&self.messages_deleted)
+            .chain(&self.labels_added)
+            .chain(&self.labels_removed)
+            .map(|e| e.message.id.as_str())
+    }
+}
+
+/// An attachment (or inline picture) part of a Gmail `format=full` message.
+#[derive(Debug, Clone)]
+pub struct GmailAttachmentPart {
+    pub filename: String,
+    pub mime: Option<String>,
+    pub content_id: Option<String>,
+    /// Inline picture referenced from the HTML body (`cid:`).
+    pub inline: bool,
+    /// Small parts come with their data; larger ones must be fetched with [`GmailClient::get_attachment`].
+    pub data: Option<Vec<u8>>,
+    pub attachment_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -448,6 +533,20 @@ impl GmailClient {
     pub async fn get_message_full(&self, token: &str, message_id: &str) -> Result<GmailMessage> {
         self.get_json(&format!("users/me/messages/{message_id}?format=full"), token)
             .await
+    }
+
+    /// Labels and date only (`format=minimal`).
+    pub async fn get_message_minimal(&self, token: &str, message_id: &str) -> Result<GmailMessage> {
+        self.get_json(&format!("users/me/messages/{message_id}?format=minimal"), token)
+            .await
+    }
+
+    /// The mailbox's current history ID.
+    pub async fn get_profile_history_id(&self, token: &str) -> Result<String> {
+        let val: Value = self.get_json("users/me/profile", token).await?;
+        val.get("historyId")
+            .and_then(|v| v.as_str().map(str::to_string).or_else(|| v.as_u64().map(|n| n.to_string())))
+            .ok_or_else(|| GmailError::InvalidArgument("profile has no historyId".into()))
     }
 
     /// Downloads the exact raw RFC 2822 MIME bytes of a Gmail message (`format=raw`).

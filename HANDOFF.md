@@ -1,10 +1,10 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-05  
-**Current Version:** `v0.1.12 (Rev 35)`  
+**Current Version:** `v0.1.13 (Rev 36)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
-**Built Linux Package:** `dist/openoutlook-rust_0.1.12_amd64.deb` (7.1 MB, gitignored)  
+**Built Linux Package:** `dist/openoutlook-rust_0.1.13_amd64.deb` (7.4 MB, gitignored)  
 **Windows 11 Standalone Build:** `scripts/build-windows-docker.sh` → `dist/windows-x64/` (`OpenOutlook.exe` + `WebView2Loader.dll` + `openoutlook-oauth.json`)
 
 ---
@@ -44,7 +44,7 @@ The Docker build runs:
 5. `.deb` packaging to `dist/openoutlook-rust_0.1.8_amd64.deb`
 6. Automatic in-place upgrade via `scripts/install-linux-user.sh` → `~/.local/bin/openoutlook-desktop` + Apps menu shortcut
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `35`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `36`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -306,7 +306,15 @@ The Docker build runs:
 - `sync_microsoft_account` step 2 now runs a Graph delta round per folder (`sync_folder_delta_page`, `$filter=receivedDateTime ge` one day before the window's edge; no filter for "All"). The folder's state is stored in `folders.delta_token` as `next:<nextLink>` (round in progress, saved after every page, so a big first download resumes) or `delta:<deltaLink>` (done; later syncs fetch only changes). Max 20 pages (1,000 changes) per folder per sync (`MAX_DELTA_PAGES_PER_SYNC`); the summary says "first download continues in N folder(s)". `@removed` entries -> `AccountMirror::apply_server_removals` (keeps messages with pending ops). A failed request clears the folder's link (new round next sync). When a folder's first round completes, `reconcile_folder` clears leftovers from before.
 - `graph_full_message` (one helper replacing 4 copies): full message + every attachment; attachments not returned inline (large files, attached messages) come from `GraphClient::download_attachment` (`/attachments/{id}/$value`). The old "load older" path also stored no attachments; fixed. `MAX_MIRROR_ATTACHMENT_BYTES` is now the PST per-value limit (4 GiB) instead of 25 MB.
 - Window option: Account Settings -> Email, column "Mail to keep offline" (1/3/6/12/24 months, All). Command `set_account_sync_window` (mounts the mirror, `AccountMirror::set_sync_months`, saves `AccountConfig.sync_months`, then the UI starts a sync). Changing the window clears all delta tokens; a shorter window removes local messages older than it (local only, after a confirm). `open_or_create` also clears the tokens when the stored window differs. `SyncDb::clear_delta_tokens`, `list_message_ids_older_than`. Tests: `changing_the_window_restarts_delta_and_trims_older_mail`, mirror test keeps a 30 MB attachment.
-- Not yet tried against the live Hotmail account by me. Gmail is NOT yet a replica (newest 100 Inbox + 20/40 per label, one copy per message, Starred/Important skipped, no removals); waiting on the user's choice of how labels map to folders.
+- Not yet tried against the live Hotmail account by me. Gmail is NOT yet a replica (newest 100 Inbox + 20/40 per label, one copy per message, Starred/Important skipped, no removals); waiting on the user's choice of how labels map to folders. (Done in `v0.1.13`, below.)
+
+**Gmail mirror = replica, one copy per label like Outlook (`v0.1.13`, `Rev 36`, 2026-12-05):**
+- User chose "like Outlook": a message with several labels appears in each mapped label folder (Inbox, Starred, Important, Sent, Drafts, user labels). A message in Trash or Spam shows only there. Archived mail with no mapped label is not mirrored (there is no All Mail folder).
+- Each copy is stored under `"<gmailId>|<labelId>"` (`oo_mirror::label_copy_id`, `base_remote_id`). `AccountMirror::set_label_copies(base, folders, read, flag, content)` makes the copies match: duplicates an existing local copy (`pst.copy_messages`) or imports `content`, else returns `CopiesOutcome::NeedsContent` without changing anything; removes copies in other folders (local only); syncs read/flag on all copies; renames old bare-ID rows; skips messages with pending ops (`SyncDb::has_pending_op_for_base_id`). `apply_remote_messages_inner(.., match_by_imid)`: label copies must not be matched by Internet message ID (that would move one copy onto another). Test `gmail_label_copies_follow_the_labels`.
+- `sync_google_account`: with no stored history ID (`GMAIL_HISTORY_META`; cleared by `clear_delta_tokens` on a window change) it runs a full pass: profile history ID, every message ID per mapped label + UNREAD with `q=after:` (a day before the window), `set_label_copies` for each (200 per lock), full downloads capped at 500 per sync (`GMAIL_FETCH_BUDGET`), then local messages in the window no label lists are removed. The history ID is stored only when the pass finished with no errors or leftovers, so a large first download continues on the next sync. Later syncs read `users.history` (messagesAdded/Deleted, labelsAdded/Removed), get each message `format=minimal`, and apply; 404 on a message = deleted; 404 on history = expired, full pass.
+- `gmail_full_message` now keeps attachments and inline pictures (`GmailMessage::attachment_parts`, small parts inline, others via `get_attachment`); before, Gmail mirrors stored no attachments. Test `gmail_attachment_parts_and_history_labels_parse`.
+- Ops: `gmail_push_op` (shared by the sync and the fast push) sends the base ID; a move adds the destination label and removes the copy's own label (from the suffix) and rebinds the row to `id|dest`. Quick Inbox / Sent refresh and "load older" download only messages not held yet, through `set_label_copies`. main.rs: cloud copy maps the new row `id|dest` for Gmail too; cross-account transfer downloads raw MIME by base ID and maps imported Gmail rows as `id|label`.
+- Not tried against the live Gmail account by me (no mock-server test of the full sync).
 
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).

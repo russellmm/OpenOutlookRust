@@ -32,6 +32,32 @@ pub fn unix_to_filetime(unix_secs: i64) -> i64 {
         .saturating_mul(FILETIME_TICKS_PER_SEC)
 }
 
+/// ID of a message's copy in one label folder (Gmail): `base_id|folder_remote_id`.
+pub fn label_copy_id(base_id: &str, folder_remote_id: &str) -> String {
+    format!("{base_id}|{folder_remote_id}")
+}
+
+/// The provider's message ID of a stored remote ID (strips a label-copy suffix).
+pub fn base_remote_id(remote_id: &str) -> &str {
+    remote_id.split_once('|').map_or(remote_id, |(b, _)| b)
+}
+
+/// Result of [`AccountMirror::set_label_copies`].
+#[derive(Debug)]
+pub enum CopiesOutcome {
+    Done(CopyStats),
+    /// No local copy to duplicate: call again with the full message.
+    NeedsContent,
+}
+
+#[derive(Debug, Default)]
+pub struct CopyStats {
+    /// Copies added: (folder remote id, PST nid).
+    pub added_nids: Vec<(String, u32)>,
+    pub removed: usize,
+    pub state_changed: usize,
+}
+
 pub fn sync_window_cutoff_unix(now_unix: i64, sync_months: u16) -> i64 {
     if sync_months == 0 {
         return 0;
@@ -331,6 +357,18 @@ impl AccountMirror {
         incoming: &[RemoteMirrorMessage],
         enforce_sync_window: bool,
     ) -> Result<PullStats> {
+        self.apply_remote_messages_inner(folder_remote_id, incoming, enforce_sync_window, true)
+    }
+
+    /// `match_by_imid`: also treat a message with the same Internet message ID elsewhere as this one (moved). Label
+    /// copies (Gmail) are separate messages that share it, so they turn it off.
+    fn apply_remote_messages_inner(
+        &mut self,
+        folder_remote_id: &str,
+        incoming: &[RemoteMirrorMessage],
+        enforce_sync_window: bool,
+        match_by_imid: bool,
+    ) -> Result<PullStats> {
         let folder = self.db.get_folder(folder_remote_id)?.ok_or_else(|| {
             MirrorError::FolderNotMapped {
                 remote_id: folder_remote_id.to_string(),
@@ -361,6 +399,7 @@ impl AccountMirror {
 
             let matched = match self.db.get_message_by_remote_id(&msg.remote_id)? {
                 Some(m) => Some((m, false)),
+                None if !match_by_imid => None,
                 None => match msg
                     .internet_message_id
                     .as_deref()
@@ -533,6 +572,108 @@ impl AccountMirror {
             .filter(|rid| !server_ids.contains(rid))
             .collect();
         self.apply_server_removals(&gone)
+    }
+
+    /// Gmail-style labels: makes the local copies of message `base_id` match `folders` (mapped folder remote IDs), one
+    /// copy per folder, each stored as `base_id|folder` ([`label_copy_id`]). Missing copies are made from a local copy
+    /// when there is one, else from `content` (the full message); without either it returns
+    /// [`CopiesOutcome::NeedsContent`] and changes nothing. Copies in other folders are removed (local only), and every
+    /// copy gets `is_read` / `flag`. A message with a local change still waiting to be pushed is left alone. Older rows
+    /// stored under the bare `base_id` are renamed to the copy form.
+    pub fn set_label_copies(
+        &mut self,
+        base_id: &str,
+        folders: &[String],
+        is_read: bool,
+        flag: FlagStatus,
+        content: Option<&RemoteMirrorMessage>,
+    ) -> Result<CopiesOutcome> {
+        let mut stats = CopyStats::default();
+        let mut rows = self.db.list_messages_with_base_id(base_id)?;
+        if !rows.is_empty() && self.db.has_pending_op_for_base_id(base_id)? {
+            return Ok(CopiesOutcome::Done(stats));
+        }
+        let mut want: Vec<(String, u32)> = Vec::new(); // (folder remote id, folder pst nid)
+        for f in folders {
+            if want.iter().any(|w| &w.0 == f) {
+                continue;
+            }
+            if let Some(mf) = self.db.get_folder(f)? {
+                want.push((mf.remote_id, mf.pst_nid));
+            }
+        }
+
+        // one row per folder, each under its copy ID (drop a second copy in the same folder)
+        let mut by_folder: Vec<MappedMessage> = Vec::new();
+        rows.sort_by(|a, b| a.remote_id.cmp(&b.remote_id));
+        for r in rows {
+            if by_folder.iter().any(|k| k.folder_remote_id == r.folder_remote_id) {
+                self.pst.purge_messages(&[r.pst_nid])?;
+                self.db.delete_message_by_remote_id(&r.remote_id)?;
+                stats.removed += 1;
+                continue;
+            }
+            let id = label_copy_id(base_id, &r.folder_remote_id);
+            let r = if r.remote_id != id {
+                self.db.update_message_remote_id(&r.remote_id, &id)?;
+                MappedMessage { remote_id: id, ..r }
+            } else {
+                r
+            };
+            by_folder.push(r);
+        }
+
+        let missing: Vec<(String, u32)> =
+            want.iter().filter(|w| !by_folder.iter().any(|k| k.folder_remote_id == w.0)).cloned().collect();
+        if !missing.is_empty() && by_folder.is_empty() && content.is_none() {
+            return Ok(CopiesOutcome::NeedsContent);
+        }
+        let now = now_unix();
+        for (fid, fnid) in &missing {
+            let id = label_copy_id(base_id, fid);
+            if let Some(src) = by_folder.first().cloned() {
+                let nids = self.pst.copy_messages(&[src.pst_nid], *fnid)?;
+                let Some(&nid) = nids.first() else { continue };
+                let row = MappedMessage {
+                    remote_id: id,
+                    pst_nid: nid,
+                    folder_remote_id: fid.clone(),
+                    updated_unix: now,
+                    ..src
+                };
+                self.db.upsert_messages_batch(std::slice::from_ref(&row))?;
+                stats.added_nids.push((fid.clone(), nid));
+                by_folder.push(row);
+            } else if let Some(msg) = content {
+                let mut copy = msg.clone();
+                copy.remote_id = id.clone();
+                copy.is_read = is_read;
+                copy.flag_status = flag;
+                self.apply_remote_messages_inner(fid, std::slice::from_ref(&copy), false, false)?;
+                if let Some(row) = self.db.get_message_by_remote_id(&id)? {
+                    stats.added_nids.push((fid.clone(), row.pst_nid));
+                    by_folder.push(row);
+                }
+            }
+        }
+
+        for r in by_folder.iter().filter(|r| !want.iter().any(|w| w.0 == r.folder_remote_id)) {
+            self.pst.purge_messages(&[r.pst_nid])?;
+            self.db.delete_message_by_remote_id(&r.remote_id)?;
+            stats.removed += 1;
+        }
+        by_folder.retain(|r| want.iter().any(|w| w.0 == r.folder_remote_id));
+
+        for r in &by_folder {
+            let read = (r.is_read != is_read).then_some(is_read);
+            let fl = (r.flag_status != flag).then_some(flag);
+            if read.is_some() || fl.is_some() {
+                self.pst.set_message_state(&[r.pst_nid], read, fl.map(FlagStatus::to_mapi))?;
+                self.db.update_message_state_by_nid(r.pst_nid, read, fl)?;
+                stats.state_changed += 1;
+            }
+        }
+        Ok(CopiesOutcome::Done(stats))
     }
 
     /// Removes messages the server reports gone from their folder (moved or deleted elsewhere), keeping those with a

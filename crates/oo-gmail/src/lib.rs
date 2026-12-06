@@ -4,7 +4,7 @@ pub mod mime;
 
 pub use client::{
     DEFAULT_GMAIL_BASE_URL, GmailClient, GmailHeader, GmailHistoryMessageEvent, GmailHistoryPage,
-    GmailHistoryRecord, GmailLabel, GmailMessage, GmailMessageListPage, GmailMessageStub,
+    GmailAttachmentPart, GmailHistoryRecord, GmailLabel, GmailMessage, GmailMessageListPage, GmailMessageStub,
     GmailPartBody, GmailPayloadPart, decode_gmail_b64url,
 };
 pub use error::{GmailError, Result};
@@ -112,6 +112,43 @@ mod tests {
         assert_eq!(m.flag_status, oo_domain::FlagStatus::Flagged);
         assert_eq!(m.body_html.as_deref(), Some("<p>Hello Gmail</p>"));
         assert_eq!(m.received_unix, 1_767_225_600);
+    }
+
+    #[test]
+    fn gmail_attachment_parts_and_history_labels_parse() {
+        let raw = r#"{
+            "id": "m1", "labelIds": ["INBOX"], "internalDate": "1767225600000",
+            "payload": { "mimeType": "multipart/mixed", "parts": [
+                { "mimeType": "multipart/related", "parts": [
+                    { "mimeType": "text/html", "body": { "data": "PHA-aGk8L3A-" } },
+                    { "mimeType": "image/png", "filename": "",
+                      "headers": [{ "name": "Content-ID", "value": "<logo@x>" },
+                                  { "name": "Content-Disposition", "value": "inline" }],
+                      "body": { "data": "AQID" } } ] },
+                { "mimeType": "application/pdf", "filename": "report.pdf",
+                  "headers": [{ "name": "Content-Disposition", "value": "attachment; filename=report.pdf" }],
+                  "body": { "attachmentId": "att-9", "size": 99999 } } ] }
+        }"#;
+        let msg: GmailMessage = serde_json::from_str(raw).unwrap();
+        let parts = msg.attachment_parts();
+        assert_eq!(parts.len(), 2);
+        assert!(parts[0].inline);
+        assert_eq!(parts[0].content_id.as_deref(), Some("logo@x"));
+        assert_eq!(parts[0].data.as_deref(), Some(&[1u8, 2, 3][..]));
+        assert_eq!(parts[0].filename, "attachment.png");
+        assert!(!parts[1].inline);
+        assert_eq!(parts[1].filename, "report.pdf");
+        assert_eq!(parts[1].attachment_id.as_deref(), Some("att-9"));
+        assert_eq!(msg.internal_unix(), Some(1_767_225_600));
+
+        let hist: GmailHistoryPage = serde_json::from_str(
+            r#"{"history":[{"id":"5","labelsAdded":[{"message":{"id":"a"},"labelIds":["STARRED"]}],
+                "labelsRemoved":[{"message":{"id":"b"},"labelIds":["INBOX"]}],
+                "messagesDeleted":[{"message":{"id":"c"}}]}],"historyId":"7"}"#,
+        )
+        .unwrap();
+        let ids: Vec<&str> = hist.history[0].message_ids().collect();
+        assert_eq!(ids, ["c", "a", "b"]);
     }
 
     #[tokio::test]
