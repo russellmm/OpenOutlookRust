@@ -1,10 +1,10 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-05  
-**Current Version:** `v0.1.16 (Rev 39)`  
+**Current Version:** `v0.1.17 (Rev 40)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
-**Built Linux Package:** `dist/openoutlook-rust_0.1.16_amd64.deb` (7.4 MB, gitignored)  
+**Built Linux Package:** `dist/openoutlook-rust_0.1.17_amd64.deb` (7.4 MB, gitignored)  
 **Windows 11 Standalone Build:** `scripts/build-windows-docker.sh` → `dist/windows-x64/` (`OpenOutlook.exe` + `WebView2Loader.dll` + `openoutlook-oauth.json`)
 
 ---
@@ -335,6 +335,10 @@ The Docker build runs:
 - **C engine removed from this repo:** `native/openpst`, `crates/openpst-sys`, `crates/openpst`, `pstdiff` and `openpst-rs/tests/diff_read.rs` are gone (last commit with them: `2c9cea6`, v0.1.15). The C engine lives with the original OpenOutlook project (`F:\Claude\OpenOutlook\native\openpst`), which got the engine fixes made here in its commit `1fdfb8a`, OpenOutlook 0.1.97 (R7 FMap repair, R14, flag-status read fallback, xcopy named-property remap + shared-block `add_ref`, no empty node `0x261`, 4 GiB guard, `OPST_TEST_NOW`). `openpst-text` lost its C ABI (`op_rs_fold_cp`, `op_rs_htmlent`) and is plain Rust. `pstop` takes `<file> <script>`; the PST Lab GUI and the scripts run the Rust engine only (GUI tests `gui_new_pst`, `gui_h2`, `gui_h1`).
 - Verified: `cargo test --workspace` 22 suites / 71 tests, clippy 0 warnings, `cargo test -p pstlab --features gui --bin pstlab` pass.
 - `SPIKE_STATUS.md` removed (history only; nothing referenced it). The app's leftover spike labels were renamed: sample PST "OpenOutlookRust Sample Mailbox" (`create_sample_pst_file`, dir `state/sample`), and the credential-store self-test namespace is `OpenOutlookProbe` (was `OpenOutlookSpike`; it writes and deletes one test entry).
+
+**PST Integrity Report shows stale FMap bytes (`v0.1.17`, `Rev 40`, 2026-12-05):**
+- User ran Check on a copy of `rmarrash_hotmail.pst`: "1 issue(s) detected" but AMAP 53 in the breakdown. The check counts stale FMap bytes as one problem; the breakdown counts the bytes. The user then ran Repair (R7 rewrote them) and the copy scanned clean in both the app's check and SCANPST.
+- `main.js runVerifyPst` reads the byte count from the check text (`N FMap bytes disagree`) and shows it: Status "⚠ 1 issue(s) detected (53 stale FMap bytes)", Structure Check Problems "1 (53 stale FMap bytes), minor; Repair rewrites them". Rendered with the real frontend and a stubbed backend: wraps cleanly.
 
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).

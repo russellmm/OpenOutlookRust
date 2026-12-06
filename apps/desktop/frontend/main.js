@@ -3144,6 +3144,9 @@ async function runVerifyPst(storeId = null) {
     const verifyCrc = ver.crc_errors ?? 0;
     const verifyProblems = ver.problems ?? 0;
     const ok = checkProblems === 0 && verifyCrc === 0 && verifyProblems === 0;
+    // The check counts stale FMap bytes as one problem; say how many bytes (Repair rewrites them).
+    const fmapMatch = /(\d+) FMap bytes disagree/.exec(rep.check_text || "");
+    const fmapNote = fmapMatch ? ` (${fmapMatch[1]} stale FMap bytes)` : "";
     log(
       `PST Integrity (${store?.display_name || "PST"}): Check problems=${checkProblems} | Verify blocks=${verifyBlocks}, CRC errors=${verifyCrc}, problems=${verifyProblems}`,
       ok ? "ok" : "warn"
@@ -3152,9 +3155,9 @@ async function runVerifyPst(storeId = null) {
     if (elPropsModal) {
       elPropsTitle.textContent = `PST Integrity Report — ${store?.display_name || "PST"}`;
       renderPropsRows([
-        ["Status", ok ? "✓ Healthy (0 problems found)" : `⚠ ${checkProblems + verifyCrc + verifyProblems} issue(s) detected`],
+        ["Status", ok ? "✓ Healthy (0 problems found)" : `⚠ ${checkProblems + verifyCrc + verifyProblems} issue(s) detected${fmapNote}`],
         ["File", store?.path || "—"],
-        ["Structure Check Problems", String(checkProblems)],
+        ["Structure Check Problems", fmapMatch ? `${checkProblems}${fmapNote}, minor; Repair rewrites them` : String(checkProblems)],
         ["Verify Blocks Scanned", String(verifyBlocks)],
         ["Verify CRC Errors", String(verifyCrc)],
         ["Verify Structural Problems", String(verifyProblems)],

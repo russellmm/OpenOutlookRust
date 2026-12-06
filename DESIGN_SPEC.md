@@ -1,6 +1,6 @@
 # OpenOutlookRust — Comprehensive Design Specification
 
-**Version:** `v0.1.16` (`Rev 39`)  
+**Version:** `v0.1.17` (`Rev 40`)  
 **Stack:** Rust (2021) · Pure-Rust PST engine `openpst-rs` · Tauri v2 (`WebKitGTK` on Linux / `WebView2` on Windows) · Vanilla HTML/CSS/ES2022 Frontend  
 **License:** MIT  
 
