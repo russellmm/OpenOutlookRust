@@ -9,7 +9,7 @@ chmod u+w $B/big_*.pst 2>/dev/null
 chmod a-w $B/big_rs.pst $B/big_c.pst
 cp $B/big_rs.pst $B/scan_big.pst; chmod u+w $B/scan_big.pst
 for f in scan_big real_rs real_c; do
-  powershell -ExecutionPolicy Bypass -File "F:\Antigravity\OpenOutlookRust\crates\pstlab\scripts\run_scanpst.ps1" "F:\PSTWork\big\$f.pst" -Out 'F:\PSTWork\big\scan_results.txt' -TimeoutSec 5400 | head -1 | tee -a $B/rescan.log
+  powershell -ExecutionPolicy Bypass -File "F:\Antigravity\OpenOutlookRust\crates\pstlab\scripts\run_scanpst.ps1" 'F:\PSTWork\big\'$f.pst -Out 'F:\PSTWork\big\scan_results.txt' -TimeoutSec 5400 | head -1 | tee -a $B/rescan.log
   { echo "== $f"; iconv -f cp1252 -t utf-8 $B/$f.log 2>/dev/null | grep '!!\|??'; } >> $B/scan_flags.txt
 done
 echo "rescan done" | tee -a $B/rescan.log
