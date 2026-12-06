@@ -1,8 +1,6 @@
-//! PST Lab: a small test GUI for the PST engines. Pick the engine (C or Rust), open a WORKING COPY of a PST (never the originals),
-//! browse folders and messages, and run folder / message operations, imports, cross-file copies, the checker and the fixer. Every action
-//! is an operation script (the same as `pstop` runs), shown in the log with its result. "Run differential suite" runs `pstdiff`.
-
-use std::sync::mpsc::{channel, Receiver};
+//! PST Lab: a small test GUI for the PST engine (`openpst-rs`). Open a WORKING COPY of a PST (never the originals), browse folders and
+//! messages, and run folder / message operations, imports, cross-file copies, the checker and the fixer. Every action is an operation
+//! script (the same as `pstop` runs), shown in the log with its result.
 
 use eframe::egui;
 use pstlab::{FolderLine, MsgLine};
@@ -10,7 +8,6 @@ use pstlab::{FolderLine, MsgLine};
 const WORK: &str = "F:/PSTWork";
 
 struct App {
-    engine: String,
     /// Where "Work copy of h1/h2" puts its copy (the bases always come from WORK).
     work_dir: String,
     path: String,
@@ -25,13 +22,11 @@ struct App {
     name: String,
     import_n: String,
     log: String,
-    bg: Option<Receiver<String>>,
 }
 
 impl Default for App {
     fn default() -> Self {
         App {
-            engine: "rs".into(),
             work_dir: WORK.into(),
             path: format!("{WORK}/lab.pst"),
             other_path: format!("{WORK}/lab_other.pst"),
@@ -45,7 +40,6 @@ impl Default for App {
             name: "New Folder".into(),
             import_n: "5".into(),
             log: String::new(),
-            bg: None,
         }
     }
 }
@@ -59,9 +53,8 @@ impl App {
     }
 
     fn run_on(&mut self, path: String, script: &str) {
-        let eng = if self.engine == "c" { "C" } else { "Rust" };
-        self.say(&format!("[{eng}] {path}: {script}"));
-        for l in pstlab::run(&self.engine.clone(), &path, script) {
+        self.say(&format!("{path}: {script}"));
+        for l in pstlab::run(&path, script) {
             self.say(&format!("    {l}"));
         }
         self.refresh();
@@ -72,7 +65,7 @@ impl App {
     }
 
     fn refresh(&mut self) {
-        match pstlab::tree(&self.engine, &self.path) {
+        match pstlab::tree(&self.path) {
             Ok((f, ipm, del)) => {
                 self.folders = f;
                 self.ipm = ipm;
@@ -91,7 +84,7 @@ impl App {
 
     fn load_msgs(&mut self) {
         self.msgs = match self.sel_folder {
-            Some(f) => pstlab::rows(&self.engine, &self.path, f).unwrap_or_else(|e| {
+            Some(f) => pstlab::rows(&self.path, f).unwrap_or_else(|e| {
                 self.log.push_str(&format!("messages: {e}\n"));
                 Vec::new()
             }),
@@ -129,25 +122,6 @@ impl App {
             Err(e) => self.say(&format!("copy failed: {e}")),
         }
     }
-
-    fn start_suite(&mut self, filter: &str) {
-        let (tx, rx) = channel();
-        let exe = std::env::current_exe().unwrap().with_file_name(if cfg!(windows) { "pstdiff.exe" } else { "pstdiff" });
-        let filter = filter.to_string();
-        std::thread::spawn(move || {
-            let _ = tx.send(format!("running {} {filter} ...", exe.display()));
-            match std::process::Command::new(&exe).arg(&filter).output() {
-                Ok(o) => {
-                    let _ = tx.send(String::from_utf8_lossy(&o.stdout).into_owned());
-                    let _ = tx.send(String::from_utf8_lossy(&o.stderr).into_owned());
-                }
-                Err(e) => {
-                    let _ = tx.send(format!("could not start pstdiff: {e} (build it: cargo build --release -p pstlab)"));
-                }
-            }
-        });
-        self.bg = Some(rx);
-    }
 }
 
 fn clean(s: &str) -> String {
@@ -167,28 +141,8 @@ fn folder_label(f: &FolderLine) -> String {
 
 impl App {
     fn draw(&mut self, ui: &mut egui::Ui) {
-        let ctx = ui.ctx().clone();
-        if let Some(rx) = &self.bg {
-            let mut got = Vec::new();
-            while let Ok(s) = rx.try_recv() {
-                got.push(s);
-            }
-            for s in got {
-                self.say(&s);
-            }
-            ctx.request_repaint_after(std::time::Duration::from_millis(300));
-        }
-
         egui::Panel::top("top").show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label("Engine:");
-                let before = self.engine.clone();
-                ui.radio_value(&mut self.engine, "c".to_string(), "C (openpst)");
-                ui.radio_value(&mut self.engine, "rs".to_string(), "Rust (openpst-rs)");
-                if before != self.engine {
-                    self.refresh();
-                }
-                ui.separator();
                 let l = ui.label("File:");
                 ui.add(egui::TextEdit::singleline(&mut self.path).desired_width(360.0)).labelled_by(l.id);
                 if ui.button("Open / Reload").clicked() {
@@ -216,12 +170,6 @@ impl App {
                     self.run("fix,1;fix,0;check");
                 }
                 ui.separator();
-                if ui.button("Run differential suite (new PSTs)").clicked() {
-                    self.start_suite("new_");
-                }
-                if ui.button("Run full suite (h1/h2 copies, slow)").clicked() {
-                    self.start_suite("");
-                }
                 if ui.button("Clear log").clicked() {
                     self.log.clear();
                 }
@@ -393,7 +341,7 @@ impl App {
 
 fn main() -> eframe::Result<()> {
     let opts = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1400.0, 860.0]).with_title("PST Lab — C vs Rust PST engine"),
+        viewport: egui::ViewportBuilder::default().with_inner_size([1400.0, 860.0]).with_title("PST Lab — openpst-rs PST engine"),
         ..Default::default()
     };
     eframe::run_native("PST Lab", opts, Box::new(|_cc| Ok(Box::new(App::default()))))
@@ -401,12 +349,9 @@ fn main() -> eframe::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    //! Headless GUI tests: egui_kittest drives the real PST Lab UI (the same `draw` code, no window) by button label.
-    //!
-    //! Each `gui_*_c_vs_rust` test re-runs this test binary once per engine (`child_*`), so every engine runs in its own process
-    //! with `OPST_TEST_RANDOM=1` and `OPST_TEST_NOW` set before start (the C runtime reads its environment only once). The child
-    //! clicks through a scenario and asserts the effect of every click; the parent then compares the two logs and the resulting
-    //! PST files byte for byte.
+    //! Headless GUI tests: egui_kittest drives the real PST Lab UI (the same `draw` code, no window) by button label. Each scenario
+    //! clicks through the GUI and asserts the effect of every click; the log and the folder tree are written next to the work files.
+    //! (Until v0.1.16 each scenario also ran with the C reference engine and the two results had to be byte-identical.)
     //!
     //! Run: `cargo test -p pstlab --features gui --bin pstlab` (new PSTs, a few seconds).
     //! The h1/h2 copies (need F:/PSTWork/h1_orig.pst / h2_orig.pst, slow): add `-- --ignored`.
@@ -417,16 +362,13 @@ mod tests {
     use egui_kittest::Harness;
     use std::path::PathBuf;
 
-    const NOW: &str = "1767225600";
-
     struct Lab {
         h: Harness<'static, App>,
     }
 
     impl Lab {
-        fn new(engine: &str, dir: &str) -> Self {
+        fn new(dir: &str) -> Self {
             let app = App {
-                engine: engine.into(),
                 work_dir: dir.into(),
                 path: format!("{dir}/lab.pst"),
                 other_path: format!("{dir}/lab_other.pst"),
@@ -526,17 +468,6 @@ mod tests {
             let n = self.app().msgs.iter().filter(|m| !m.read).count() as i32;
             assert_eq!(f.unread, n, "unread count of {name:?}");
             assert_eq!(f.count, self.app().msgs.len() as i32, "content count of {name:?}");
-        }
-        /// Re-reads the file with the other engine (radio button) and back: same tree, and the other engine's checker is clean.
-        fn cross_read(&mut self) {
-            let before = self.summary();
-            let (me, other) = if self.app().engine == "c" { ("C (openpst)", "Rust (openpst-rs)") } else { ("Rust (openpst-rs)", "C (openpst)") };
-            self.click(other);
-            assert_eq!(self.summary(), before, "the other engine reads a different tree");
-            self.click("Check");
-            self.clean_check("check by the other engine");
-            self.click(me);
-            assert_eq!(self.summary(), before);
         }
         fn finish(&self, dir: &str) {
             std::fs::write(format!("{dir}/gui.log"), &self.app().log).unwrap();
@@ -690,7 +621,6 @@ mod tests {
         let before = lab.summary();
         lab.click("Open / Reload");
         assert_eq!(lab.summary(), before);
-        lab.cross_read();
     }
 
     /// A work copy of h2 (ScanPST: 4 stale FMap bytes), edited through the GUI, then repaired.
@@ -753,7 +683,6 @@ mod tests {
 
         lab.click("Fix (repair)");
         lab.clean_check("h2 after repair");
-        lab.cross_read();
     }
 
     /// A work copy of h1 (ScanPST: 55 stale FMap bytes, 187 rows without an ID): check, repair, then edit and re-check.
@@ -781,93 +710,36 @@ mod tests {
         assert_eq!((lab.count("Lab"), lab.count("Deleted Items")), (2, del + 1));
         lab.click("Check");
         lab.clean_check("h1 after edits");
-        lab.cross_read();
     }
 
-    // ---- child processes (one engine each) ----------------------------------------------------------------------------------------
-
-    fn child(f: fn(&mut Lab)) {
-        let (Ok(engine), Ok(dir)) = (std::env::var("PSTLAB_GUI_ENGINE"), std::env::var("PSTLAB_GUI_DIR")) else {
-            return; // only does something when started by a gui_* test
-        };
-        let mut lab = Lab::new(&engine, &dir);
+    /// Runs a scenario in a fresh work dir; the big work copies are deleted on success, the log and tree stay.
+    fn run_scenario(kind: &str, f: fn(&mut Lab), files: &[&str], base: PathBuf) {
+        let dir = base.join(kind);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_string_lossy().replace('\\', "/");
+        let mut lab = Lab::new(&d);
         f(&mut lab);
-        lab.finish(&dir);
-    }
-
-    #[test]
-    fn child_new() {
-        child(scenario_new);
-    }
-
-    #[test]
-    fn child_h2() {
-        child(scenario_h2);
-    }
-
-    #[test]
-    fn child_h1() {
-        child(scenario_h1);
-    }
-
-    /// Runs `child` once per engine, then compares the logs and the files.
-    fn c_vs_rust(kind: &str, child: &str, files: &[&str], base: PathBuf) {
-        let mut logs = Vec::new();
-        for e in ["c", "rs"] {
-            let dir = base.join(kind).join(e);
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).unwrap();
-            let d = dir.to_string_lossy().replace('\\', "/");
-            let t = std::time::Instant::now();
-            let out = std::process::Command::new(std::env::current_exe().unwrap())
-                .args([&format!("tests::{child}"), "--exact", "--nocapture", "--test-threads=1"])
-                .env("PSTLAB_GUI_ENGINE", e)
-                .env("PSTLAB_GUI_DIR", &d)
-                .env("OPST_TEST_RANDOM", "1")
-                .env("OPST_TEST_NOW", NOW)
-                .output()
-                .unwrap();
-            assert!(
-                out.status.success(),
-                "{kind}/{e} failed:\n{}\n{}",
-                String::from_utf8_lossy(&out.stdout),
-                String::from_utf8_lossy(&out.stderr)
-            );
-            let log = std::fs::read_to_string(dir.join("gui.log")).unwrap();
-            let log = log.replace(&d, "<dir>").replace("[C]", "[engine]").replace("[Rust]", "[engine]");
-            println!("{kind}/{e}: {} lines of log, {:.1}s", log.lines().count(), t.elapsed().as_secs_f64());
-            logs.push((dir, log));
-        }
-        let (a, b) = (&logs[0].1, &logs[1].1);
-        if a != b {
-            let (i, (x, y)) = a.lines().zip(b.lines()).enumerate().find(|(_, (x, y))| x != y).unwrap_or((0, ("", "")));
-            panic!("{kind}: logs differ at line {}:\n  C:    {x}\n  Rust: {y}", i + 1);
-        }
+        lab.finish(&d);
         for f in files {
-            let (x, y) = (std::fs::read(logs[0].0.join(f)).unwrap(), std::fs::read(logs[1].0.join(f)).unwrap());
-            assert!(x == y, "{kind}: {f} differs between the engines ({} vs {} bytes)", x.len(), y.len());
-        }
-        for (dir, _) in &logs {
-            for f in files {
-                let _ = std::fs::remove_file(dir.join(f)); // the big work copies; the logs stay
-            }
+            let _ = std::fs::remove_file(dir.join(f));
         }
     }
 
     #[test]
-    fn gui_new_pst_c_vs_rust() {
-        c_vs_rust("new", "child_new", &["lab.pst", "lab_other.pst"], std::env::temp_dir().join("pstlab_gui"));
+    fn gui_new_pst() {
+        run_scenario("new", scenario_new, &["lab.pst", "lab_other.pst"], std::env::temp_dir().join("pstlab_gui"));
     }
 
     #[test]
-    #[ignore = "needs F:/PSTWork/h2_orig.pst; copies 930 MB twice"]
-    fn gui_h2_c_vs_rust() {
-        c_vs_rust("h2", "child_h2", &["lab_h2.pst"], PathBuf::from(WORK).join("gui"));
+    #[ignore = "needs F:/PSTWork/h2_orig.pst; copies 930 MB"]
+    fn gui_h2() {
+        run_scenario("h2", scenario_h2, &["lab_h2.pst"], PathBuf::from(WORK).join("gui"));
     }
 
     #[test]
-    #[ignore = "needs F:/PSTWork/h1_orig.pst; copies 2.8 GB twice"]
-    fn gui_h1_c_vs_rust() {
-        c_vs_rust("h1", "child_h1", &["lab_h1.pst"], PathBuf::from(WORK).join("gui"));
+    #[ignore = "needs F:/PSTWork/h1_orig.pst; copies 2.8 GB"]
+    fn gui_h1() {
+        run_scenario("h1", scenario_h1, &["lab_h1.pst"], PathBuf::from(WORK).join("gui"));
     }
 }

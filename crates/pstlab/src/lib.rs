@@ -1,5 +1,6 @@
-//! PST Lab: runs operation scripts against a PST file with either engine and returns a text log, so that the C engine (`openpst`) and
-//! the Rust engine (`openpst-rs`) can be compared (the log and the resulting file bytes).
+//! PST Lab: runs operation scripts against a PST file with the PST engine (`openpst-rs`) and returns a text log.
+//! (Until v0.1.16 it also ran the C reference engine and compared logs and files byte for byte; the C engine now lives only with the
+//! original OpenOutlook.)
 //!
 //! A script is a list of operations separated by `;`, the arguments of each separated by `,`:
 //!
@@ -384,29 +385,11 @@ macro_rules! runner {
     };
 }
 
-fn c_code(e: &openpst::Error) -> i32 {
-    use openpst::Error::*;
-    match e {
-        Io { code, .. } | Format { code, .. } | Unsupported { code, .. } | NotFound { code, .. } | NoMem { code, .. } | Arg { code, .. }
-        | State { code, .. } | Refused { code, .. } | Other { code, .. } => *code,
-        _ => -100,
-    }
-}
-
 fn rs_code(e: &openpst_rs::Error) -> i32 {
     e.code()
 }
 
-runner!(run_c, openpst, std::path::Path::new, c_code);
-runner!(run_rs, openpst_rs, std::convert::identity, rs_code);
-
-/// Runs `script` on `path` with engine "c" or "rs".
-pub fn run(engine: &str, path: &str, script: &str) -> Vec<String> {
-    match engine {
-        "c" => run_c(path, script),
-        _ => run_rs(path, script),
-    }
-}
+runner!(run, openpst_rs, std::convert::identity, rs_code);
 
 // ---- browsing (read-only, for the GUI) --------------------------------------------------------------------------------------------------
 
@@ -467,22 +450,5 @@ macro_rules! browser {
     };
 }
 
-browser!(tree_c, rows_c, openpst, std::path::Path::new);
-browser!(tree_rs, rows_rs, openpst_rs, std::convert::identity);
-
-/// Folder tree: (folders depth first, IPM root, Deleted Items).
-pub fn tree(engine: &str, path: &str) -> Result<(Vec<FolderLine>, u32, u32), String> {
-    if engine == "c" {
-        tree_c(path)
-    } else {
-        tree_rs(path)
-    }
-}
-
-pub fn rows(engine: &str, path: &str, folder: u32) -> Result<Vec<MsgLine>, String> {
-    if engine == "c" {
-        rows_c(path, folder)
-    } else {
-        rows_rs(path, folder)
-    }
-}
+// `tree`: folder tree (folders depth first, IPM root, Deleted Items); `rows`: a folder's messages.
+browser!(tree, rows, openpst_rs, std::convert::identity);

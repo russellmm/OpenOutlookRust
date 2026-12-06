@@ -3,7 +3,7 @@ name = "openpst-text"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Unicode search folding and HTML entity lookup for the openpst C engine (C ABI)"
+description = "Unicode search folding and HTML entity lookup for the openpst-rs PST engine"
 
 [dependencies]
 caseless = "0.2"

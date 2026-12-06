@@ -3958,7 +3958,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "oo-auth"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.2.17",
@@ -3976,7 +3976,7 @@ dependencies = [
 
 [[package]]
 name = "oo-domain"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "chrono",
  "openpst-text",
@@ -3987,7 +3987,7 @@ dependencies = [
 
 [[package]]
 name = "oo-gmail"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.2.17",
@@ -4003,7 +4003,7 @@ dependencies = [
 
 [[package]]
 name = "oo-graph"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "base64 0.22.1",
  "oo-domain",
@@ -4018,7 +4018,7 @@ dependencies = [
 
 [[package]]
 name = "oo-html"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "base64 0.22.1",
  "kuchikiki",
@@ -4031,7 +4031,7 @@ dependencies = [
 
 [[package]]
 name = "oo-junk"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "oo-domain",
  "openpst-rs",
@@ -4043,7 +4043,7 @@ dependencies = [
 
 [[package]]
 name = "oo-mirror"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "oo-domain",
  "openpst-rs",
@@ -4097,7 +4097,7 @@ dependencies = [
 
 [[package]]
 name = "openoutlook-desktop"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.2.17",
@@ -4123,38 +4123,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "openpst"
-version = "0.1.15"
-dependencies = [
- "openpst-sys",
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "openpst-rs"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "codepage",
  "encoding_rs",
  "getrandom 0.2.17",
  "miniz_oxide 0.8.9",
- "openpst",
  "openpst-text",
  "serde",
 ]
 
 [[package]]
-name = "openpst-sys"
-version = "0.1.15"
-dependencies = [
- "cc",
- "openpst-text",
-]
-
-[[package]]
 name = "openpst-text"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "caseless",
  "markup5ever 0.11.0",
@@ -4628,11 +4610,10 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
 name = "pstlab"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "eframe",
  "egui_kittest",
- "openpst",
  "openpst-rs",
 ]
 

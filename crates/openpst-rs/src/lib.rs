@@ -1,7 +1,7 @@
 //! OpenPST in Rust: reads and edits Outlook Unicode PST files (MS-PST) in place.
 //!
-//! A port of the C11 engine in `native/openpst` with the same behaviour, file layout decisions and test hooks, so the two can be
-//! compared byte for byte (`OPST_TEST_RANDOM=1`, `OPST_TEST_NOW`). The public types match the C-backed `openpst` crate.
+//! A port of the original OpenOutlook C11 engine with the same behaviour and file layout decisions; until v0.1.16 the two were
+//! compared byte for byte in this repo. Test hooks: `OPST_TEST_RANDOM=1` (fixed random stream), `OPST_TEST_NOW` (fixed clock).
 
 #![forbid(unsafe_code)]
 

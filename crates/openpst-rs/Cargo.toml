@@ -1,6 +1,6 @@
 [package]
 name = "openpst-rs"
-description = "OpenPST engine in Rust: reads and edits Outlook Unicode PST files in place (port of the C11 engine in native/openpst)"
+description = "OpenPST engine in Rust: reads and edits Outlook Unicode PST files in place (port of the original OpenOutlook C11 engine)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,5 +16,3 @@ serde = { workspace = true }
 [lints]
 workspace = true
 
-[dev-dependencies]
-openpst = { workspace = true }

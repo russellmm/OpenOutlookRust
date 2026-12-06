@@ -1,21 +1,21 @@
 # OpenOutlookRust — Comprehensive Design Specification
 
-**Version:** `v0.1.15` (`Rev 38`)  
-**Stack:** Rust (2021) · Statically Linked C11 `openpst` · Tauri v2 (`WebKitGTK` on Linux / `WebView2` on Windows) · Vanilla HTML/CSS/ES2022 Frontend  
+**Version:** `v0.1.16` (`Rev 39`)  
+**Stack:** Rust (2021) · Pure-Rust PST engine `openpst-rs` · Tauri v2 (`WebKitGTK` on Linux / `WebView2` on Windows) · Vanilla HTML/CSS/ES2022 Frontend  
 **License:** MIT  
 
 ---
 
 ## 1. Purpose & Design Goals
 
-**OpenOutlookRust** is a native, cross-platform desktop email, calendar, reminders, and contacts client engineered to deliver **Classic Microsoft Outlook** ergonomics, visual fidelity, and local PST/OST ownership with a tiny footprint (~6.8 MB `.deb`, zero bundled Chromium, zero loose runtime `.so`/`.dll` engine libraries, zero OpenSSL runtime dependency).
+**OpenOutlookRust** is a native, cross-platform desktop email, calendar, reminders, and contacts client engineered to deliver **Classic Microsoft Outlook** ergonomics, visual fidelity, and local PST/OST ownership with a tiny footprint (~7.4 MB `.deb`, zero bundled Chromium, no C code in the app, zero OpenSSL runtime dependency).
 
 ### Core Architectural Goals
 1. **Classic Microsoft Outlook Fidelity:** Ribbon tabs (`File`, `Home`, `Send / Receive`, `Folder`, `View`, `Help` + contextual Calendar and People ribbons), Backstage `File` menu, 3-pane Mail layout with Single-Line Grid & Compact 2-Line views, 4-tab Compose window, Calendar with dual mini-months & timed/month grids, standalone popout Reminders window, and 4-column People workspace with A–Z jump bar.
-2. **True Offline-First Storage via Native PST:** Every cloud account (Microsoft 365 / Outlook.com / Hotmail and Google Gmail) is mirrored locally into a SCANPST-clean Unicode-512 `.pst` file paired with a SQLite WAL `.sync` sidecar (`AccountMirror`), mounted simultaneously alongside any number of user `.pst` / `.ost` archives.
-3. **Defense-in-Depth Email Security:** Locked-down `<iframe sandbox="" referrerpolicy="no-referrer">` reading pane, HTML5 tree sanitizer (`kuchikiki` / `html5ever`), strict CSP, 128-bit random-token `oo-img` URI scheme, SSRF-hardened remote image proxy, CSS tracking-beacon & 1×1 pixel stripper, and 19-rule Junk & Inbox Cleaner engine.
+2. **True Offline-First Storage via Native PST:** Every cloud account (Microsoft 365 / Outlook.com / Hotmail and Google Gmail) is mirrored locally into a SCANPST-clean Unicode-512 `.pst` file paired with a SQLite WAL `.sync` sidecar (`AccountMirror`). The mirror is a replica of the online mailbox within the sync window (12 months by default, or the whole mailbox; see §3.5). It is mounted simultaneously alongside any number of user `.pst` / `.ost` archives.
+3. **Defense-in-Depth Email Security:** Script-free `<iframe sandbox="allow-same-origin" referrerpolicy="no-referrer">` reading pane with app-handled link clicks and a phishing warning for hidden link destinations, HTML5 tree sanitizer (`kuchikiki` / `html5ever`), strict CSP, 128-bit random-token `oo-img` URI scheme, SSRF-hardened remote image proxy, CSS tracking-beacon & 1×1 pixel stripper, and 19-rule Junk & Inbox Cleaner engine.
 4. **Zero-Leak Credential & File Hygiene:** OAuth 2.0 PKCE tokens stored strictly in OS Credential Managers (`oo7` Linux Secret Service / Windows Credential Manager), atomic `0600` JSON config files, and read-only-by-default opening of user `.pst`/`.ost` archives.
-5. **Single Binary, Pure-Rust TLS, Static Native Engine:** All 21 C11 files of `native/openpst` compile statically into the desktop executable; all TLS uses pure-Rust `rustls` and `oo7` `native_crypto`.
+5. **Single Binary, Pure Rust:** The PST engine is the pure-Rust crate `openpst-rs` (`#![forbid(unsafe_code)]`, since `v0.1.9`). It is a port of the original OpenOutlook C11 engine, which lives in that project (removed from this repo in `v0.1.16`). All TLS uses pure-Rust `rustls` and `oo7` `native_crypto`.
 
 ---
 
@@ -49,32 +49,29 @@
                                                  │
                                                  ▼
                                          ┌───────────────┐
-                                         │   openpst     │ (Safe Rust wrapper)
-                                         └───────┬───────┘
-                                                 ▼
+                                         │  openpst-rs   │ (pure-Rust PST engine;
+                                         └───────┬───────┘  also used directly by
+                                                 ▼          the host and oo-junk)
                                          ┌───────────────┐
-                                         │  openpst-sys  │ (cc::Build FFI)
-                                         └───────┬───────┘
-                                                 ▼
-                                         ┌───────────────┐
-                                         │native/openpst │ (21 C11 files)
-                                         └───────────────┘
+                                         │ openpst-text  │ (Unicode folding,
+                                         └───────────────┘  HTML5 entities)
+
+  Test bench, not part of the app: crates/pstlab (pstop / PST Lab GUI / scripts) ──► openpst-rs
 ```
 
 ### Workspace Crates
 
 | Crate / Path | Responsibility | Key Exports / Modules |
 |---|---|---|
-| `native/openpst` | Plain-C11 PST/OST reader, atomic crash-journaled writer, search engine, RTF→HTML converter, integrity checker & fixer (`opst_check`, `opst_verify`, `opst_fix` R1–R13) | `include/openpst.h`, 21 `.c` files |
-| `crates/openpst-text` | Rust text helpers exported to the C engine: Unicode search folding (`op_rs_fold_cp`) and HTML5 named entities (`op_rs_htmlent`) | `src/lib.rs` |
-| `crates/openpst-sys` | Static C11 compilation via `cc::Build` + exact raw FFI declarations | `build.rs`, `src/lib.rs` |
-| `crates/openpst` | Safe ergonomic Rust wrapper (`Pst`, `Message<'_>`, `Drop`, `.lck` exclusive lock, `create_ex`, `copy_messages_to`, `check`, `verify`, `fix`) | `src/lib.rs` |
+| `crates/openpst-rs` | **The app's PST engine** (pure Rust, `forbid(unsafe_code)`): Unicode PST reader, atomic crash-journaled in-place writer, folder and message operations, cross-PST copy, search, RTF→HTML, SCANPST-style `check`, `verify`, and the `fix` repairs R1–R14. Port of the original OpenOutlook C engine, verified byte for byte against it. See [crates/openpst-rs/README.md](crates/openpst-rs/README.md) | `ndb`, `ltp`, `msg`, `wr`, `edit`, `ops`, `folders`, `xcopy`, `check`, `fix`, `api` |
+| `crates/openpst-text` | Unicode search folding (`fold_char` / `fold_str`) and HTML5 named entities (`html_entity`), used by the engine and by message-list sorting | `src/lib.rs` |
+| `crates/pstlab` | Engine test bench: `pstop` (run an operation script on a PST copy), PST Lab GUI (`--features gui`) with headless GUI tests, and the >8 GB / size-boundary / ScanPST scripts. See [crates/pstlab/README.md](crates/pstlab/README.md) | `src/lib.rs`, `src/bin/*`, `scripts/*` |
 | `crates/oo-domain` | Domain models (`AccountConfig`, `CalendarEvent`, `CalendarSummary`, `ReminderItem`, `ContactItem`, `ContactFolderSummary`, `FlagStatus`, `FolderRole`), `AppSettings`, `OutlookOptions`, `TrustCenterSettings`, `RecentRecipientsStore`, `FolderOrderStore`, `RemindersStateStore`, XDG/AppData `AppPaths` | `models.rs`, `settings.rs`, `paths.rs`, `recipients.rs`, `folder_order.rs`, `reminders.rs` |
 | `crates/oo-auth` | OAuth 2.0 PKCE (`S256`) + ephemeral loopback redirect server (`localhost/callback` for Microsoft, `127.0.0.1/callback` for Google), `TokenManager` with serialized refresh, `OsSecretStore` (`oo7` D-Bus Secret Service on Linux; Win32 `CredWriteW`/`CredReadW` with 2,000-byte chunking on Windows) | `src/lib.rs` |
 | `crates/oo-graph` | Microsoft Graph REST client: Mail folders/delta sync, `$batch` (chunked at 20 requests with `Retry-After` backoff), server-side drafts & `createUploadSession` chunked uploads (> 3 MiB), MIME download/import, message copy, Calendar CRUD (`calendarView` with `Prefer: outlook.timezone="UTC"`), `reminderView` / `dismissReminder` / `snoozeReminder`, Contacts/Folders CRUD & Contact Photos, `PermanentDeleteGuard` | `client.rs`, `models.rs` |
-| `crates/oo-gmail` | Gmail REST API client: label mapping, message sync, raw MIME fetch/import (`neverMarkSpam=true`), server-side drafts, send, RFC 2822 MIME builder with inline `cid:`, `Bcc`, header-injection guard, and 25 MB encoded size cap | `client.rs`, `mime.rs`, `models.rs` |
-| `crates/oo-mirror` | Local offline mailbox mirror combining `<email>.pst` + `<email>.sync` SQLite WAL database (`folders`, `messages`, `pending_ops`, `tombstones`), 12-month default sync window, optimistic local mutations, `internet_message_id` move deduplication, and `remote_id` rebinding | `src/lib.rs`, `sync_db.rs` |
-| `crates/oo-html` | HTML5 email sanitizer (`kuchikiki`), Trust Center image/pixel/byte validator (`validate_image`, `MAXIMUM_IMAGE_BYTES`, `MAXIMUM_IMAGE_SOURCES`), CSS tracking-beacon & `@media print` filter, `@media (prefers-color-scheme: dark)` stripper + `color-scheme: light only` injection, `cid:` → `oo-img` rewriter, compose HTML sanitizer, safe link parser | `src/lib.rs`, `src/image.rs` |
+| `crates/oo-gmail` | Gmail REST API client: label mapping, message listing, history (`users.history`), `format=minimal/full/raw`, attachment parts, raw MIME import (`neverMarkSpam=true`), server-side drafts, send, RFC 2822 MIME builder with inline `cid:`, `Bcc`, header-injection guard (no size cap in the builder; uploads check 25 MB with `ensure_gmail_size`) | `client.rs`, `mime.rs`, `models.rs` |
+| `crates/oo-mirror` | Local offline mailbox mirror combining `<email>.pst` + `<email>.sync` SQLite WAL database (`folders`, `messages`, `pending_ops`, `tombstones`), sync window (default 12 months, 0 = all) with per-folder Graph delta tokens and the Gmail history ID, server-removal reconcile, Gmail label copies (`set_label_copies`, `id|label` rows), optimistic local mutations, `internet_message_id` move deduplication, and `remote_id` rebinding | `src/lib.rs`, `sync_db.rs` |
+| `crates/oo-html` | HTML5 email sanitizer (`kuchikiki`), Trust Center image/pixel/byte validator (`validate_image`, `MAXIMUM_IMAGE_BYTES`, `MAXIMUM_IMAGE_SOURCES`), CSS tracking-beacon & `@media print` filter, `@media (prefers-color-scheme: dark)` stripper + `color-scheme: light only` injection, `cid:` → `oo-img` rewriter, compose HTML sanitizer, safe link parser (`http`/`https`/`mailto` only), phishing check for hidden or mismatched link destinations (`SanitizeStats.phishing_warning`) | `src/lib.rs`, `src/image.rs` |
 | `crates/oo-junk` | 19-rule Hotmail Junk Cleaner & Inbox Cleaner engine, Safe Senders/Recipients & Blocked Senders/Domains/TLDs, From-line keywords, Outlook `.txt` import/export, read-only `.ost` junk list importer, cleaner activity log | `config.rs`, `rules.rs`, `lists.rs`, `ost_import.rs` |
 | `apps/desktop/src-tauri` | Tauri v2 backend host, multi-store `StoreRegistry`, background sync/reminder scheduler, cross-store transfer engine, custom `oo-img` URI scheme, single-instance lock, multi-window capabilities | `main.rs`, `sync_engine.rs`, `remote_img.rs`, `sample_pst.rs`, `secret_probe.rs`, `build.rs` |
 | `apps/desktop/frontend` | Zero-bundler vanilla HTML/CSS/JS Classic Outlook desktop UI | `index.html`, `styles.css`, `main.js`, `calendar.js`, `people.js`, `compose.html/.js`, `reader.html/.js`, `reminders.html/.js` |
@@ -90,13 +87,16 @@
 - **Sample PST (`sample`):** Temporary synthetic PST created on demand with realistic HTML, `cid:` banners, tracking beacons, and junk test cases, cleaned up automatically on `Drop`.
 - **Store & Folder Ordering:** Root stores are reorderable via pointer drag (`settings.store_order`); child folders within any parent are reorderable via pointer drag and persisted atomically to `openoutlook-rust-folder-order.json`.
 
-### 3.2 Atomic Crash-Journaled PST Writes (`openpst`)
-Every write operation in `openpst` is a single atomic transaction:
+### 3.2 Atomic Crash-Journaled PST Writes (`openpst-rs`)
+Every write operation in `openpst-rs` is a single atomic transaction:
 1. Original byte ranges about to be overwritten are flushed to `<file>.journal`.
 2. Header is marked `fAMapValid = 0`, data/B-tree/allocation-map pages are written, final header is written & flushed, and the journal is deleted.
 3. Interrupted writes are rolled back automatically on next writable open.
 4. Exclusive `.lck` lock files prevent concurrent writers from corrupting the same store.
-5. Built-in **Check & Repair** exposes `opst_check`, `opst_verify`, and `opst_fix` (repairs R1–R13) directly from the UI.
+5. Built-in **Check & Repair** exposes `Pst::check`, `Pst::verify` and `Pst::fix` (repairs R1–R14) directly from the UI.
+6. No message or attachment size cap: a single value may be up to 4 GiB (the data tree's 32-bit size); larger values are refused before anything is written. Files over 8 GB are tested (SCANPST clean; byte-identical with the C engine when it was compared). Upload limits (25 MB) apply only when sending to Gmail / Outlook.com.
+
+Full engine documentation: [crates/openpst-rs/README.md](crates/openpst-rs/README.md).
 
 ### 3.3 Cloud Synchronization & Background Scheduler
 `spawn_background_sync_scheduler` runs a 4-second ticker loop inside Tokio without blocking the UI:
@@ -110,10 +110,17 @@ Every write operation in `openpst` is a single atomic transaction:
 
 ### 3.4 Cross-Store Move & Copy Engine (`transfer_messages`)
 Supports moving or copying selected messages between **any** combination of Microsoft Graph, Gmail, and local editable PST stores:
-- **Same-Store Move / Copy:** Native mirror move (outbox-queued), Graph `POST /me/messages/{id}/copy`, Gmail label add, or `openpst` `move_messages`/`copy_messages`.
+- **Same-Store Move / Copy:** Native mirror move (outbox-queued), Graph `POST /me/messages/{id}/copy`, Gmail label add (the local copy is mapped as `id|label`), or `openpst-rs` `move_messages`/`copy_messages`.
 - **Any Source → Local Writable PST:** Uses `Pst::copy_messages_to` for lossless MAPI property, named-property, and attachment transfer.
 - **Any Source → Microsoft Graph / Gmail:** Downloads canonical RFC 2822 MIME (`GET /me/messages/{id}/$value` or Gmail `format=raw`) or synthesizes RFC 2822 MIME from the PST message + attachments, imports via Graph `POST /me/mailFolders/{id}/messages` (`text/plain` base64 MIME + `isRead` patch) or Gmail `POST /users/me/messages/import?internalDateSource=dateHeader&neverMarkSpam=true`, and mirrors the new item into the destination's local `.pst` + `.sync`.
 - **Strict Commit-Before-Delete Invariant:** Destination writes must succeed before any original is removed from the source; cloud moves always route source originals to Deleted Items / Trash rather than permanent deletion.
+- **Size limits only at upload:** a message over 25 MB fails only itself when imported into Gmail / Outlook.com, and stays in the source, also on a move.
+
+### 3.5 Mirror = Replica of the Online Mailbox
+- **Window:** Account Settings → Email → "Mail to keep offline" (1 / 3 / 6 / 12 / 24 months, All; default 12). `set_account_sync_window` saves it. Changing it restarts change tracking, and a shorter window removes older local copies (local only, after a confirm).
+- **Microsoft (Graph delta):** each folder runs a `messages/delta` round from the window's start. The link is stored in `folders.delta_token`: `next:` while a round is in progress (resumes after every page), `delta:` when it is finished. Up to 20 pages per folder per sync. `@removed` entries delete the local copy unless a local change is pending. When a folder's first round finishes, `reconcile_folder` clears leftovers.
+- **Gmail (one copy per label, like Outlook):** a message is stored once per mapped label folder (`<gmailId>|<labelId>`); Trash and Spam show it only there. The first pass lists every label within the window and reconciles. Later syncs apply `users.history` from the stored history ID (`gmail_history_id` meta); an expired history means a new full pass. Up to 500 full downloads per sync. Local moves swap labels.
+- **Attachments:** both providers store every attachment and inline picture (no size cap below 4 GiB).
 
 ---
 
@@ -127,7 +134,9 @@ Supports moving or copying selected messages between **any** combination of Micr
    - Rewrites inline `cid:` images (and opt-in remote images when approved by Trust Center) to per-message 128-bit random hex tokens:
      - Linux/macOS: `oo-img://localhost/msg/<32-hex-token>/<idx>`
      - Windows (WebView2): `http://oo-img.localhost/msg/<32-hex-token>/<idx>`
-2. The sanitized document renders inside `<iframe id="reader-frame" sandbox="" referrerpolicy="no-referrer">` with an embedded strict CSP (`default-src 'none'; img-src data: <oo-img-origin>; style-src 'unsafe-inline';`).
+2. The sanitized document renders inside `<iframe id="reader-frame" sandbox="allow-same-origin" referrerpolicy="no-referrer">` with an embedded strict CSP (`default-src 'none'; img-src data: <oo-img-origin>; style-src 'unsafe-inline';`). Scripts stay disabled (no `allow-scripts`, no popups, no navigation). `allow-same-origin` only lets the app's own `email-links.js` listen to clicks inside the frame.
+   - **Links:** `wireEmailFrameLinks` catches clicks (and middle-clicks): `http`/`https` go to `open_external_url` (default browser; Rust re-checks the scheme), `mailto:` opens a new message. Each link gets a tooltip with its address.
+   - **Phishing warning:** when a `<base>` address would complete relative links (a way to hide the destination; the sanitizer strips `<base>`, so those links stay dead) or a link's text shows a web address on another site than its target, a red bar above the message says so (`#phish-bar`, popout `#r-phish-bar`).
 3. `ImageCache` holds bounded LRU memory (max 24 messages / 64 MiB), cleared on store changes; every image served carries `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`.
 4. **Trust Center & SSRF Guard (`remote_img.rs`):** External images are blocked by default unless the sender/domain is trusted (or matches Safe Senders/Recipients when enabled) or the user clicks **Download Pictures**. All remote image fetches execute in Rust with DNS resolution checks rejecting loopback, private RFC 1918, link-local, carrier-grade NAT, and ULA IP ranges, enforcing redirect/byte/pixel caps and magic-byte image validation (`validate_image`).
 
@@ -173,7 +182,7 @@ Implements an exact 19-rule inspection suite with separate rule configurations f
 - **3 Resizable Panes:** Folder Pane (`--w-folders`), Message List (`--w-list`), Reading Pane (flex).
 - **Folder Pane:** Multi-store tree with independent click-to-select root name (enabling top-level **New Folder**) and click-chevron / double-click collapse, `+ PST` quick attach, right-click folder menus, child folder drag-to-reorder, and Pointer-Event message drag (left-drag = Move, `Ctrl`+left-drag = Copy, right-drag = **Move Here / Copy Here / Cancel** popup).
 - **Message List:** `All` / `Unread` tabs, Single-Line Grid & Compact 2-Line density modes, date grouping (`Today`, `Yesterday`, `This Week`, `Last Week`, `This Month`, `Last Month`, `Older`), sortable columns (`From`, `Subject`, `Received`, `Size`), bulk checkboxes, Inbox Spam Check infobar with hover tooltips, and **"Load 100 more"** pagination footer.
-- **Reading Pane & Popout Reader:** Utility bar (`Plain text`, `Open window`, `Edit draft`, `More ▾`), Respond buttons (`Reply`, `Reply All`, `Forward`), attachment chips (`Save As…`, `Open` blocking 29 risky executable extensions), Trust Center & Junk infobars, and standalone `reader.html` popout window on double-click.
+- **Reading Pane & Popout Reader:** Utility bar (`Plain text`, `Open window`, `Edit draft`, `More ▾`), Respond buttons (`Reply`, `Reply All`, `Forward`), attachment chips (`Save As…`, `Open` blocking 29 risky executable extensions), phishing, Trust Center & Junk infobars, and standalone `reader.html` popout window on double-click.
 
 ### 6.3 Compose Window (`compose.html` / `compose.js`)
 - **4-Tab Classic Ribbon:** `Message`, `Insert` (Table, Pictures, Link, Horizontal Line, Date & Time, Signature), `Format Text` (HTML / Plain Text toggle, Font/Size/Color/Highlight, Alignment/Indent/Lists, Quick Styles, HTML Source), and `Options` (Bcc toggle, High/Low Importance).
@@ -213,9 +222,9 @@ Implements an exact 19-rule inspection suite with separate rule configurations f
 | Domain | Registered Commands (`apps/desktop/src-tauri/src/main.rs`) |
 |---|---|
 | **Environment & Settings** | `get_env_info`, `get_gpu_info`, `get_settings`, `save_outlook_options`, `import_original_openoutlook_options`, `exit_app`, `probe_secret_store` |
-| **Accounts & OAuth** | `list_accounts`, `get_oauth_config_status`, `save_oauth_config`, `start_oauth_signin`, `set_default_account`, `reorder_accounts`, `open_account_mirror`, `remove_account`, `sync_account` |
+| **Accounts & OAuth** | `list_accounts`, `get_oauth_config_status`, `save_oauth_config`, `start_oauth_signin`, `set_default_account`, `reorder_accounts`, `open_account_mirror`, `remove_account`, `sync_account`, `set_account_sync_window` |
 | **Stores & PST/OST** | `mount_all_stores`, `list_mounted_stores`, `list_data_files`, `create_new_pst`, `create_sample_pst`, `open_pst_by_path`, `open_pst_readonly`, `set_pst_editable_mode`, `open_file_location`, `repair_pst_store`, `check_pst_health`, `set_active_store`, `reorder_stores`, `detach_store` |
-| **Mail, Folders & Transfer** | `get_folders`, `get_messages`, `search_messages`, `read_message`, `set_message_state`, `delete_message`, `delete_messages`, `move_message`, `move_messages`, `transfer_messages`, `get_folder_orders`, `reorder_child_folders`, `create_folder`, `rename_folder`, `delete_folder`, `empty_deleted_items`, `load_more_folder_messages`, `save_attachment`, `open_attachment`, `export_message_eml`, `get_message_properties`, `get_folder_properties`, `open_message_window`, `open_external_url` |
+| **Mail, Folders & Transfer** | `get_folders`, `get_messages`, `arrange_message_list`, `search_messages`, `read_message`, `set_message_state`, `delete_message`, `delete_messages`, `move_message`, `move_messages`, `transfer_messages`, `get_folder_orders`, `reorder_child_folders`, `create_folder`, `rename_folder`, `delete_folder`, `empty_deleted_items`, `load_more_folder_messages`, `save_attachment`, `open_attachment`, `export_message_eml`, `get_message_properties`, `get_folder_properties`, `open_message_window`, `open_external_url` |
 | **Compose & Recipients** | `open_compose_window`, `get_recipient_directory`, `check_recipient_names`, `remove_recent_recipient`, `inspect_attach_file`, `load_draft_for_compose`, `load_reply_forward_data`, `save_compose_draft`, `send_compose_message`, `close_compose_window` |
 | **Calendar, Reminders & People** | `get_calendar_events`, `list_calendars`, `fetch_calendar_events`, `save_calendar_event`, `delete_calendar_event`, `get_reminders`, `poll_reminders_now`, `open_reminders_window`, `focus_calendar_date`, `dismiss_reminders`, `snooze_reminders`, `get_contacts`, `list_contact_folders`, `fetch_contacts`, `save_contact`, `delete_contact`, `get_contact_photo` |
 | **Junk & Trust Center** | `get_junk_summary`, `get_junk_options`, `save_junk_options`, `save_junk_cleaner_config`, `save_junk_keywords`, `import_junk_list_txt`, `export_junk_list_txt`, `import_legacy_cleaner_config`, `import_original_openoutlook_junk`, `open_junk_keywords_file`, `get_junk_cleaner_log`, `run_inbox_spam_check`, `record_spam_check_exception`, `preview_clean_junk`, `execute_clean_junk`, `junk_action_message`, `scan_folder_junk`, `import_ost_junk_lists`, `trust_sender`, `trust_domain`, `remove_trusted_sender`, `remove_trusted_domain`, `mark_sender_safe`, `mark_sender_blocked` |
@@ -226,10 +235,10 @@ Implements an exact 19-rule inspection suite with separate rule configurations f
 
 ### Linux Docker Build (`scripts/build-linux-docker.sh all`)
 Runs hermetically inside an `ubuntu:26.04` builder container with persistent Cargo & target volumes (`openoutlook-cargo-cache`, `openoutlook-target-cache`) so host system packages are never modified:
-1. `cargo test --workspace` (**54 unit tests** across all 10 crates).
+1. `cargo test --workspace` (**22 test suites, 71 tests**; plus ignored tests that need real PST copies).
 2. `cargo clippy --workspace --all-targets -- -D warnings` (**0 warnings**).
 3. `cargo build --release -p openoutlook-desktop`.
-4. ELF verification (`readelf -d` / `ldd`): asserts **zero `libopenpst.so`** and **zero `libssl`/`libcrypto`** runtime dependencies.
+4. ELF verification (`readelf -d` / `ldd`): asserts **no `libopenpst` shared library** (the app uses the pure-Rust engine) and **zero `libssl`/`libcrypto`** runtime dependencies.
 5. Debian packaging (`scripts/build-linux-deb.sh`) → `dist/openoutlook-rust_<version>_amd64.deb` (with `Recommends: libayatana-appindicator3-1 | libappindicator3-1`).
 6. User-space XDG installation (`scripts/install-linux-user.sh`): atomically upgrades `~/.local/bin/openoutlook-desktop`, desktop icons (`~/.local/share/icons/hicolor/*/apps/openoutlook-desktop.png` & `openoutlook-rust.png`), and Apps menu entry (`~/.local/share/applications/openoutlook-rust.desktop`).
 
@@ -248,11 +257,35 @@ cargo build --release -p openoutlook-desktop
 - Custom `oo-img` URI scheme automatically switches to `http://oo-img.localhost` on Windows and `oo-img://localhost` on Linux/macOS.
 - Side-by-side `<exe_dir>/openoutlook-oauth.json` is supported automatically for portable Windows deployments.
 
+### Current Build Practice (this PC)
+- Windows: native MSVC `cargo build --release -p openoutlook-desktop`, exe copied to `C:\StandAlone\OpenOutlookRust\OpenOutlook.exe`.
+- Linux: native build inside WSL Ubuntu, then `scripts/build-linux-deb.sh` → `dist/openoutlook-rust_<version>_amd64.deb`.
+- Every build bumps the version (`Cargo.toml`, `tauri.conf.json`) and `BUILD_REVISION` (`build.rs`); README, this file and HANDOFF carry the version line.
+
+### PST Engine Verification
+Engine changes are verified with the tests in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing): unit tests, the PST Lab GUI tests, the app-path test on real PST copies, and headless SCANPST runs (`crates/pstlab/scripts/run_scanpst.ps1`).
+
 ---
 
-## 9. Planned Next Phase (Phase F — `v0.1.9`)
+## 9. Planned Next Phase (Phase F)
 
 1. Resizable/reorderable message-list columns + **Field Chooser** (`openoutlook-rust-view-layout.json`).
 2. User-configurable keyboard shortcuts (`openoutlook-rust-shortcuts.json`).
 3. Persistent 2 MB rotating `openoutlook-rust.log` + **View Log** window.
 4. Responsive ribbon collapse, window geometry persistence, and Windows 11 MSI/NSIS installer packaging.
+
+---
+
+## 10. Platform Rules (Tauri v2 / WebView2 / WebKitGTK)
+
+These quirks were found while proving the stack on Windows 11 and bare-metal Ubuntu (Rev 1–3). The code depends on them; keep them when changing the app.
+
+1. **Window-creating commands must be `async fn`.** Calling `WebviewWindowBuilder::build()` inside a synchronous `#[tauri::command]` deadlocks WebView2's STA message loop on Windows (blank window that cannot be closed). `open_compose_window`, `open_message_window`, `open_reminders_window` and any new dialog window must be `async`.
+2. **Internal drag-and-drop uses Pointer Events, not HTML5 DnD.** `dragDropEnabled: true` (needed for OS file drops) makes `wry` intercept OLE/GTK drag-and-drop, so `draggable="true"` never fires `drop`. Message → folder drags and folder reordering use `pointerdown`/`pointermove`/`pointerup`/`pointercancel`, a floating ghost and `document.elementFromPoint`.
+3. **WebKitGTK text selection during drags.** Pair `-webkit-user-select: none` with `user-select: none` on UI chrome (`.toolbar`, `.pane-title`, `.folder-item`, `.msg-row`, `body.row-dragging *`), block `selectstart` while dragging, call `window.getSelection()?.removeAllRanges()` when a drag starts, and clean up on `pointercancel`.
+4. **WebKitGTK paste inserts `blob:` images.** On Wayland, pasting a screenshot into `contenteditable` can insert `<img src="blob:…">`. Compose checks both `clipboardData.items` and `.files`, converts any `img[src^="blob:"]` to a `data:` URI (via `fetch`, falling back to a canvas PNG), and repeats that in the save/send pipeline before inline images become `cid:` attachments.
+5. **`oo-img` origin differs per platform.** WebView2 serves custom schemes at `http://oo-img.localhost/…`, WebKitGTK and WKWebView at `oo-img://localhost/…`. The `<img src>` prefix and the CSP `img-src` origin come from `cfg!(target_os = "windows")`. The handler always returns `Access-Control-Allow-Origin: *`, `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`.
+6. **Inline image resizing in `contenteditable`.** Neither engine shows resize handles on `<img>`; compose uses its own click-to-select overlay with a corner handle and 25/50/75/100 % presets that write explicit `width` attributes. Reopening a draft (`load_draft_for_compose`) turns `cid:` attachments back into `data:` URIs.
+7. **No OpenSSL.** `reqwest` with `rustls-tls` and `oo7` with `native_crypto` keep `libssl`/`libcrypto` out of the Linux binary (checked by `build-linux-deb.sh`). `oo7 0.4.3` needs the trailing `Option<WindowIdentifier>` argument on `create_item` / `delete`.
+8. **Single-instance plugin first.** `tauri_plugin_single_instance::init(…)` must be the first plugin registered on `tauri::Builder`.
+9. **Reading-pane frame.** Keep `allow-scripts`, `allow-popups` and `allow-top-navigation` out of the body iframe's `sandbox`. `allow-same-origin` is safe only because scripts stay disabled; link clicks are handled by the app (§4.1).

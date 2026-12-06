@@ -101,14 +101,14 @@ fn zlib_store(data: &[u8]) -> Vec<u8> {
 /// Creates a fresh temporary PST file inside a private `0700` per-user directory with a
 /// cryptographically random suffix, populated with HTML newsletter, Trust Center,
 /// HiDPI scroll stress, and plain-text validation messages.
-pub fn create_spike_sample_pst() -> Result<(PathBuf, Pst), openpst_rs::Error> {
+pub fn create_sample_pst_file() -> Result<(PathBuf, Pst), openpst_rs::Error> {
     let base_dir = oo_domain::AppPaths::resolve()
-        .map(|p| p.state_dir.join("spike"))
-        .unwrap_or_else(|_| std::env::temp_dir().join(format!("openoutlook-spike-{}", std::process::id())));
+        .map(|p| p.state_dir.join("sample"))
+        .unwrap_or_else(|_| std::env::temp_dir().join(format!("openoutlook-sample-{}", std::process::id())));
     oo_domain::ensure_private_dir(&base_dir).map_err(|e| {
         openpst_rs::Error::new(
             openpst_rs::Kind::Io,
-            format!("failed creating private spike directory '{}': {e}", base_dir.display()),
+            format!("failed creating private sample directory '{}': {e}", base_dir.display()),
         )
     })?;
 
@@ -124,7 +124,7 @@ pub fn create_spike_sample_pst() -> Result<(PathBuf, Pst), openpst_rs::Error> {
 
     let mut pst = Pst::create_ex(
         &path,
-        "OpenOutlookRust Spike Mailbox",
+        "OpenOutlookRust Sample Mailbox",
         Some("Top of Outlook data file"),
     )?;
     let ipm = pst.ipm_root();
@@ -158,12 +158,12 @@ pub fn create_spike_sample_pst() -> Result<(PathBuf, Pst), openpst_rs::Error> {
 <div class="wrapper">
   <div class="card">
     <div class="hero">
-      <span class="pill">Tauri v2 Spike</span>
+      <span class="pill">Sample message</span>
       <h2 style="margin:10px 0 6px 0;color:#004578;">OpenOutlookRust HTML Fidelity &amp; CID Verification</h2>
       <p style="margin:0;color:#605e5c;font-size:13px;">Served through the Rust <code>openpst-rs</code> engine + <code>oo-html</code> + custom <code>oo-img</code> URI scheme.</p>
     </div>
     <div style="padding:16px;">
-      <p><img src="cid:hero-banner@openoutlook.spike" width="480" height="96" alt="Inline CID Banner" style="max-width:100%;height:auto;border-radius:6px;display:block;"></p>
+      <p><img src="cid:hero-banner@openoutlook.sample" width="480" height="96" alt="Inline CID Banner" style="max-width:100%;height:auto;border-radius:6px;display:block;"></p>
       <p><strong>Table Selection &amp; Copy Check:</strong> Select rows below and copy (Ctrl+C) into a spreadsheet or notepad to confirm tab-separated table selection works on both WebView2 and WebKitGTK:</p>
       <table class="metrics">
         <thead>
@@ -182,7 +182,7 @@ pub fn create_spike_sample_pst() -> Result<(PathBuf, Pst), openpst_rs::Error> {
         <span class="swatch" style="background:#5C2D91;margin-left:12px;"></span>#5C2D91
       </p>
       <p>
-        <img src="cid:badge@openoutlook.spike" width="32" height="32" style="vertical-align:middle;border-radius:6px;margin-right:8px;">
+        <img src="cid:badge@openoutlook.sample" width="32" height="32" style="vertical-align:middle;border-radius:6px;margin-right:8px;">
         <a href="https://tauri.app" onclick="alert('click-xss')">Safe HTTPS link (tauri.app)</a> &bull;
         <a href="javascript:alert('js-link')">Stripped javascript: link</a>
       </p>
@@ -212,7 +212,7 @@ pub fn create_spike_sample_pst() -> Result<(PathBuf, Pst), openpst_rs::Error> {
                 ImportAttachment {
                     filename: "hero-banner.png",
                     mime: Some("image/png"),
-                    content_id: Some("hero-banner@openoutlook.spike"),
+                    content_id: Some("hero-banner@openoutlook.sample"),
                     data: &banner_png,
                     hidden: true,
                     modified: 0,
@@ -220,7 +220,7 @@ pub fn create_spike_sample_pst() -> Result<(PathBuf, Pst), openpst_rs::Error> {
                 ImportAttachment {
                     filename: "badge.png",
                     mime: Some("image/png"),
-                    content_id: Some("badge@openoutlook.spike"),
+                    content_id: Some("badge@openoutlook.sample"),
                     data: &badge_png,
                     hidden: true,
                     modified: 0,
@@ -391,7 +391,7 @@ mod tests {
 
     #[test]
     fn sample_pst_builds_cleanly_and_passes_check() {
-        let (path, pst) = create_spike_sample_pst().expect("create sample pst");
+        let (path, pst) = create_sample_pst_file().expect("create sample pst");
         let _cleanup = FileCleanup(path);
         let (rep, text) = pst.check().expect("check sample pst");
         assert_eq!(rep.problems, 0, "sample PST check problems:\n{text}");

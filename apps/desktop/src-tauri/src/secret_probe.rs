@@ -13,14 +13,14 @@ pub struct SecretProbeResult {
 }
 
 /// Probes the OS credential store through `oo-auth`'s shared [`OsSecretStore`] using a
-/// spike-only namespace (`OpenOutlookSpike`), verifying write -> read -> equality -> delete
+/// separate test namespace (`OpenOutlookProbe`), verifying write -> read -> equality -> delete
 /// without touching production OpenOutlook credentials.
 pub async fn run_secret_store_probe() -> SecretProbeResult {
     let started = Instant::now();
-    let store = OsSecretStore::new("OpenOutlookSpike");
+    let store = OsSecretStore::new("OpenOutlookProbe");
     let backend = store.backend_name().to_string();
 
-    match probe_secret_store(&store, "spike-probe").await {
+    match probe_secret_store(&store, "self-test").await {
         Ok(detail) => SecretProbeResult {
             ok: true,
             backend,

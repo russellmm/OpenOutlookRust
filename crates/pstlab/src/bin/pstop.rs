@@ -1,12 +1,15 @@
-//! pstop <c|rs> <file.pst> <script>: runs one script with one engine and prints the log (one engine per process, so that each starts
-//! its OPST_TEST_RANDOM stream from the seed).
+//! pstop <file.pst> <script>: runs one operation script with the PST engine (`openpst-rs`) and prints the log.
+//! (`pstop rs <file> <script>`, the form from when there were two engines, still works.)
 fn main() {
-    let a: Vec<String> = std::env::args().collect();
-    if a.len() < 4 {
-        eprintln!("usage: pstop <c|rs> <file.pst> <script>");
+    let mut a: Vec<String> = std::env::args().skip(1).collect();
+    if a.first().map(String::as_str) == Some("rs") {
+        a.remove(0);
+    }
+    if a.len() < 2 {
+        eprintln!("usage: pstop <file.pst> <script>");
         std::process::exit(2);
     }
-    for l in pstlab::run(&a[1], &a[2], &a[3]) {
+    for l in pstlab::run(&a[0], &a[1]) {
         println!("{l}");
     }
 }

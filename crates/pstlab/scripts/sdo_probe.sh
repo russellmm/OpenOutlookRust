@@ -20,7 +20,7 @@ declare -A V=(
 )
 for k in "${!V[@]}"; do
   f=$D/$k.pst
-  $E rs $f "$BASE${V[$k]};check" > $D/$k.out 2>&1
+  $E $f "$BASE${V[$k]};check" > $D/$k.out 2>&1
   echo "$k: $(grep -c 'Err\|bad' $D/$k.out) errors; $(grep '^check' $D/$k.out | tail -1 | grep -o 'problems: [0-9]*' | head -1)"
 done
 powershell -ExecutionPolicy Bypass -File "F:\\Antigravity\\OpenOutlookRust\\crates\\pstlab\\scripts\\run_scanpst.ps1" $(for k in "${!V[@]}"; do printf 'F:\\PSTWork\\sdo\\%s.pst ' $k; done) -Out 'F:\PSTWork\sdo\scan_results.txt' -TimeoutSec 300 | grep -v "^ \|^Folders\|^Items\|^$"

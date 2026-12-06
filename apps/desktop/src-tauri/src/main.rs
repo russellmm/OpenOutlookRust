@@ -3050,7 +3050,7 @@ fn open_external_url(url: String, app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 fn create_sample_pst(state: State<'_, AppState>) -> Result<StoreSummary, String> {
-    let (path, pst) = sample_pst::create_spike_sample_pst().map_err(|e| e.to_string())?;
+    let (path, pst) = sample_pst::create_sample_pst_file().map_err(|e| e.to_string())?;
     let sid = "sample".to_string();
     let display_name = pst.display_name().to_string();
     let summary = StoreSummary {

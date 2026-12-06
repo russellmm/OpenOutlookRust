@@ -1,4 +1,4 @@
-//! Column layouts of the standard empty table templates as Outlook writes them (generated from native/openpst/src/op_create_tmpl.h).
+//! Column layouts of the standard empty table templates as Outlook writes them (generated from the C engine's op_create_tmpl.h).
 
 use crate::edit::TcCol;
 

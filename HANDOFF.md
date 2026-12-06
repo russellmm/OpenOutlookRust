@@ -1,21 +1,22 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-05  
-**Current Version:** `v0.1.15 (Rev 38)`  
+**Current Version:** `v0.1.16 (Rev 39)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
-**Built Linux Package:** `dist/openoutlook-rust_0.1.15_amd64.deb` (7.4 MB, gitignored)  
+**Built Linux Package:** `dist/openoutlook-rust_0.1.16_amd64.deb` (7.4 MB, gitignored)  
 **Windows 11 Standalone Build:** `scripts/build-windows-docker.sh` → `dist/windows-x64/` (`OpenOutlook.exe` + `WebView2Loader.dll` + `openoutlook-oauth.json`)
 
 ---
 
 ## 1. Executive Summary
 
-`OpenOutlookRust` is a daily-driver desktop email client built with **Rust + statically linked C11 `openpst` + Tauri v2 (WebKitGTK on Linux / WebView2 on Windows)** delivering Classic Microsoft Outlook GUI fidelity and feature parity with the original Avalonia `OpenOutlook`.
+`OpenOutlookRust` is a daily-driver desktop email client built with **Rust + the pure-Rust PST engine `openpst-rs` + Tauri v2 (WebKitGTK on Linux / WebView2 on Windows)** delivering Classic Microsoft Outlook GUI fidelity and feature parity with the original Avalonia `OpenOutlook`.
 
-- **Zero runtime `.so`/`.dll` engine dependencies:** All 21 C11 files of `native/openpst` are statically compiled into the Rust binary via `openpst-sys`.
+- **PST engine in pure Rust (since `v0.1.9`):** `crates/openpst-rs` ([README](crates/openpst-rs/README.md)), a byte-for-byte port of the original OpenOutlook C11 engine. The app links no C code. Since v0.1.16 the C engine and its FFI crates are no longer in this repo (it lives in the OpenOutlook project); the last commit with them is `2c9cea6` (v0.1.15). Test bench: `crates/pstlab` ([README](crates/pstlab/README.md)).
+- **Cloud mirrors are replicas** of the online mailbox within the "Mail to keep offline" window (default 12 months, or All): Graph delta per folder for Microsoft, history + one copy per label for Gmail.
 - **Zero OpenSSL runtime dependency:** Pure-Rust TLS (`rustls` + `oo7` `native_crypto`).
-- **All 10 workspace crates compile with zero Clippy warnings (`-D warnings`) and 54/54 passing unit tests.**
+- **13 workspace crates, clippy 0 warnings (`-D warnings`), `cargo test --workspace`: 28 suites, 78 tests pass** (plus ignored tests that need real PST copies).
 - **Strict isolation from original Avalonia `OpenOutlook`:** All Rust config files live under `~/.config/OpenOutlook/openoutlook-rust-*.json` so original `settings.json`, `options.json`, `reminders-state.json`, `recent-recipients.json`, `folder-order.json`, and `junk-*.json` are never overwritten (read-only import buttons are provided).
 
 ---
@@ -37,14 +38,18 @@ done
 bash scripts/build-linux-docker.sh all
 ```
 The Docker build runs:
-1. `cargo test --workspace` (54 unit tests)
+1. `cargo test --workspace` (28 suites)
 2. `cargo clippy --workspace --all-targets -- -D warnings`
 3. `cargo build --release -p openoutlook-desktop`
-4. Static `libopenpst` link check + zero-OpenSSL check
-5. `.deb` packaging to `dist/openoutlook-rust_0.1.8_amd64.deb`
+4. No-`libopenpst` link check + zero-OpenSSL check
+5. `.deb` packaging to `dist/openoutlook-rust_<version>_amd64.deb`
 6. Automatic in-place upgrade via `scripts/install-linux-user.sh` → `~/.local/bin/openoutlook-desktop` + Apps menu shortcut
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `38`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **How builds are actually done on this PC (the Docker builder image is not present here):** Windows: `cargo build --release -p openoutlook-desktop`, copy the exe to `C:\StandAlone\OpenOutlookRust\OpenOutlook.exe` (close the app first). Linux: rsync the repo into `~/oo-linux-build` in WSL `Ubuntu`, `chmod -R u+rwX,go+rX apps crates native scripts` (drvfs files can show mode 000), `cargo build --release`, `scripts/build-linux-deb.sh`, copy the `.deb` to `dist/`.
+>
+> **PST engine checks** (run after any engine change; details in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing)): `cargo test -p openpst-rs`, `cargo test -p pstlab --features gui --bin pstlab -- --include-ignored`, `OO_TEST_PST=<copy> cargo test -p openoutlook-desktop real_pst -- --ignored`, ScanPST on a file written by the change (`crates/pstlab/scripts/run_scanpst.ps1`).
+
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `39`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -52,10 +57,9 @@ The Docker build runs:
 
 | Crate / Path | Role | Key Files |
 |---|---|---|
-| `native/openpst/` | Vendored plain-C11 SCANPST-clean PST/OST engine (21 `.c` files) | `include/openpst.h`, `src/*.c` |
-| `crates/openpst-text/` | Rust text helpers called by the C engine over the C ABI: Unicode search folding (`op_rs_fold_cp`, `unicode-normalization` + `caseless`) and HTML5 named entities (`op_rs_htmlent`, `markup5ever`). Replaced the generated `op_foldtab.inc` / `op_htmlent.inc` tables | `src/lib.rs` |
-| `crates/openpst-sys/` | Raw C11 FFI bindings + `cc::Build` static compilation (links `openpst-text`) | `build.rs`, `src/lib.rs` |
-| `crates/openpst/` | Safe Rust wrapper (`Pst`, `FolderInfo`, `MsgRow`, `check`, `verify`, `fix`, `copy_messages_to`, `create_ex`, `.lck` lock) | `src/lib.rs` |
+| `crates/openpst-rs/` | **The app's PST engine**, pure Rust (`forbid(unsafe_code)`): reader, journaled in-place writer, folder/message ops, cross-PST copy, search, RTF→HTML, `check`/`verify`/`fix` (R1–R14). [README](crates/openpst-rs/README.md) | `ndb.rs`, `ltp.rs`, `msg.rs`, `wr.rs`, `edit.rs`, `ops.rs`, `folders.rs`, `xcopy.rs`, `check.rs`, `fix.rs`, `api.rs` |
+| `crates/openpst-text/` | Unicode search folding (`unicode-normalization` + `caseless`) and HTML5 named entities (`markup5ever`), used by the engine and by message-list sorting | `src/lib.rs` |
+| `crates/pstlab/` | Engine test bench: `pstop`, PST Lab GUI + headless GUI tests, >8 GB / boundary / SCANPST scripts. [README](crates/pstlab/README.md) | `src/lib.rs`, `src/bin/*.rs`, `scripts/*` |
 | `crates/oo-domain/` | Shared domain models, `AppSettings`, `TrustCenterSettings`, `OutlookOptions`, atomic `0600` persistence | `src/models.rs`, `src/settings.rs`, `src/paths.rs` |
 | `crates/oo-auth/` | OAuth 2.0 PKCE + loopback callback (`localhost/callback` MS, `127.0.0.1/callback` Google) + OS Credential Store (`oo7` / Windows CredMan chunking) | `src/lib.rs` |
 | `crates/oo-graph/` | Microsoft Graph client (`$batch` of 20, `Retry-After`, Mail, Calendar, Contacts, `list_folder_messages_before`, `PermanentDeleteGuard`) | `src/lib.rs` |
@@ -68,10 +72,10 @@ The Docker build runs:
 
 ---
 
-## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 31`)
+## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 39`)
 
 ### Foundation & Spike (`v0.1.0 – v0.1.1`, `Rev 1 – 3`)
-- Statically linked `openpst` + pure-Rust TLS + Tauri v2 multi-window desktop shell.
+- Statically linked C `openpst` (replaced by `openpst-rs` in `v0.1.9`) + pure-Rust TLS + Tauri v2 multi-window desktop shell. The spike's platform findings now live in DESIGN_SPEC §10; `SPIKE_STATUS.md` was removed in `v0.1.16`.
 - Embedded `openoutlook-oauth.json` (gitignored, compiled into `OUT_DIR/embedded_oauth.json` with local override support).
 - Simultaneous mounting of all connected Microsoft (Hotmail/Outlook.com) and Google (Gmail) offline mirrors plus user `.pst`/`.ost` files via `StoreRegistry`, with drag-to-reorder stores.
 - Classic Microsoft Outlook 3-pane workspace, Office Light & Dark themes, Ribbon (`File`, `Home`, `Send / Receive`, `Folder`, `View`, `Help`), Single-Line Grid & Compact 2-Line views, date grouping, column sorting, zoom slider, sandboxed `<iframe>` reading pane, and WYSIWYG compose window with inline image resize.
@@ -324,6 +328,14 @@ The Docker build runs:
 - User reported a picture link that did nothing. The mail (fake "CanvasPrints Promo" from finfine.it.com, attachments inboxrules.txt / ATT00001.pdf) used relative random hrefs plus `<base href="http://…ms-teams.us.com/">`, so scanners don't see the real address. The sanitizer strips `<base>` and accepts only absolute http/https/mailto links, so those links stay dead (on purpose).
 - `oo_html::SanitizeStats.phishing_warning: Option<String>`: set when a `<base>` address would complete relative links (shows its host, or the cleaned-up text when it isn't a valid address), or when a link's text is a web address on another site than its href (`shown_link_host`, `same_site` allows subdomains). Shown as a red infobar (`#phish-bar`, popout `#r-phish-bar`) above the pictures bar. Test `hidden_and_deceptive_links_raise_a_phishing_warning`. Checked in the built app on the real email: bar shows "4 link(s) would lead to xn--_otq_giqzswn-vgb.ms-teams.us.com" and wraps cleanly.
 
+**Documentation pass (`v0.1.16`, `Rev 39`, 2026-12-05):**
+- New `crates/openpst-rs/README.md` (engine API, write transactions, size limits, modules with their C originals, repairs R1–R14, tests and verified results, maintainer rules) and `crates/pstlab/README.md` (tools, script language, tests, scripts).
+- DESIGN_SPEC: the stack, the architecture diagram and the crate table now show `openpst-rs` as the only engine. §3.2 covers the Rust engine (R1–R14, 4 GiB values, >8 GB files). New §3.5 (mirror replica: window, Graph delta, Gmail label copies). §4.1 covers the reading-pane frame, link handling and the phishing bar. §7 adds `arrange_message_list` and `set_account_sync_window`. §8 has the real test counts and the current build practice. New §10 holds the platform rules from the spike.
+- README and HANDOFF §1–3 updated.
+- **C engine removed from this repo:** `native/openpst`, `crates/openpst-sys`, `crates/openpst`, `pstdiff` and `openpst-rs/tests/diff_read.rs` are gone (last commit with them: `2c9cea6`, v0.1.15). The C engine lives with the original OpenOutlook project (`F:\Claude\OpenOutlook\native\openpst`), which got the engine fixes made here in its commit `1fdfb8a`, OpenOutlook 0.1.97 (R7 FMap repair, R14, flag-status read fallback, xcopy named-property remap + shared-block `add_ref`, no empty node `0x261`, 4 GiB guard, `OPST_TEST_NOW`). `openpst-text` lost its C ABI (`op_rs_fold_cp`, `op_rs_htmlent`) and is plain Rust. `pstop` takes `<file> <script>`; the PST Lab GUI and the scripts run the Rust engine only (GUI tests `gui_new_pst`, `gui_h2`, `gui_h1`).
+- Verified: `cargo test --workspace` 22 suites / 71 tests, clippy 0 warnings, `cargo test -p pstlab --features gui --bin pstlab` pass.
+- `SPIKE_STATUS.md` removed (history only; nothing referenced it). The app's leftover spike labels were renamed: sample PST "OpenOutlookRust Sample Mailbox" (`create_sample_pst_file`, dir `state/sample`), and the credential-store self-test namespace is `OpenOutlookProbe` (was `OpenOutlookSpike`; it writes and deletes one test entry).
+
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).
 2. Optional: import messages over 25 MB into Hotmail by recreating them with Graph upload sessions (attachments up to 150 MB) instead of raw MIME import.
@@ -333,7 +345,7 @@ The Docker build runs:
 
 ## 5. Remaining Roadmap (What to Build Next)
 
-1. **Phase F (`v0.1.9`) — Power-User Polish & Installers** *(Next recommended phase!)*
+1. **Phase F — Power-User Polish & Installers** *(Next recommended phase!)*
    - Resizable/movable message-list columns + **Field Chooser** (`openoutlook-rust-view-layout.json`).
    - Configurable keyboard shortcuts (`openoutlook-rust-shortcuts.json`).
    - Persistent 2 MB rotating `openoutlook-rust.log` + **View Log** window.

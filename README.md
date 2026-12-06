@@ -1,17 +1,17 @@
 # OpenOutlookRust
 
-**Classic Microsoft Outlook desktop email, calendar, reminders, and contacts client** built in **Rust + statically linked C11 `openpst` + Tauri v2** (`WebKitGTK` on Linux / `WebView2` on Windows).
+**Classic Microsoft Outlook desktop email, calendar, reminders, and contacts client** built in **Rust + the pure-Rust PST engine `openpst-rs` + Tauri v2** (`WebKitGTK` on Linux / `WebView2` on Windows).
 
-- **Tiny native footprint:** ~7.1 MB Linux `.deb`, zero bundled Chromium, zero loose runtime `.so`/`.dll` engine libraries, and **zero OpenSSL runtime dependency** (pure-Rust `rustls` + `oo7` `native_crypto`).
-- **Offline-first PST/OST engine:** Statically compiled C11 `openpst` (21 `.c` files) with atomic crash-journaled writes, SCANPST-equivalent integrity checking & repair (`opst_check` / `opst_verify` / `opst_fix`), and simultaneous multi-store mounting of cloud mirrors + local `.pst`/`.ost` archives.
-- **Comprehensive documentation:** See [DESIGN_SPEC.md](DESIGN_SPEC.md) for the complete architecture & technical specification and [HANDOFF.md](HANDOFF.md) for build history and roadmap.
+- **Tiny native footprint:** ~7.4 MB Linux `.deb`, zero bundled Chromium, no C code in the app, and **zero OpenSSL runtime dependency** (pure-Rust `rustls` + `oo7` `native_crypto`).
+- **Offline-first PST engine in pure Rust:** [`openpst-rs`](crates/openpst-rs/README.md) (`forbid(unsafe_code)`) reads and edits Unicode PSTs in place with atomic crash-journaled writes, SCANPST-style checking & repair (`check` / `verify` / `fix`, rules R1–R14), files over 8 GB, and no message size cap. It is a port of the original OpenOutlook C11 engine (which stays in that project), verified byte for byte against it.
+- **Comprehensive documentation:** See [DESIGN_SPEC.md](DESIGN_SPEC.md) for the complete architecture & technical specification, [crates/openpst-rs/README.md](crates/openpst-rs/README.md) for the PST engine, and [HANDOFF.md](HANDOFF.md) for build history and roadmap.
 
 ---
 
-## Highlights (`v0.1.15 / Rev 38`)
+## Highlights (`v0.1.16 / Rev 39`)
 
 ### Mail, Tray/Dock Notifications & Multi-Store Management
-- **Microsoft 365 / Outlook.com / Hotmail (Graph API)** and **Google Gmail (REST API)** offline mirrors (`<email>.pst` + SQLite WAL `.sync`), mounted simultaneously alongside read-only-by-default `.pst`/`.ost` archives (with opt-in editing for Unicode-512 `.pst` files).
+- **Microsoft 365 / Outlook.com / Hotmail (Graph API)** and **Google Gmail (REST API)** offline mirrors (`<email>.pst` + SQLite WAL `.sync`) that replicate the online mailbox within a chosen window (**Mail to keep offline**: 1–24 months or All, default 12; Graph delta per folder, Gmail history with one copy per label like Outlook), mounted simultaneously alongside read-only-by-default `.pst`/`.ost` archives (with opt-in editing for Unicode-512 `.pst` files).
 - **Classic Microsoft Outlook 3-Pane UI:** Office Light & Dark themes, Ribbon (`File`, `Home`, `Send / Receive`, `Folder`, `View`, `Help`), Backstage `File` menu, 4-tab Account Settings, full `File → Options` dialog, Single-Line Grid & Compact 2-Line views, date grouping, column sorting, search **In Folder** column, reading-pane zoom controls (`50%–200%`), and popout message reader.
 - **System Tray New-Mail Indicator & Taskbar/Dock Unread Badge:** Tauri v2 tray icon with anti-aliased red new-mail badge, dynamic tooltip, and tray menu (`Open Inbox`, `Send / Receive All`, `Clear New Mail Indicator`, `Quit OpenOutlook`), plus persistent Linux Unity D-Bus dock unread count badge (`com.canonical.Unity.LauncherEntry.Update` via pure-Rust `zbus`), macOS dock badge, and Windows taskbar overlay icon — tied live to **File → Options → Mail → Message arrival → Show an envelope icon in the taskbar**.
 - **Linux Multi-GPU WebKitGTK Binding:** Slot-independent GPU selector under **File → Options → Advanced → Display & GPU Rendering** (`Automatic — Default display GPU`, per-GPU `pci:vvvv:dddd` / `uuid:GPU-...`, or `System default`) with automatic fallback to the active display GPU and multi-GPU NVIDIA / XWayland safe rendering (`WEBKIT_DISABLE_DMABUF_RENDERER=1` + `GDK_BACKEND=x11`) so headless compute/LLM GPUs remain at `0 MiB`.
@@ -19,7 +19,7 @@
 - **Fast Background Sync:** 4-second detached outbox push (`$batch` of 20 with Graph move ID rebinding), 32-second lightweight Inbox poll, post-send Sent/Inbox refresh, and configurable full sync interval.
 
 ### Security, Privacy & Junk Cleaner
-- **Sandboxed HTML Reading Pane:** `<iframe sandbox="" referrerpolicy="no-referrer">` with strict CSP, per-message 128-bit random `oo-img` tokens, SSRF-hardened Rust image proxy, tracking-pixel & CSS-beacon stripping, and dark-mode email CSS neutralization (`color-scheme: light only`).
+- **Sandboxed HTML Reading Pane:** script-free `<iframe sandbox="allow-same-origin" referrerpolicy="no-referrer">` with strict CSP, links opened by the app (browser or new message), a phishing warning for hidden or mismatched link destinations, per-message 128-bit random `oo-img` tokens, SSRF-hardened Rust image proxy, tracking-pixel & CSS-beacon stripping, and dark-mode email CSS neutralization (`color-scheme: light only`).
 - **19-Rule Junk Cleaner & Inbox Cleaner (`oo-junk`):** Safe Senders/Recipients, Blocked Senders/Domains/TLDs, brand impersonation detection, From-line keywords, Outlook `.txt` import/export, read-only `.ost` junk-list import, and tick-box Inbox Spam Check.
 - **OS Credential Vault:** OAuth 2.0 PKCE tokens stored strictly in Linux Secret Service (`oo7`) or Windows Credential Manager (`advapi32` with chunking).
 
@@ -32,10 +32,9 @@
 
 ## Workspace Layout
 
-- `native/openpst/` — Vendored plain-C11 PST/OST reader/writer/fixer (21 `.c` files, zero third-party deps).
-- `crates/openpst-text/` — Rust Unicode search folding & HTML5 entity lookup, called by the C engine (`op_rs_fold_cp`, `op_rs_htmlent`).
-- `crates/openpst-sys/` — Static C11 `cc::Build` compilation & raw FFI bindings.
-- `crates/openpst/` — Safe Rust wrapper (`Pst`, `Message`, `.lck` lock, `check`/`verify`/`fix`).
+- `crates/openpst-rs/` — **The app's PST engine** in pure Rust: reader, journaled writer, folder/message ops, cross-PST copy, search, RTF→HTML, check/verify/fix ([README](crates/openpst-rs/README.md)).
+- `crates/openpst-text/` — Unicode search folding & HTML5 entity lookup, used by the engine and message-list sorting.
+- `crates/pstlab/` — Engine test bench: `pstop` operation scripts, PST Lab GUI with headless tests, >8 GB and SCANPST scripts ([README](crates/pstlab/README.md)).
 - `crates/oo-domain/` — Domain models, `AppSettings`, `OutlookOptions`, `TrustCenterSettings`, recipient/folder-order/reminders stores.
 - `crates/oo-auth/` — OAuth 2.0 PKCE + loopback redirect + OS Credential Store (`oo7` / Win32 CredMan).
 - `crates/oo-graph/` — Microsoft Graph Mail, Calendar, Reminders & Contacts client.
@@ -50,7 +49,7 @@
 ## Building & Running
 
 ### Linux (Docker Builder — Recommended)
-Runs all 54 workspace unit tests, `clippy -D warnings`, release build, static `openpst` + zero-OpenSSL checks, `.deb` packaging (`dist/openoutlook-rust_<ver>_amd64.deb`), and installs `~/.local/bin/openoutlook-desktop` + Apps menu shortcut:
+Runs the workspace tests (22 suites), `clippy -D warnings`, release build, no-`libopenpst` + zero-OpenSSL checks, `.deb` packaging (`dist/openoutlook-rust_<ver>_amd64.deb`), and installs `~/.local/bin/openoutlook-desktop` + Apps menu shortcut:
 
 ```bash
 bash scripts/build-linux-docker.sh all
