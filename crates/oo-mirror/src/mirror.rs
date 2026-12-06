@@ -493,6 +493,34 @@ impl AccountMirror {
         Ok(found_ids.len())
     }
 
+    /// Removes from the local mirror the messages of `folder_remote_id` (received on or after `since_unix`) that the server
+    /// no longer has in that folder: moved or deleted with another client. `server_ids` must be the folder's complete ID
+    /// list for the same period. Messages with a local change still waiting to be pushed are kept. Only the local copy
+    /// is removed (no server operation is queued); a message moved elsewhere comes back when that folder syncs.
+    pub fn reconcile_folder(
+        &mut self,
+        folder_remote_id: &str,
+        server_ids: &std::collections::HashSet<String>,
+        since_unix: i64,
+    ) -> Result<usize> {
+        let pending: std::collections::HashSet<String> = self
+            .db
+            .list_pending_ops(100_000)?
+            .into_iter()
+            .filter_map(|op| op.message_remote_id)
+            .collect();
+        let gone: Vec<String> = self
+            .db
+            .list_message_ids_in_folder(folder_remote_id, since_unix)?
+            .into_iter()
+            .filter(|rid| !server_ids.contains(rid) && !pending.contains(rid))
+            .collect();
+        if gone.is_empty() {
+            return Ok(0);
+        }
+        self.apply_remote_deletions(&gone)
+    }
+
     /// Optimistically marks local PST messages read/unread and/or updates flag status,
     /// enqueueing background sync operations for each mapped remote message.
     pub fn local_set_state(

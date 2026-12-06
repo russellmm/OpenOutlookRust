@@ -571,6 +571,42 @@ pub async fn sync_microsoft_account(
             }
         }
     }
+    // 2b. Remove local messages the server no longer has in their folder (moved or deleted in another client, e.g.
+    //     Outlook on the web). Done after all folders are pulled, so a moved message is first matched in its new folder.
+    //     Only within the sync window, and only for folders whose listing worked; only the local copy is removed.
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let mut removed = 0usize;
+    let cutoff = host.with_mirror(|m| oo_mirror::sync_window_cutoff_unix(now_secs, m.sync_months()))?;
+    // the server is asked from one day earlier, so a message at the edge of the window is never missed
+    let since_iso = (cutoff > 0).then(|| unix_to_iso_utc(cutoff - 86_400));
+    for folder in &folders {
+        if folder_errors.iter().any(|e| e.starts_with(&format!("{}: ", folder.display_name))) {
+            continue;
+        }
+        let has_local = host.with_mirror(|m| {
+            m.sync_db()
+                .list_message_ids_in_folder(&folder.id, cutoff)
+                .map(|v| !v.is_empty())
+                .unwrap_or(false)
+        })?;
+        if !has_local {
+            continue;
+        }
+        match graph.list_folder_message_ids(&token, &folder.id, since_iso.as_deref()).await {
+            Ok(ids) => {
+                let server: std::collections::HashSet<String> = ids.into_iter().collect();
+                match host.with_mirror(|m| m.reconcile_folder(&folder.id, &server, cutoff))? {
+                    Ok(n) => removed += n,
+                    Err(e) => folder_errors.push(format!("{}: {e}", folder.display_name)),
+                }
+            }
+            Err(e) => folder_errors.push(format!("{}: {e}", folder.display_name)),
+        }
+    }
+
     let warn_note = if folder_errors.is_empty() {
         String::new()
     } else {
@@ -578,10 +614,6 @@ pub async fn sync_microsoft_account(
     };
 
     // 3. Pull Calendar events (past 7 days -> next 60 days) & Contacts
-    let now_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64;
     let start_iso = unix_to_iso_utc(now_secs - 7 * 86_400);
     let end_iso = unix_to_iso_utc(now_secs + 60 * 86_400);
     let calendar_events = graph
@@ -603,7 +635,7 @@ pub async fn sync_microsoft_account(
         calendar_count: calendar_events.len(),
         contacts_count: contacts.len(),
         detail: format!(
-            "Microsoft Graph synced {} folder(s): +{imported} new, {updated} updated, {pushed_ops} pushed, {} event(s), {} contact(s){warn_note}.",
+            "Microsoft Graph synced {} folder(s): +{imported} new, {updated} updated, {removed} removed, {pushed_ops} pushed, {} event(s), {} contact(s){warn_note}.",
             folders.len(),
             calendar_events.len(),
             contacts.len(),

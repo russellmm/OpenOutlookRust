@@ -1,10 +1,10 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-05  
-**Current Version:** `v0.1.10 (Rev 33)`  
+**Current Version:** `v0.1.11 (Rev 34)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
-**Built Linux Package:** `dist/openoutlook-rust_0.1.10_amd64.deb` (7.1 MB, gitignored)  
+**Built Linux Package:** `dist/openoutlook-rust_0.1.11_amd64.deb` (7.1 MB, gitignored)  
 **Windows 11 Standalone Build:** `scripts/build-windows-docker.sh` → `dist/windows-x64/` (`OpenOutlook.exe` + `WebView2Loader.dll` + `openoutlook-oauth.json`)
 
 ---
@@ -44,7 +44,7 @@ The Docker build runs:
 5. `.deb` packaging to `dist/openoutlook-rust_0.1.8_amd64.deb`
 6. Automatic in-place upgrade via `scripts/install-linux-user.sh` → `~/.local/bin/openoutlook-desktop` + Apps menu shortcut
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `33`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `34`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -295,6 +295,11 @@ The Docker build runs:
 - `transfer_messages`: an oversize message now fails only itself at upload; it stays in the source (also on a move) and the result says "N not transferred and left in place". Before, the 25 MB check ran while preparing the batch and one big message failed the whole transfer, even to Hotmail.
 - Verified: clippy 0, 24 test suites, pstdiff 14/14, C ctest 3/3 with sanitizers (WSL), app test `real_pst_reads_through_app_paths` on h1: all 13,713 messages export to EML (2 are over 25 MB).
 - Builds: `C:\StandAlone\OpenOutlookRust\OpenOutlook.exe` (0.1.10), `dist/openoutlook-rust_0.1.10_amd64.deb`.
+
+**Hotmail sync removes what left the server folder (`v0.1.11`, `Rev 34`, 2026-12-05):**
+- Bug (user): the Hotmail Inbox showed 26 messages and "Up to date" while Outlook on the web showed 3. Sync only added/updated (newest 150 Inbox / 50 per other folder); messages moved or deleted in another client stayed in the local mirror forever.
+- Fix: after all folders are pulled, `sync_microsoft_account` step 2b lists each folder's message IDs on the server (`GraphClient::list_folder_message_ids`, `$select=id`, from one day before the sync window) and calls `AccountMirror::reconcile_folder`, which removes local messages of that folder (within the window) the server no longer has, except those with pending local ops. Local copy only; no server op. Folders whose listing failed are skipped. Summary text shows "N removed". `SyncDb::list_message_ids_in_folder`. Test `reconcile_removes_only_messages_gone_from_the_server_folder`.
+- **Still not a full replica (user: the mirror PST must be a proper replication of the online mailbox):** page limits (150 Inbox / 50 per folder per sync), the 12-month window (`DEFAULT_SYNC_WINDOW_MONTHS`), attachments over 25 MB skipped (`MAX_MIRROR_ATTACHMENT_BYTES`), and Gmail pulls only the newest 100 Inbox messages with no removal handling. Planned: Graph `messages/delta` per folder (the `folders.delta_token` column exists, unused) and Gmail history API. Asked the user: whole mailbox or keep the 12-month window.
 
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).

@@ -218,6 +218,35 @@ impl GraphClient {
     }
 
     /// Lists messages in a folder ordered newest-first (`receivedDateTime desc`).
+    /// Every message ID in a folder (received on or after `received_since_iso` when given), following all pages.
+    /// Used to find local mirror messages that are no longer in the server folder (moved or deleted elsewhere).
+    pub async fn list_folder_message_ids(
+        &self,
+        token: &str,
+        folder_id: &str,
+        received_since_iso: Option<&str>,
+    ) -> Result<Vec<String>> {
+        #[derive(serde::Deserialize)]
+        struct IdOnly {
+            id: String,
+        }
+        let fid = encode_path_segment(folder_id);
+        let filter = received_since_iso
+            .map(|iso| format!("&$filter=receivedDateTime%20ge%20{iso}"))
+            .unwrap_or_default();
+        let mut url = format!("me/mailFolders/{fid}/messages?$top=500&$select=id{filter}");
+        let mut ids = Vec::new();
+        loop {
+            let page: ODataList<IdOnly> = self.get_json(&url, token).await?;
+            ids.extend(page.value.into_iter().map(|m| m.id));
+            match page.next_link {
+                Some(link) if !link.trim().is_empty() => url = link,
+                _ => break,
+            }
+        }
+        Ok(ids)
+    }
+
     pub async fn list_folder_messages_page(
         &self,
         token: &str,

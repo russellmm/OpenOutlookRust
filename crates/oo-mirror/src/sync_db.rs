@@ -308,6 +308,16 @@ impl SyncDb {
         Ok(())
     }
 
+    /// Remote IDs of the messages mapped to a folder, received on or after `since_unix` (messages with an unknown
+    /// received time, 0, are left out).
+    pub fn list_message_ids_in_folder(&self, folder_remote_id: &str, since_unix: i64) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT remote_id FROM messages WHERE folder_remote_id = ?1 AND received_unix > 0 AND received_unix >= ?2",
+        )?;
+        let rows = stmt.query_map(params![folder_remote_id, since_unix], |r| r.get::<_, String>(0))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
     pub fn get_message_by_remote_id(&self, remote_id: &str) -> Result<Option<MappedMessage>> {
         self.conn
             .query_row(

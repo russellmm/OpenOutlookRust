@@ -278,6 +278,63 @@ mod tests {
     }
 
     #[test]
+    fn reconcile_removes_only_messages_gone_from_the_server_folder() {
+        let tmp = TempDirGuard::new("reconcile");
+        let mut mirror = AccountMirror::open_or_create(
+            &tmp.0,
+            "acct-ms-3",
+            "user@hotmail.com",
+            "Hotmail",
+            DEFAULT_SYNC_WINDOW_MONTHS,
+        )
+        .expect("open_or_create");
+        mirror
+            .ensure_folder_mapping("inbox-id", "Inbox", None, FolderRole::Inbox)
+            .unwrap();
+        let now = now_secs();
+        let msg = |id: &str, received: i64| RemoteMirrorMessage {
+            remote_id: id.into(),
+            internet_message_id: Some(format!("<{id}@example.com>")),
+            etag: None,
+            subject: id.into(),
+            sender_name: "Bob".into(),
+            sender_email: "bob@example.com".into(),
+            body_text: Some("hello".into()),
+            body_html: None,
+            transport_headers: None,
+            sent_unix: received,
+            received_unix: received,
+            importance: 1,
+            is_read: true,
+            flag_status: FlagStatus::None,
+            size_bytes: 512,
+            recipients: Vec::new(),
+            attachments: Vec::new(),
+        };
+        let cutoff = sync_window_cutoff_unix(now, DEFAULT_SYNC_WINDOW_MONTHS);
+        let msgs = vec![
+            msg("still-there", now - 60),
+            msg("moved-elsewhere", now - 120),
+            msg("pending-change", now - 180),
+            msg("old", cutoff - 86_400 * 3),
+        ];
+        mirror.apply_remote_messages("inbox-id", &msgs, false).unwrap();
+        let pending = mirror.sync_db().get_message_by_remote_id("pending-change").unwrap().unwrap();
+        mirror.local_set_state(&[pending.pst_nid], Some(false), None).unwrap();
+
+        let server: std::collections::HashSet<String> = ["still-there".to_string()].into_iter().collect();
+        let removed = mirror.reconcile_folder("inbox-id", &server, cutoff).unwrap();
+        assert_eq!(removed, 1);
+        let db = mirror.sync_db();
+        assert!(db.get_message_by_remote_id("moved-elsewhere").unwrap().is_none());
+        assert!(db.get_message_by_remote_id("still-there").unwrap().is_some());
+        assert!(db.get_message_by_remote_id("pending-change").unwrap().is_some(), "unpushed local change is kept");
+        assert!(db.get_message_by_remote_id("old").unwrap().is_some(), "outside the window is not compared");
+        let (check, _) = mirror.check_pst().unwrap();
+        assert_eq!(check.problems, 0);
+    }
+
+    #[test]
     fn graph_move_reassigned_remote_id_does_not_duplicate_message() {
         let tmp = TempDirGuard::new("graph_move_dedup");
         let mut mirror = AccountMirror::open_or_create(
