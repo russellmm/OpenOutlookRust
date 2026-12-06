@@ -258,6 +258,21 @@ impl SyncDb {
         Ok(out)
     }
 
+    /// Forgets every folder's delta state, so the next sync starts a new round for each folder.
+    pub fn clear_delta_tokens(&self) -> Result<()> {
+        self.conn.execute("UPDATE folders SET delta_token = NULL", [])?;
+        Ok(())
+    }
+
+    /// Remote IDs of the messages received before `cutoff_unix` (unknown received time, 0, left out).
+    pub fn list_message_ids_older_than(&self, cutoff_unix: i64) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT remote_id FROM messages WHERE received_unix > 0 AND received_unix < ?1")?;
+        let rows = stmt.query_map(params![cutoff_unix], |r| r.get::<_, String>(0))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
     pub fn set_folder_delta_token(&self, remote_id: &str, token: Option<&str>) -> Result<()> {
         let now = now_unix();
         self.conn.execute(

@@ -385,6 +385,48 @@ async fn fetch_account_identity(
 
 /// Performs a full push+pull sync pass for a Microsoft Graph account into its local `AccountMirror`
 /// without ever unmounting the mirror during network I/O.
+/// Stored per-folder Graph delta state: a round in progress (`next:` + nextLink) or finished (`delta:` + deltaLink).
+const DELTA_NEXT: &str = "next:";
+const DELTA_DONE: &str = "delta:";
+/// Delta pages (50 messages each) per folder per sync; a larger first download continues on the next sync.
+const MAX_DELTA_PAGES_PER_SYNC: usize = 20;
+
+/// Downloads a full Graph message with every attachment for the local mirror. Attachments Graph doesn't return inline
+/// (large files, attached messages) are downloaded raw, so the mirror keeps attachments of any size. `None` if the
+/// message itself can't be read.
+async fn graph_full_message(graph: &GraphClient, token: &str, id: &str) -> Option<oo_mirror::RemoteMirrorMessage> {
+    let full = graph.get_message(token, id).await.ok()?;
+    let mut m = full.to_mirror_message();
+    if full.has_attachments.unwrap_or(false) {
+        if let Ok(atts) = graph.list_attachments(token, id).await {
+            for att in atts {
+                if att.size > MAX_MIRROR_ATTACHMENT_BYTES {
+                    continue;
+                }
+                let inline = att
+                    .content_bytes
+                    .as_deref()
+                    .and_then(|b64| base64::engine::general_purpose::STANDARD.decode(b64.trim()).ok());
+                let data = match inline {
+                    Some(d) => d,
+                    None => match graph.download_attachment(token, id, &att.id).await {
+                        Ok(d) => d,
+                        Err(_) => continue,
+                    },
+                };
+                m.attachments.push(RemoteMirrorAttachment {
+                    filename: att.name,
+                    mime: att.content_type,
+                    content_id: att.content_id,
+                    data,
+                    hidden: att.is_inline,
+                });
+            }
+        }
+    }
+    Some(m)
+}
+
 pub async fn sync_microsoft_account(
     account: &AccountConfig,
     host: &impl MirrorHost,
@@ -447,8 +489,20 @@ pub async fn sync_microsoft_account(
     let had_initial_sync = host.with_mirror(|m| mirror_has_initial_sync(m))?;
     let mut imported = 0usize;
     let mut updated = 0usize;
+    let mut removed = 0usize;
+    let mut catching_up = 0usize;
     let mut new_unread_inbox_nids: Vec<u32> = Vec::new();
     let mut folder_errors: Vec<String> = Vec::new();
+
+    // The mirror replicates every folder within the account's sync window (all mail when the window is 0): one Graph
+    // delta round per folder, then only the changes. The stored link is saved after every page, so a large first
+    // download continues on the next sync; the server is asked from one day before the window's edge.
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+    let cutoff = host.with_mirror(|m| oo_mirror::sync_window_cutoff_unix(now_secs, m.sync_months()))?;
+    let since_iso = (cutoff > 0).then(|| unix_to_iso_utc(cutoff - 86_400));
 
     for folder in &folders {
         let role = folder.inferred_role();
@@ -461,26 +515,48 @@ pub async fn sync_microsoft_account(
             );
         })?;
 
-        let max_pages: usize = if folder.display_name.eq_ignore_ascii_case("inbox") {
-            3
-        } else {
-            1
+        let stored = host.with_mirror(|m| {
+            m.sync_db()
+                .get_folder(&folder.id)
+                .ok()
+                .flatten()
+                .and_then(|f| f.delta_token)
+        })?;
+        let (mut link, first_round) = match stored.as_deref() {
+            Some(t) if t.starts_with(DELTA_DONE) => (Some(t[DELTA_DONE.len()..].to_string()), false),
+            Some(t) if t.starts_with(DELTA_NEXT) => (Some(t[DELTA_NEXT.len()..].to_string()), true),
+            _ => (None, true),
         };
-        let mut next: Option<String> = None;
-        let mut pages_pulled = 0usize;
+        let mut pages = 0usize;
+        let mut complete = false;
+        let mut failed = false;
 
-        while pages_pulled < max_pages {
+        while pages < MAX_DELTA_PAGES_PER_SYNC {
             let page = match graph
-                .list_folder_messages_page(&token, &folder.id, next.as_deref(), 50)
+                .sync_folder_delta_page(&token, &folder.id, link.as_deref(), since_iso.as_deref())
                 .await
             {
                 Ok(p) => p,
                 Err(e) => {
+                    // An expired or rejected link: start a new round on the next sync.
+                    if link.is_some() {
+                        host.with_mirror(|m| {
+                            let _ = m.sync_db().set_folder_delta_token(&folder.id, None);
+                        })?;
+                    }
                     folder_errors.push(format!("{}: {e}", folder.display_name));
+                    failed = true;
                     break;
                 }
             };
-            pages_pulled += 1;
+            pages += 1;
+
+            if !page.removed_ids.is_empty() {
+                match host.with_mirror(|m| m.apply_server_removals(&page.removed_ids))? {
+                    Ok(n) => removed += n,
+                    Err(e) => folder_errors.push(format!("{}: {e}", folder.display_name)),
+                }
+            }
 
             // Check which stubs already exist in sync_db under a single brief lock
             let existing_flags: Vec<bool> = host.with_mirror(|mirror| {
@@ -513,30 +589,7 @@ pub async fn sync_microsoft_account(
                 // Only fetch full body/attachments if brand new; existing rows update metadata directly
                 if is_existing {
                     full_msgs.push(stub.to_mirror_message());
-                } else if let Ok(full) = graph.get_message(&token, &stub.id).await {
-                    let mut m = full.to_mirror_message();
-                    if full.has_attachments.unwrap_or(false) {
-                        if let Ok(atts) = graph.list_attachments(&token, &stub.id).await {
-                            for att in atts {
-                                if att.size > MAX_MIRROR_ATTACHMENT_BYTES {
-                                    continue;
-                                }
-                                if let Some(b64) = att.content_bytes {
-                                    if let Ok(data) =
-                                        base64::engine::general_purpose::STANDARD.decode(b64.trim())
-                                    {
-                                        m.attachments.push(RemoteMirrorAttachment {
-                                            filename: att.name,
-                                            mime: att.content_type,
-                                            content_id: att.content_id,
-                                            data,
-                                            hidden: att.is_inline,
-                                        });
-                                    }
-                                }
-                            }
-                        }
-                    }
+                } else if let Some(m) = graph_full_message(&graph, &token, &stub.id).await {
                     full_msgs.push(m);
                 } else {
                     full_msgs.push(stub.to_mirror_message());
@@ -553,59 +606,56 @@ pub async fn sync_microsoft_account(
                         if had_initial_sync && folder.display_name.eq_ignore_ascii_case("inbox") {
                             new_unread_inbox_nids.extend(stats.imported_unread_nids);
                         }
-                        if stats.skipped_outside_window > 0 && stats.imported == 0 {
-                            break;
-                        }
                     }
                     Err(e) => {
+                        // the link is not advanced, so this page is fetched again next time
                         folder_errors.push(format!("{}: {e}", folder.display_name));
+                        failed = true;
                         break;
                     }
                 }
             }
 
-            if page.next_link.is_some() {
-                next = page.next_link;
-            } else {
-                break;
-            }
-        }
-    }
-    // 2b. Remove local messages the server no longer has in their folder (moved or deleted in another client, e.g.
-    //     Outlook on the web). Done after all folders are pulled, so a moved message is first matched in its new folder.
-    //     Only within the sync window, and only for folders whose listing worked; only the local copy is removed.
-    let now_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64;
-    let mut removed = 0usize;
-    let cutoff = host.with_mirror(|m| oo_mirror::sync_window_cutoff_unix(now_secs, m.sync_months()))?;
-    // the server is asked from one day earlier, so a message at the edge of the window is never missed
-    let since_iso = (cutoff > 0).then(|| unix_to_iso_utc(cutoff - 86_400));
-    for folder in &folders {
-        if folder_errors.iter().any(|e| e.starts_with(&format!("{}: ", folder.display_name))) {
-            continue;
-        }
-        let has_local = host.with_mirror(|m| {
-            m.sync_db()
-                .list_message_ids_in_folder(&folder.id, cutoff)
-                .map(|v| !v.is_empty())
-                .unwrap_or(false)
-        })?;
-        if !has_local {
-            continue;
-        }
-        match graph.list_folder_message_ids(&token, &folder.id, since_iso.as_deref()).await {
-            Ok(ids) => {
-                let server: std::collections::HashSet<String> = ids.into_iter().collect();
-                match host.with_mirror(|m| m.reconcile_folder(&folder.id, &server, cutoff))? {
-                    Ok(n) => removed += n,
-                    Err(e) => folder_errors.push(format!("{}: {e}", folder.display_name)),
+            let saved = match (&page.next_link, &page.delta_link) {
+                (Some(next), _) => Some(format!("{DELTA_NEXT}{next}")),
+                (None, Some(done)) => Some(format!("{DELTA_DONE}{done}")),
+                (None, None) => None,
+            };
+            host.with_mirror(|m| {
+                let _ = m.sync_db().set_folder_delta_token(&folder.id, saved.as_deref());
+            })?;
+            match (page.next_link, page.delta_link) {
+                (Some(next), _) => link = Some(next),
+                (None, _) => {
+                    complete = true;
+                    break;
                 }
             }
-            Err(e) => folder_errors.push(format!("{}: {e}", folder.display_name)),
+        }
+
+        if !complete && !failed {
+            catching_up += 1;
+        }
+        // A finished first round has seen every message the folder holds: clear out local leftovers from before
+        // (messages moved or deleted elsewhere while the mirror didn't track changes). Later rounds report removals.
+        if complete && first_round {
+            match graph.list_folder_message_ids(&token, &folder.id, since_iso.as_deref()).await {
+                Ok(ids) => {
+                    let server: std::collections::HashSet<String> = ids.into_iter().collect();
+                    match host.with_mirror(|m| m.reconcile_folder(&folder.id, &server, cutoff))? {
+                        Ok(n) => removed += n,
+                        Err(e) => folder_errors.push(format!("{}: {e}", folder.display_name)),
+                    }
+                }
+                Err(e) => folder_errors.push(format!("{}: {e}", folder.display_name)),
+            }
         }
     }
+    let catch_note = if catching_up == 0 {
+        String::new()
+    } else {
+        format!(" (first download continues in {catching_up} folder(s))")
+    };
 
     let warn_note = if folder_errors.is_empty() {
         String::new()
@@ -635,7 +685,7 @@ pub async fn sync_microsoft_account(
         calendar_count: calendar_events.len(),
         contacts_count: contacts.len(),
         detail: format!(
-            "Microsoft Graph synced {} folder(s): +{imported} new, {updated} updated, {removed} removed, {pushed_ops} pushed, {} event(s), {} contact(s){warn_note}.",
+            "Microsoft Graph synced {} folder(s): +{imported} new, {updated} updated, {removed} removed, {pushed_ops} pushed, {} event(s), {} contact(s){catch_note}{warn_note}.",
             folders.len(),
             calendar_events.len(),
             contacts.len(),
@@ -1068,8 +1118,8 @@ pub async fn load_more_folder_messages_remote(
                 if is_existing {
                     continue;
                 }
-                if let Ok(full) = graph.get_message(&token, &stub.id).await {
-                    full_msgs.push(full.to_mirror_message());
+                if let Some(m) = graph_full_message(&graph, &token, &stub.id).await {
+                    full_msgs.push(m);
                 } else {
                     full_msgs.push(stub.to_mirror_message());
                 }
@@ -1479,30 +1529,7 @@ pub async fn refresh_sent_items_remote(
                 if is_existing {
                     continue;
                 }
-                if let Ok(full) = graph.get_message(&token, &stub.id).await {
-                    let mut m = full.to_mirror_message();
-                    if full.has_attachments.unwrap_or(false) {
-                        if let Ok(atts) = graph.list_attachments(&token, &stub.id).await {
-                            for att in atts {
-                                if att.size > MAX_MIRROR_ATTACHMENT_BYTES {
-                                    continue;
-                                }
-                                if let Some(b64) = att.content_bytes {
-                                    if let Ok(data) =
-                                        base64::engine::general_purpose::STANDARD.decode(b64.trim())
-                                    {
-                                        m.attachments.push(RemoteMirrorAttachment {
-                                            filename: att.name,
-                                            mime: att.content_type,
-                                            content_id: att.content_id,
-                                            data,
-                                            hidden: att.is_inline,
-                                        });
-                                    }
-                                }
-                            }
-                        }
-                    }
+                if let Some(m) = graph_full_message(&graph, &token, &stub.id).await {
                     full_msgs.push(m);
                 } else {
                     full_msgs.push(stub.to_mirror_message());
@@ -1622,30 +1649,7 @@ pub async fn refresh_inbox_remote(
                 if is_existing {
                     continue;
                 }
-                if let Ok(full) = graph.get_message(&token, &stub.id).await {
-                    let mut m = full.to_mirror_message();
-                    if full.has_attachments.unwrap_or(false) {
-                        if let Ok(atts) = graph.list_attachments(&token, &stub.id).await {
-                            for att in atts {
-                                if att.size > MAX_MIRROR_ATTACHMENT_BYTES {
-                                    continue;
-                                }
-                                if let Some(b64) = att.content_bytes {
-                                    if let Ok(data) =
-                                        base64::engine::general_purpose::STANDARD.decode(b64.trim())
-                                    {
-                                        m.attachments.push(RemoteMirrorAttachment {
-                                            filename: att.name,
-                                            mime: att.content_type,
-                                            content_id: att.content_id,
-                                            data,
-                                            hidden: att.is_inline,
-                                        });
-                                    }
-                                }
-                            }
-                        }
-                    }
+                if let Some(m) = graph_full_message(&graph, &token, &stub.id).await {
                     new_msgs.push(m);
                 } else {
                     new_msgs.push(stub.to_mirror_message());

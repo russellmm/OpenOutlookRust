@@ -298,18 +298,24 @@ impl GraphClient {
     }
 
     /// Fetches one delta sync page for a folder (note: Graph `/messages/delta` does not allow `$expand`).
+    /// Without a link this starts a new delta round over the folder, limited to messages received on or after
+    /// `received_since_iso` when given (the filter is part of the round: change it only by starting a new round).
     pub async fn sync_folder_delta_page(
         &self,
         token: &str,
         folder_id: &str,
         delta_or_next_link: Option<&str>,
+        received_since_iso: Option<&str>,
     ) -> Result<GraphDeltaPage> {
         let url = match delta_or_next_link {
             Some(link) if !link.trim().is_empty() => link.to_string(),
             _ => {
                 let fid = encode_path_segment(folder_id);
+                let filter = received_since_iso
+                    .map(|iso| format!("&$filter=receivedDateTime%20ge%20{iso}"))
+                    .unwrap_or_default();
                 format!(
-                    "me/mailFolders/{fid}/messages/delta?$top=50&$select=id,parentFolderId,internetMessageId,subject,from,toRecipients,ccRecipients,sentDateTime,receivedDateTime,importance,isRead,hasAttachments,flag,bodyPreview"
+                    "me/mailFolders/{fid}/messages/delta?$top=50&$select=id,parentFolderId,internetMessageId,subject,from,toRecipients,ccRecipients,sentDateTime,receivedDateTime,importance,isRead,hasAttachments,flag,bodyPreview{filter}"
                 )
             }
         };
@@ -346,6 +352,16 @@ impl GraphClient {
     pub async fn download_mime(&self, token: &str, message_id: &str) -> Result<Vec<u8>> {
         let mid = encode_path_segment(message_id);
         let url = self.url(&format!("me/messages/{mid}/$value"));
+        let resp = self.send_with_retry(Method::GET, &url, token, None).await?;
+        Ok(resp.bytes().await?.to_vec())
+    }
+
+    /// Downloads one attachment's raw content (`/me/messages/{id}/attachments/{aid}/$value`): file attachments of any
+    /// size, and attached messages as MIME.
+    pub async fn download_attachment(&self, token: &str, message_id: &str, attachment_id: &str) -> Result<Vec<u8>> {
+        let mid = encode_path_segment(message_id);
+        let aid = encode_path_segment(attachment_id);
+        let url = self.url(&format!("me/messages/{mid}/attachments/{aid}/$value"));
         let resp = self.send_with_retry(Method::GET, &url, token, None).await?;
         Ok(resp.bytes().await?.to_vec())
     }

@@ -12,8 +12,9 @@ use crate::sync_db::{MappedFolder, MappedMessage, PendingOp, PendingOpPayload, S
 /// Default rolling offline sync window in months (matching OpenOutlook's 12-month window).
 pub const DEFAULT_SYNC_WINDOW_MONTHS: u16 = 12;
 
-/// Per-attachment byte cap for local PST mirror imports (25 MB).
-pub const MAX_MIRROR_ATTACHMENT_BYTES: usize = 25 * 1024 * 1024;
+/// Per-attachment byte cap for local PST mirror imports: the PST format's own limit for one value (4 GiB). The mirror is a
+/// copy of the mailbox, so attachments of every real size are kept.
+pub const MAX_MIRROR_ATTACHMENT_BYTES: usize = u32::MAX as usize;
 
 /// Seconds between Windows FILETIME epoch (1601-01-01) and Unix epoch (1970-01-01).
 const WINDOWS_TO_UNIX_EPOCH_SECS: i64 = 11_644_473_600;
@@ -165,6 +166,10 @@ impl AccountMirror {
         let db = SyncDb::open(&sync_path)?;
         db.set_meta("account_id", &account_id)?;
         db.set_meta("email", &email)?;
+        // a window changed while the mirror was closed: the folders' delta rounds were made for the old window
+        if db.get_meta("sync_months")?.is_some_and(|m| m != sync_months.to_string()) {
+            db.clear_delta_tokens()?;
+        }
         db.set_meta("sync_months", &sync_months.to_string())?;
 
         Ok(Self {
@@ -189,6 +194,24 @@ impl AccountMirror {
 
     pub fn sync_months(&self) -> u16 {
         self.sync_months
+    }
+
+    /// Changes the sync window (months; 0 = the whole mailbox). Every folder starts a new delta round on the next sync,
+    /// so a longer window downloads the older mail. A shorter window removes the local messages older than it (local
+    /// copy only; those with a local change still to be pushed are kept). Returns how many messages were removed.
+    pub fn set_sync_months(&mut self, sync_months: u16, now_unix: i64) -> Result<usize> {
+        if sync_months == self.sync_months {
+            return Ok(0);
+        }
+        self.db.clear_delta_tokens()?;
+        self.db.set_meta("sync_months", &sync_months.to_string())?;
+        self.sync_months = sync_months;
+        let cutoff = sync_window_cutoff_unix(now_unix, sync_months);
+        if cutoff == 0 {
+            return Ok(0);
+        }
+        let old = self.db.list_message_ids_older_than(cutoff)?;
+        self.apply_server_removals(&old)
     }
 
     pub fn pst_path(&self) -> &Path {
@@ -301,7 +324,7 @@ impl AccountMirror {
     /// - Optionally skips messages older than the rolling `sync_months` cutoff.
     /// - Updates read/flag/folder state for already-mirrored messages.
     /// - Imports all brand-new messages in a single atomic `opst_msgs_import` transaction while
-    ///   enforcing [`MAX_MIRROR_ATTACHMENT_BYTES`] (25 MB per attachment).
+    ///   enforcing [`MAX_MIRROR_ATTACHMENT_BYTES`] (4 GiB per attachment, the PST limit).
     pub fn apply_remote_messages(
         &mut self,
         folder_remote_id: &str,
@@ -503,18 +526,28 @@ impl AccountMirror {
         server_ids: &std::collections::HashSet<String>,
         since_unix: i64,
     ) -> Result<usize> {
+        let gone: Vec<String> = self
+            .db
+            .list_message_ids_in_folder(folder_remote_id, since_unix)?
+            .into_iter()
+            .filter(|rid| !server_ids.contains(rid))
+            .collect();
+        self.apply_server_removals(&gone)
+    }
+
+    /// Removes messages the server reports gone from their folder (moved or deleted elsewhere), keeping those with a
+    /// local change still waiting to be pushed. Local copy only. Returns how many were removed.
+    pub fn apply_server_removals(&mut self, remote_ids: &[String]) -> Result<usize> {
+        if remote_ids.is_empty() {
+            return Ok(0);
+        }
         let pending: std::collections::HashSet<String> = self
             .db
             .list_pending_ops(100_000)?
             .into_iter()
             .filter_map(|op| op.message_remote_id)
             .collect();
-        let gone: Vec<String> = self
-            .db
-            .list_message_ids_in_folder(folder_remote_id, since_unix)?
-            .into_iter()
-            .filter(|rid| !server_ids.contains(rid) && !pending.contains(rid))
-            .collect();
+        let gone: Vec<String> = remote_ids.iter().filter(|rid| !pending.contains(*rid)).cloned().collect();
         if gone.is_empty() {
             return Ok(0);
         }

@@ -3224,6 +3224,46 @@ fn set_default_account(
     Ok(format!("Set '{}' as the default account.", acct.email))
 }
 
+/// Sets how much mail an account's local mirror keeps: `months` back (default 12), or the whole mailbox with 0. The next
+/// sync downloads what the new window adds; a shorter window removes the local messages older than it.
+#[tauri::command]
+fn set_account_sync_window(
+    account_id: String,
+    months: u16,
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<String, String> {
+    if months > 600 {
+        return Err("The sync window must be 0 (whole mailbox) to 600 months.".into());
+    }
+    let account = lock_recover(&state.settings)
+        .accounts
+        .iter()
+        .find(|a| a.id == account_id)
+        .cloned()
+        .ok_or_else(|| format!("Account '{account_id}' not found."))?;
+    if account.provider == AccountProvider::LocalPst {
+        return Err("Only email accounts have a sync window.".into());
+    }
+    // mount with the current window first, so the mirror sees the change (restarts its delta rounds, trims if shorter)
+    let sid = ensure_account_mounted(&state.stores, &state.config_files.mirrors_dir, &account)?;
+    let removed = sync_engine::MirrorHost::with_mirror(&RegistryMirrorHost { stores: &state.stores, store_id: sid }, |m| m.set_sync_months(months, now_unix_secs()))?
+        .map_err(|e| e.to_string())?;
+    {
+        let mut settings = lock_recover(&state.settings);
+        if let Some(a) = settings.accounts.iter_mut().find(|a| a.id == account_id) {
+            a.sync_months = months;
+        }
+        settings
+            .save_atomic(&state.config_files.settings)
+            .map_err(|e| e.to_string())?;
+    }
+    let _ = app.emit("accounts-updated", &account_id);
+    let what = if months == 0 { "the whole mailbox".to_string() } else { format!("the last {months} month(s)") };
+    let trimmed = if removed > 0 { format!("; {removed} older message(s) removed from this computer") } else { String::new() };
+    Ok(format!("'{}' now keeps {what} on this computer{trimmed}. The next Send/Receive downloads the rest.", account.email))
+}
+
 #[tauri::command]
 fn reorder_accounts(
     account_ids: Vec<String>,
@@ -7831,6 +7871,7 @@ fn main() {
             list_mounted_stores,
             list_data_files,
             set_default_account,
+            set_account_sync_window,
             reorder_accounts,
             create_new_pst,
             open_pst_by_path,

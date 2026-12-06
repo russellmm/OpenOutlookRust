@@ -145,7 +145,7 @@ mod tests {
                     filename: "huge.bin".into(),
                     mime: Some("application/octet-stream".into()),
                     content_id: None,
-                    data: vec![0u8; MAX_MIRROR_ATTACHMENT_BYTES + 1],
+                    data: vec![0u8; 30 * 1024 * 1024], // over the old 25 MB cap: a mirror keeps it
                     hidden: false,
                 },
             ],
@@ -195,10 +195,10 @@ mod tests {
         assert_eq!(pull1.imported, 2);
         assert_eq!(pull1.imported_unread_nids.len(), 2);
         assert_eq!(pull1.skipped_outside_window, 1);
-        assert_eq!(pull1.attachments_skipped_oversize, 1);
+        assert_eq!(pull1.attachments_skipped_oversize, 0);
         assert_eq!(mirror.sync_db().message_count().unwrap(), 2);
 
-        // Verify small attachment made it into PST and huge attachment was dropped
+        // Both attachments are kept, including the one over the old 25 MB cap
         let mapped1 = mirror
             .sync_db()
             .get_message_by_remote_id("rm-1")
@@ -207,8 +207,10 @@ mod tests {
         {
             let m = mirror.pst().open_message(mapped1.pst_nid).unwrap();
             let atts = m.attachments().unwrap();
-            assert_eq!(atts.len(), 1);
+            assert_eq!(atts.len(), 2);
             assert_eq!(atts[0].filename, "small.txt");
+            assert_eq!(atts[1].filename, "huge.bin");
+            assert_eq!(m.attachment_data(1).unwrap().len(), 30 * 1024 * 1024);
         }
 
         // Optimistic local mark-read + move rm-1 -> Archive, and delete rm-2
@@ -275,6 +277,57 @@ mod tests {
         )
         .expect("reopen mirror");
         assert_eq!(reopened.sync_db().message_count().unwrap(), 1);
+    }
+
+    #[test]
+    fn changing_the_window_restarts_delta_and_trims_older_mail() {
+        let tmp = TempDirGuard::new("window");
+        let now = now_secs();
+        let msg = |id: &str, received: i64| RemoteMirrorMessage {
+            remote_id: id.into(),
+            internet_message_id: Some(format!("<{id}@example.com>")),
+            etag: None,
+            subject: id.into(),
+            sender_name: "Bob".into(),
+            sender_email: "bob@example.com".into(),
+            body_text: Some("hello".into()),
+            body_html: None,
+            transport_headers: None,
+            sent_unix: received,
+            received_unix: received,
+            importance: 1,
+            is_read: true,
+            flag_status: FlagStatus::None,
+            size_bytes: 512,
+            recipients: Vec::new(),
+            attachments: Vec::new(),
+        };
+        {
+            // whole mailbox: a 3-year-old message is kept
+            let mut mirror =
+                AccountMirror::open_or_create(&tmp.0, "acct-w", "user@hotmail.com", "Hotmail", 0).unwrap();
+            mirror.ensure_folder_mapping("inbox-id", "Inbox", None, FolderRole::Inbox).unwrap();
+            let msgs = vec![msg("recent", now - 3600), msg("three-years", now - 3 * 365 * 86_400)];
+            let stats = mirror.apply_remote_messages("inbox-id", &msgs, true).unwrap();
+            assert_eq!(stats.imported, 2);
+            mirror.sync_db().set_folder_delta_token("inbox-id", Some("delta:https://x")).unwrap();
+
+            // down to 12 months: the old message leaves this computer, delta starts over
+            let removed = mirror.set_sync_months(12, now).unwrap();
+            assert_eq!(removed, 1);
+            assert!(mirror.sync_db().get_message_by_remote_id("three-years").unwrap().is_none());
+            assert!(mirror.sync_db().get_message_by_remote_id("recent").unwrap().is_some());
+            assert_eq!(mirror.sync_db().get_folder("inbox-id").unwrap().unwrap().delta_token, None);
+            assert_eq!(mirror.sync_months(), 12);
+            assert_eq!(mirror.set_sync_months(12, now).unwrap(), 0, "same window: nothing to do");
+            mirror.sync_db().set_folder_delta_token("inbox-id", Some("delta:https://y")).unwrap();
+            let (check, _) = mirror.check_pst().unwrap();
+            assert_eq!(check.problems, 0);
+        }
+        // reopened with another window (changed while closed): delta starts over, nothing removed
+        let mirror = AccountMirror::open_or_create(&tmp.0, "acct-w", "user@hotmail.com", "Hotmail", 0).unwrap();
+        assert_eq!(mirror.sync_db().get_folder("inbox-id").unwrap().unwrap().delta_token, None);
+        assert!(mirror.sync_db().get_message_by_remote_id("recent").unwrap().is_some());
     }
 
     #[test]

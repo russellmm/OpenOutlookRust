@@ -1,10 +1,10 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-05  
-**Current Version:** `v0.1.11 (Rev 34)`  
+**Current Version:** `v0.1.12 (Rev 35)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
-**Built Linux Package:** `dist/openoutlook-rust_0.1.11_amd64.deb` (7.1 MB, gitignored)  
+**Built Linux Package:** `dist/openoutlook-rust_0.1.12_amd64.deb` (7.1 MB, gitignored)  
 **Windows 11 Standalone Build:** `scripts/build-windows-docker.sh` → `dist/windows-x64/` (`OpenOutlook.exe` + `WebView2Loader.dll` + `openoutlook-oauth.json`)
 
 ---
@@ -44,7 +44,7 @@ The Docker build runs:
 5. `.deb` packaging to `dist/openoutlook-rust_0.1.8_amd64.deb`
 6. Automatic in-place upgrade via `scripts/install-linux-user.sh` → `~/.local/bin/openoutlook-desktop` + Apps menu shortcut
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `34`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `35`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -299,7 +299,14 @@ The Docker build runs:
 **Hotmail sync removes what left the server folder (`v0.1.11`, `Rev 34`, 2026-12-05):**
 - Bug (user): the Hotmail Inbox showed 26 messages and "Up to date" while Outlook on the web showed 3. Sync only added/updated (newest 150 Inbox / 50 per other folder); messages moved or deleted in another client stayed in the local mirror forever.
 - Fix: after all folders are pulled, `sync_microsoft_account` step 2b lists each folder's message IDs on the server (`GraphClient::list_folder_message_ids`, `$select=id`, from one day before the sync window) and calls `AccountMirror::reconcile_folder`, which removes local messages of that folder (within the window) the server no longer has, except those with pending local ops. Local copy only; no server op. Folders whose listing failed are skipped. Summary text shows "N removed". `SyncDb::list_message_ids_in_folder`. Test `reconcile_removes_only_messages_gone_from_the_server_folder`.
-- **Still not a full replica (user: the mirror PST must be a proper replication of the online mailbox):** page limits (150 Inbox / 50 per folder per sync), the 12-month window (`DEFAULT_SYNC_WINDOW_MONTHS`), attachments over 25 MB skipped (`MAX_MIRROR_ATTACHMENT_BYTES`), and Gmail pulls only the newest 100 Inbox messages with no removal handling. Planned: Graph `messages/delta` per folder (the `folders.delta_token` column exists, unused) and Gmail history API. Asked the user: whole mailbox or keep the 12-month window.
+- Superseded for Hotmail by the delta replica in `v0.1.12` (below); the reconcile now runs once per folder when its first delta round completes.
+
+**Hotmail mirror = replica of the mailbox within the window (`v0.1.12`, `Rev 35`, 2026-12-05):**
+- User: the mirror PST must be a proper replication of the online mailbox; keep the 12-month window by default, with an option for the whole mailbox.
+- `sync_microsoft_account` step 2 now runs a Graph delta round per folder (`sync_folder_delta_page`, `$filter=receivedDateTime ge` one day before the window's edge; no filter for "All"). The folder's state is stored in `folders.delta_token` as `next:<nextLink>` (round in progress, saved after every page, so a big first download resumes) or `delta:<deltaLink>` (done; later syncs fetch only changes). Max 20 pages (1,000 changes) per folder per sync (`MAX_DELTA_PAGES_PER_SYNC`); the summary says "first download continues in N folder(s)". `@removed` entries -> `AccountMirror::apply_server_removals` (keeps messages with pending ops). A failed request clears the folder's link (new round next sync). When a folder's first round completes, `reconcile_folder` clears leftovers from before.
+- `graph_full_message` (one helper replacing 4 copies): full message + every attachment; attachments not returned inline (large files, attached messages) come from `GraphClient::download_attachment` (`/attachments/{id}/$value`). The old "load older" path also stored no attachments; fixed. `MAX_MIRROR_ATTACHMENT_BYTES` is now the PST per-value limit (4 GiB) instead of 25 MB.
+- Window option: Account Settings -> Email, column "Mail to keep offline" (1/3/6/12/24 months, All). Command `set_account_sync_window` (mounts the mirror, `AccountMirror::set_sync_months`, saves `AccountConfig.sync_months`, then the UI starts a sync). Changing the window clears all delta tokens; a shorter window removes local messages older than it (local only, after a confirm). `open_or_create` also clears the tokens when the stored window differs. `SyncDb::clear_delta_tokens`, `list_message_ids_older_than`. Tests: `changing_the_window_restarts_delta_and_trims_older_mail`, mirror test keeps a 30 MB attachment.
+- Not yet tried against the live Hotmail account by me. Gmail is NOT yet a replica (newest 100 Inbox + 20/40 per label, one copy per message, Starred/Important skipped, no removals); waiting on the user's choice of how labels map to folders.
 
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).

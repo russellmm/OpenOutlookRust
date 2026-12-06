@@ -4869,7 +4869,7 @@ function renderAsEmailTable() {
   if (connectedAccounts.length === 0) {
     const tr = document.createElement("tr");
     const td = document.createElement("td");
-    td.colSpan = 2;
+    td.colSpan = 3;
     td.style.color = "var(--text-muted)";
     td.style.textAlign = "center";
     td.style.padding = "26px";
@@ -4904,8 +4904,45 @@ function renderAsEmailTable() {
     tdType.style.color = "var(--text-secondary)";
     tdType.textContent = accountTypeDisplay(acct.provider);
 
+    const tdWin = document.createElement("td");
+    const sel = document.createElement("select");
+    sel.className = "as-window-select";
+    sel.title = "How much mail this computer keeps a copy of";
+    const cur = Number(acct.sync_months ?? 12);
+    const opts = [[1, "1 month"], [3, "3 months"], [6, "6 months"], [12, "12 months"], [24, "24 months"], [0, "All"]];
+    if (!opts.some(([m]) => m === cur)) opts.push([cur, `${cur} months`]);
+    for (const [m, label] of opts) {
+      const o = document.createElement("option");
+      o.value = String(m);
+      o.textContent = label;
+      o.selected = m === cur;
+      sel.appendChild(o);
+    }
+    sel.addEventListener("click", (e) => e.stopPropagation());
+    sel.addEventListener("change", async () => {
+      const months = Number(sel.value);
+      const shrinks = months !== 0 && (cur === 0 || months < cur);
+      if (shrinks) {
+        if (!window.confirm(`Keep only the last ${months} month(s) of '${acct.email}' on this computer? Older messages are removed from this computer (they stay in the online mailbox).`)) {
+          sel.value = String(cur);
+          return;
+        }
+      }
+      try {
+        const msg = await invoke("set_account_sync_window", { accountId: acct.id, months });
+        log(msg, "ok");
+        await refreshAccountSettingsModalData();
+        triggerAccountSync(acct.id);
+      } catch (e) {
+        log(`Changing the offline window failed: ${e}`, "err");
+        sel.value = String(cur);
+      }
+    });
+    tdWin.appendChild(sel);
+
     tr.appendChild(tdName);
     tr.appendChild(tdType);
+    tr.appendChild(tdWin);
     tr.addEventListener("click", () => {
       asSelectedAccountId = acct.id;
       renderAsEmailTable();

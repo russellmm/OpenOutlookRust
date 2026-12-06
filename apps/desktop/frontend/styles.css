@@ -2887,6 +2887,18 @@ body.resizing-panes iframe {
   color: var(--text);
 }
 
+.as-window-select {
+  width: 100%;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--bg-surface);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+
 .as-name-cell {
   display: flex;
   align-items: center;
