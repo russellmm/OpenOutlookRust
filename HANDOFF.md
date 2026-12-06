@@ -1,10 +1,10 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-05  
-**Current Version:** `v0.1.13 (Rev 36)`  
+**Current Version:** `v0.1.14 (Rev 37)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
-**Built Linux Package:** `dist/openoutlook-rust_0.1.13_amd64.deb` (7.4 MB, gitignored)  
+**Built Linux Package:** `dist/openoutlook-rust_0.1.14_amd64.deb` (7.4 MB, gitignored)  
 **Windows 11 Standalone Build:** `scripts/build-windows-docker.sh` → `dist/windows-x64/` (`OpenOutlook.exe` + `WebView2Loader.dll` + `openoutlook-oauth.json`)
 
 ---
@@ -44,7 +44,7 @@ The Docker build runs:
 5. `.deb` packaging to `dist/openoutlook-rust_0.1.8_amd64.deb`
 6. Automatic in-place upgrade via `scripts/install-linux-user.sh` → `~/.local/bin/openoutlook-desktop` + Apps menu shortcut
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `36`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `37`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -315,6 +315,10 @@ The Docker build runs:
 - `gmail_full_message` now keeps attachments and inline pictures (`GmailMessage::attachment_parts`, small parts inline, others via `get_attachment`); before, Gmail mirrors stored no attachments. Test `gmail_attachment_parts_and_history_labels_parse`.
 - Ops: `gmail_push_op` (shared by the sync and the fast push) sends the base ID; a move adds the destination label and removes the copy's own label (from the suffix) and rebinds the row to `id|dest`. Quick Inbox / Sent refresh and "load older" download only messages not held yet, through `set_label_copies`. main.rs: cloud copy maps the new row `id|dest` for Gmail too; cross-account transfer downloads raw MIME by base ID and maps imported Gmail rows as `id|label`.
 - Not tried against the live Gmail account by me (no mock-server test of the full sync).
+
+**Links in message bodies open again (`v0.1.14`, `Rev 37`, 2026-12-05):**
+- Bug (user): clicking a link in an email did nothing. Cause: the body iframe was `sandbox=""` (no popups, no navigation) and the sanitizer gives links `target="_blank"`, so the click was silently dropped; nothing in the app caught it. Not the Trust Center (that only controls pictures).
+- Fix: `frontend/email-links.js` `wireEmailFrameLinks(frame, getStoreId)`, used by the reading pane (`main.js`) and the popout (`reader.js`). The frames are now `sandbox="allow-same-origin"` (still no scripts, so the body can't run code) so the app can listen to clicks inside: http/https go to `open_external_url` (default browser, Rust re-checks the scheme), mailto opens a new message to that address. Middle-click too. Each link gets a tooltip with its URL. Checked in a browser harness (web + mailto calls, frame not navigated, body script blocked); not clicked in the built app by me.
 
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).

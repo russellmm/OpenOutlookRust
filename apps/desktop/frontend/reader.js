@@ -18,6 +18,7 @@ const elAtts = document.getElementById("r-attachments");
 const elTrustBanner = document.getElementById("r-trust-banner");
 const elTrustText = document.getElementById("r-trust-text");
 const elFrame = document.getElementById("r-frame");
+wireEmailFrameLinks(elFrame, () => storeId);
 const elPlain = document.getElementById("r-plain");
 const elStatus = document.getElementById("r-status");
 const elPopup = document.getElementById("popup-menu");

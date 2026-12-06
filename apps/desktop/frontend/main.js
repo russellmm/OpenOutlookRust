@@ -18,6 +18,7 @@ const elLoadMoreBar = document.getElementById("load-more-bar");
 const elBtnLoadMore = document.getElementById("btn-load-more");
 const elReaderHeader = document.getElementById("reader-header");
 const elReaderFrame = document.getElementById("reader-frame");
+wireEmailFrameLinks(elReaderFrame, () => activeMsgStoreId || activeStoreId);
 const elReaderPlainText = document.getElementById("reader-plaintext");
 const elReaderPlaceholder = document.getElementById("reader-placeholder");
 
