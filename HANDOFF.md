@@ -1,10 +1,10 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-05  
-**Current Version:** `v0.1.14 (Rev 37)`  
+**Current Version:** `v0.1.15 (Rev 38)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
-**Built Linux Package:** `dist/openoutlook-rust_0.1.14_amd64.deb` (7.4 MB, gitignored)  
+**Built Linux Package:** `dist/openoutlook-rust_0.1.15_amd64.deb` (7.4 MB, gitignored)  
 **Windows 11 Standalone Build:** `scripts/build-windows-docker.sh` → `dist/windows-x64/` (`OpenOutlook.exe` + `WebView2Loader.dll` + `openoutlook-oauth.json`)
 
 ---
@@ -44,7 +44,7 @@ The Docker build runs:
 5. `.deb` packaging to `dist/openoutlook-rust_0.1.8_amd64.deb`
 6. Automatic in-place upgrade via `scripts/install-linux-user.sh` → `~/.local/bin/openoutlook-desktop` + Apps menu shortcut
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `37`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `38`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -319,6 +319,10 @@ The Docker build runs:
 **Links in message bodies open again (`v0.1.14`, `Rev 37`, 2026-12-05):**
 - Bug (user): clicking a link in an email did nothing. Cause: the body iframe was `sandbox=""` (no popups, no navigation) and the sanitizer gives links `target="_blank"`, so the click was silently dropped; nothing in the app caught it. Not the Trust Center (that only controls pictures).
 - Fix: `frontend/email-links.js` `wireEmailFrameLinks(frame, getStoreId)`, used by the reading pane (`main.js`) and the popout (`reader.js`). The frames are now `sandbox="allow-same-origin"` (still no scripts, so the body can't run code) so the app can listen to clicks inside: http/https go to `open_external_url` (default browser, Rust re-checks the scheme), mailto opens a new message to that address. Middle-click too. Each link gets a tooltip with its URL. Checked in a browser harness (web + mailto calls, frame not navigated, body script blocked); not clicked in the built app by me.
+
+**Phishing warning for hidden link destinations (`v0.1.15`, `Rev 38`, 2026-12-05):**
+- User reported a picture link that did nothing. The mail (fake "CanvasPrints Promo" from finfine.it.com, attachments inboxrules.txt / ATT00001.pdf) used relative random hrefs plus `<base href="http://…ms-teams.us.com/">`, so scanners don't see the real address. The sanitizer strips `<base>` and accepts only absolute http/https/mailto links, so those links stay dead (on purpose).
+- `oo_html::SanitizeStats.phishing_warning: Option<String>`: set when a `<base>` address would complete relative links (shows its host, or the cleaned-up text when it isn't a valid address), or when a link's text is a web address on another site than its href (`shown_link_host`, `same_site` allows subdomains). Shown as a red infobar (`#phish-bar`, popout `#r-phish-bar`) above the pictures bar. Test `hidden_and_deceptive_links_raise_a_phishing_warning`. Checked in the built app on the real email: bar shows "4 link(s) would lead to xn--_otq_giqzswn-vgb.ms-teams.us.com" and wraps cleanly.
 
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).

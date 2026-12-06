@@ -4004,6 +4004,7 @@ async fn read_message(
                 tracking_pixels_filtered: 0,
                 css_beacon_rules_filtered: 0,
                 scripts_stripped: 0,
+                phishing_warning: None,
             },
             remote_loaded: false,
             sender_trusted,

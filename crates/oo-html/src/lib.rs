@@ -70,6 +70,8 @@ pub struct SanitizeStats {
     pub tracking_pixels_filtered: usize,
     pub css_beacon_rules_filtered: usize,
     pub scripts_stripped: usize,
+    /// Set when the message hides where its links go (a phishing sign): a sentence for the reader's warning bar.
+    pub phishing_warning: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -302,6 +304,37 @@ fn allowed_css_props() -> &'static HashSet<String> {
         }
         props
     })
+}
+
+/// Host of an http(s) link, lower-case, without a leading `www.`.
+fn link_host(url: &str) -> Option<String> {
+    let u = Url::parse(url).ok()?;
+    if !matches!(u.scheme(), "http" | "https") {
+        return None;
+    }
+    let h = u.host_str()?.to_ascii_lowercase();
+    Some(h.strip_prefix("www.").map(str::to_string).unwrap_or(h))
+}
+
+/// Host a link's visible text claims, when the text is itself a web address (`https://…`, `www.…`).
+fn shown_link_host(text: &str) -> Option<String> {
+    let t = text.trim();
+    if t.contains(char::is_whitespace) {
+        return None;
+    }
+    let lower = t.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        link_host(t)
+    } else if lower.starts_with("www.") {
+        link_host(&format!("https://{t}"))
+    } else {
+        None
+    }
+}
+
+/// Same site: equal hosts, or one a subdomain of the other (`mail.example.com` / `example.com`).
+fn same_site(a: &str, b: &str) -> bool {
+    a == b || a.ends_with(&format!(".{b}")) || b.ends_with(&format!(".{a}"))
 }
 
 pub fn try_parse_link(value: &str) -> Option<String> {
@@ -785,6 +818,7 @@ impl<'a> ImageTable<'a> {
                 tracking_pixels_filtered: 0,
                 css_beacon_rules_filtered: 0,
                 scripts_stripped: 0,
+                phishing_warning: None,
             },
         }
     }
@@ -863,6 +897,25 @@ pub fn sanitize_email_html(
 
     let doc = kuchikiki::parse_html().one(html);
     let mut table = ImageTable::new(image_url_prefix, cid_images, remote_images);
+    // A <base> address silently completes relative links; senders use it to hide where links go.
+    // (shown as its host, or as the cleaned-up text when it isn't a valid address, as in real phishing mail)
+    let base_host = doc
+        .select_first("base[href]")
+        .ok()
+        .and_then(|b| b.attributes.borrow().get("href").map(str::to_string))
+        .and_then(|raw| {
+            try_parse_link(&raw).and_then(|u| link_host(&u)).or_else(|| {
+                let clean: String = raw
+                    .trim()
+                    .chars()
+                    .filter(|c| !c.is_control() && *c != '\u{FFFD}')
+                    .take(80)
+                    .collect();
+                (!clean.is_empty()).then_some(clean)
+            })
+        });
+    let mut hidden_links = 0usize;
+    let mut deceptive: Option<(String, String)> = None;
 
     // Collect all nodes first so we can mutate/remove safely.
     let nodes: Vec<NodeRef> = doc.descendants().collect();
@@ -961,6 +1014,19 @@ pub fn sanitize_email_html(
         } else {
             None
         };
+        if tag_name == "a" {
+            let raw = el.attributes.borrow().get("href").map(|h| h.trim().to_string()).unwrap_or_default();
+            if approved_link.is_none() && base_host.is_some() && !raw.is_empty() && !raw.starts_with('#') {
+                hidden_links += 1;
+            }
+            if let (Some(actual), None) = (approved_link.as_deref().and_then(link_host), &deceptive) {
+                if let Some(shown) = shown_link_host(&node.text_contents()) {
+                    if !same_site(&shown, &actual) {
+                        deceptive = Some((shown, actual));
+                    }
+                }
+            }
+        }
 
         let img_hidden = if tag_name == "img" {
             is_hidden_image(el)
@@ -1158,6 +1224,18 @@ pub fn sanitize_email_html(
         serialized
     } else {
         format!("<!doctype html>{serialized}")
+    };
+
+    table.stats.phishing_warning = if let (Some(host), true) = (&base_host, hidden_links > 0) {
+        Some(format!(
+            "This message hides where its links go ({hidden_links} link(s) would lead to {host}). It may be a phishing              message: don't click its links or open its attachments unless you trust the sender."
+        ))
+    } else {
+        deceptive.map(|(shown, actual)| {
+            format!(
+                "A link in this message shows {shown} but leads to {actual}. It may be a phishing message: don't click                  its links unless you trust the sender."
+            )
+        })
     };
 
     Ok(SanitizedDocument {
@@ -1446,6 +1524,36 @@ mod tests {
         // Only the real 400x300 remote photo counts as a blocked external image; tracking pixel & beacons do not!
         assert_eq!(doc.external_sources.len(), 1);
         assert_eq!(doc.external_sources[0].value, "https://cdn.example.com/photo.jpg");
+    }
+
+    #[test]
+    fn hidden_and_deceptive_links_raise_a_phishing_warning() {
+        let run = |html: &str| {
+            sanitize_email_html(html, &HashMap::new(), &HashMap::new(), "oo-img://localhost/msg/1/", "oo-img://localhost")
+                .expect("sanitize")
+                .stats
+                .phishing_warning
+        };
+        // the trick seen in a real phishing mail: a broken <base> address completes random relative links
+        let w = run(
+            "<html><head><base href=\" http://\u{FFFD}_otq_giqzswn.ms-teams.us.com/\"></head><body>\
+             <a href=\"adijkepdxxuqfgbb\"><img src=\"https://cdn.example.com/a.png\"></a>\
+             <a href=\"https://www.easycanvasprints.com/privacy\">Privacy</a></body></html>",
+        )
+        .expect("base trick flagged");
+        assert!(w.contains("1 link(s) would lead to http://_otq_giqzswn.ms-teams.us.com/"), "{w}");
+        // valid <base>: shown as its host
+        let w = run("<base href=\"https://evil.example.net/x/\"><a href=\"go\">Go</a>").unwrap();
+        assert!(w.contains("lead to evil.example.net"), "{w}");
+        // the text shows one address, the link goes elsewhere
+        let w = run("<a href=\"https://login.evil.example.net/\">https://www.paypal.com/signin</a>").unwrap();
+        assert!(w.contains("shows paypal.com but leads to login.evil.example.net"), "{w}");
+        // ordinary mail stays quiet: same site, subdomains, plain words, in-page anchors
+        assert_eq!(
+            run("<a href=\"https://mail.example.com/x\">www.example.com</a> <a href=\"https://a.com\">Click here</a> \
+                 <a href=\"#top\">Top</a>"),
+            None
+        );
     }
 
     #[test]

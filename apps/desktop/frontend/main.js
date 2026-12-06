@@ -2040,6 +2040,10 @@ async function openMessage(storeId, msgNid, loadExternal) {
       elHdrAtts.classList.add("hidden");
     }
 
+    const phish = document.getElementById("phish-bar");
+    document.getElementById("phish-text").textContent = msg.stats?.phishing_warning || "";
+    phish.classList.toggle("hidden", !msg.stats?.phishing_warning);
+
     const blockedCount = msg.stats?.remote_images_blocked || 0;
     if (blockedCount > 0 && !msg.remote_loaded) {
       elTrustText.textContent = `To help protect your privacy, ${blockedCount} external image(s) were blocked.`;

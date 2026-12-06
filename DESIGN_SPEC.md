@@ -1,6 +1,6 @@
 # OpenOutlookRust — Comprehensive Design Specification
 
-**Version:** `v0.1.14` (`Rev 37`)  
+**Version:** `v0.1.15` (`Rev 38`)  
 **Stack:** Rust (2021) · Statically Linked C11 `openpst` · Tauri v2 (`WebKitGTK` on Linux / `WebView2` on Windows) · Vanilla HTML/CSS/ES2022 Frontend  
 **License:** MIT  
 

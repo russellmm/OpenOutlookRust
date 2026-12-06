@@ -137,6 +137,10 @@ async function loadMessage(loadExternal) {
       elAtts.classList.add("hidden");
     }
 
+    const phish = document.getElementById("r-phish-bar");
+    document.getElementById("r-phish-text").textContent = msg.stats?.phishing_warning || "";
+    phish.classList.toggle("hidden", !msg.stats?.phishing_warning);
+
     const blocked = msg.stats?.remote_images_blocked || 0;
     if (blocked > 0 && !msg.remote_loaded) {
       elTrustText.textContent = `To help protect your privacy, ${blocked} external image(s) were blocked.`;
