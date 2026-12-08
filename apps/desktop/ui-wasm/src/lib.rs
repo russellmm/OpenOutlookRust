@@ -1,0 +1,26 @@
+//! Shared Leptos (CSR) Rust-WASM UI entrypoints for OpenOutlookRust.
+//!
+//! All migrated windows and views compile into a single `.wasm` bundle so the
+//! Leptos runtime overhead is paid only once across the entire application.
+
+mod people;
+mod reader;
+mod reminders;
+mod tauri;
+
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub fn mount_reminders() {
+    reminders::mount_reminders();
+}
+
+#[wasm_bindgen]
+pub fn mount_reader() {
+    reader::mount_reader();
+}
+
+#[wasm_bindgen]
+pub fn mount_people() {
+    people::mount_people();
+}

@@ -122,7 +122,7 @@ pub struct JunkOptionsBundle {
     log_path: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct SpamCheckHit {
     nid: u32,
     sender: String,
@@ -133,11 +133,16 @@ pub struct SpamCheckHit {
     rules: Vec<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct SpamCheckResult {
     enabled: bool,
     scanned: usize,
     hits: Vec<SpamCheckHit>,
+}
+
+pub(crate) struct CachedSpamCheck {
+    pub at: std::time::Instant,
+    pub result: SpamCheckResult,
 }
 
 #[derive(Debug, Serialize)]
@@ -600,35 +605,30 @@ pub async fn run_inbox_spam_check(
             });
         }
     }
+    let role_lower = folder_role.to_ascii_lowercase();
+    let cache_key = format!("{sid}:{folder_nid}:{role_lower}");
     if !is_force {
-        let throttle_key = format!("{sid}:{folder_nid}");
-        let mut times = lock_recover(&state.last_spam_check_at);
-        let now = std::time::Instant::now();
-        if let Some(prev) = times.get(&throttle_key) {
-            if now.duration_since(*prev) < Duration::from_secs(30) {
-                return Ok(SpamCheckResult {
-                    enabled: false,
-                    scanned: 0,
-                    hits: Vec::new(),
-                });
+        let cache = lock_recover(&state.spam_check_cache);
+        if let Some(entry) = cache.get(&cache_key) {
+            if entry.at.elapsed() < Duration::from_secs(30) {
+                return Ok(entry.result.clone());
             }
         }
-        times.insert(throttle_key, now);
     }
 
     let engine = state.junk_engine();
     let contacts = state.contact_email_set();
     let exceptions = lock_recover(&state.spam_check_state).clone();
     let stores_arc = Arc::clone(&state.stores);
-    let role_lower = folder_role.to_ascii_lowercase();
+    let sid_bg = sid.clone();
 
-    tauri::async_runtime::spawn_blocking(move || -> Result<SpamCheckResult, String> {
+    let result = tauri::async_runtime::spawn_blocking(move || -> Result<SpamCheckResult, String> {
         // Phase 1: briefly lock `stores_arc` only to grab the folder's top 200 NIDs & own address.
         let (own_email_owned, mut rows) = {
             let reg = lock_recover(&stores_arc);
             let entry = reg
                 .mounted
-                .get(&sid)
+                .get(&sid_bg)
                 .ok_or_else(|| "Store not found".to_string())?;
             let own = store_own_email(entry).map(str::to_string);
             let rows = entry
@@ -674,7 +674,7 @@ pub async fn run_inbox_spam_check(
             let mut batch = Vec::with_capacity(chunk.len());
             {
                 let reg = lock_recover(&stores_arc);
-                let Some(entry) = reg.mounted.get(&sid) else {
+                let Some(entry) = reg.mounted.get(&sid_bg) else {
                     break;
                 };
                 let pst = entry.store.pst();
@@ -683,7 +683,7 @@ pub async fn run_inbox_spam_check(
                         continue;
                     };
                     let internet_id = msg.str_prop(0x1035).unwrap_or_default();
-                    let exc_key = spam_exception_key(&sid, row.nid, &internet_id);
+                    let exc_key = spam_exception_key(&sid_bg, row.nid, &internet_id);
                     if role_lower == "junk" {
                         if exceptions.is_keep_in_junk(&exc_key) {
                             continue;
@@ -785,7 +785,16 @@ pub async fn run_inbox_spam_check(
         })
     })
     .await
-    .map_err(|e| format!("Inbox spam check failed: {e}"))?
+    .map_err(|e| format!("Inbox spam check failed: {e}"))??;
+
+    lock_recover(&state.spam_check_cache).insert(
+        cache_key,
+        CachedSpamCheck {
+            at: std::time::Instant::now(),
+            result: result.clone(),
+        },
+    );
+    Ok(result)
 }
 
 #[tauri::command]
@@ -814,8 +823,12 @@ pub fn record_spam_check_exception(
     } else {
         sc.set_not_spam(&key, is_exception);
     }
-    sc.save_atomic(&state.config_files.inbox_spam_check)
-        .map_err(|e| e.to_string())
+    let res = sc
+        .save_atomic(&state.config_files.inbox_spam_check)
+        .map_err(|e| e.to_string());
+    drop(sc);
+    lock_recover(&state.spam_check_cache).clear();
+    res
 }
 
 #[tauri::command]

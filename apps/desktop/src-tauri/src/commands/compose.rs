@@ -574,8 +574,7 @@ pub fn load_draft_for_compose(
     let bcc = msg.bcc();
     let subject = msg.subject();
     let (raw_html, cid_map) = extract_sanitizable_body(&msg);
-    let safe_fragment = sanitize_compose_html(&raw_html, &cid_map, ComposeSanitizeMode::ForEditor)
-        .map_err(|e| e.to_string())?;
+    let safe_fragment = sanitize_for_compose_editor(&raw_html, &cid_map, &state)?;
     let attachments = extract_regular_attachments_for_compose(&resolved_sid, msg_nid, &msg);
 
     Ok(DraftComposeData {
@@ -670,8 +669,7 @@ pub fn load_reply_forward_data(
     };
 
     let (raw_html, cid_map) = extract_sanitizable_body(&msg);
-    let quoted_body = sanitize_compose_html(&raw_html, &cid_map, ComposeSanitizeMode::ForEditor)
-        .map_err(|e| e.to_string())?;
+    let quoted_body = sanitize_for_compose_editor(&raw_html, &cid_map, &state)?;
 
     let from_disp = escape_html(&if sender_email.is_empty() {
         sender_name
@@ -711,6 +709,35 @@ pub fn load_reply_forward_data(
         server_draft_id: None,
         attachments,
     })
+}
+
+fn sanitize_for_compose_editor(
+    raw_html: &str,
+    cid_map: &HashMap<String, Vec<u8>>,
+    state: &AppState,
+) -> Result<String, String> {
+    let token = generate_random_token();
+    let prefix = format!("{}/msg/{token}/", image_scheme_origin());
+    let sanitized = sanitize_compose_html_for_editor(raw_html, cid_map, &prefix)
+        .map_err(|e| e.to_string())?;
+    if !sanitized.remote_urls.is_empty() {
+        let pixel_budget = oo_html::DecodedPixelBudget::new(oo_html::MAXIMUM_MESSAGE_PIXELS);
+        let mut slots = Vec::with_capacity(sanitized.remote_urls.len());
+        for url in sanitized.remote_urls {
+            if let Some(Ok(cached)) = state.remote_img_cache.get_cached(&url) {
+                if pixel_budget.try_reserve(cached.preview_pixels()) {
+                    slots.push(CachedSlot::Ready {
+                        mime_type: cached.mime_type,
+                        bytes: cached.bytes,
+                    });
+                    continue;
+                }
+            }
+            slots.push(CachedSlot::PendingRemote { url });
+        }
+        lock_recover(&state.image_cache).insert_slots(token, slots, pixel_budget);
+    }
+    Ok(sanitized.html)
 }
 
 pub fn extract_sanitizable_body(msg: &openpst_rs::Message<'_>) -> (String, HashMap<String, Vec<u8>>) {

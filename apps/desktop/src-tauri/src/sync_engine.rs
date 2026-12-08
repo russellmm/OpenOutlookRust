@@ -575,7 +575,7 @@ pub async fn sync_microsoft_account(
                                 .and_then(|imid| {
                                     mirror
                                         .sync_db()
-                                        .get_message_by_internet_message_id(imid)
+                                        .find_movable_by_internet_message_id(imid, &folder.id)
                                         .ok()
                                         .flatten()
                                 })
@@ -1815,7 +1815,7 @@ pub async fn refresh_inbox_remote(
                                 .and_then(|imid| {
                                     mirror
                                         .sync_db()
-                                        .get_message_by_internet_message_id(imid)
+                                        .find_movable_by_internet_message_id(imid, &folder.remote_id)
                                         .ok()
                                         .flatten()
                                 })

@@ -699,39 +699,8 @@
         </div>
       </section>
 
-      <!-- CLASSIC MICROSOFT OUTLOOK PEOPLE / CONTACTS VIEW -->
-      <section id="view-people" class="ppl-workspace hidden">
-        <!-- 1. LEFT: MY CONTACTS FOLDERS -->
-        <aside class="ppl-folder-pane">
-          <div class="ppl-pane-header">My Contacts</div>
-          <select id="ppl-account-select" class="cal-account-select" title="Select Microsoft account"></select>
-          <div id="ppl-folders-list" class="ppl-folders-list"></div>
-        </aside>
-
-        <!-- 2. VERTICAL A-Z QUICK-JUMP BAR -->
-        <div id="ppl-alpha-bar" class="ppl-alpha-bar" aria-label="Alphabetical quick jump"></div>
-
-        <!-- 3. CONTACT LIST (PEOPLE VIEW) OR FULL SORTABLE TABLE (LIST VIEW) -->
-        <section id="ppl-list-pane" class="ppl-list-pane">
-          <div class="ppl-search-bar">
-            <input id="ppl-search" type="search" placeholder="Search People…" autocomplete="off">
-            <span id="ppl-count-badge" class="ppl-count-badge">0</span>
-          </div>
-          <div id="ppl-list-body" class="ppl-list-body">
-            <div class="empty-state">Sign in to a Microsoft account in <strong>File → Account Information</strong> to view People.</div>
-          </div>
-        </section>
-
-        <!-- 4. RIGHT: CLASSIC OUTLOOK CONTACT DETAILS CARD -->
-        <section id="ppl-detail-pane" class="ppl-detail-pane">
-          <div id="ppl-detail-body" class="ppl-detail-body">
-            <div class="ppl-detail-empty">
-              <svg class="ic" style="width:44px;height:44px;opacity:0.3;" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-              <div>Select a contact to view details</div>
-            </div>
-          </div>
-        </section>
-      </section>
+      <!-- CLASSIC MICROSOFT OUTLOOK PEOPLE / CONTACTS VIEW (mounted by oo-ui-wasm) -->
+      <section id="view-people" class="ppl-workspace hidden"></section>
     </div>
   </div>
 
@@ -2218,78 +2187,9 @@
     </div>
   </div>
 
-  <!-- PHASE E: CONTACT EDITOR MODAL -->
-  <div id="contact-editor-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ppl-ed-title">
-    <div class="modal-card ppl-ed-card">
-      <div class="modal-header">
-        <div class="about-title" id="ppl-ed-title">New Contact</div>
-        <button id="btn-ppl-ed-x" class="search-icon-btn" title="Close (Esc)">✕</button>
-      </div>
-      <div class="modal-body cal-ed-body">
-        <div class="cal-ed-row cal-ed-two-col">
-          <div class="cal-ed-sub">
-            <label for="ppl-ed-given">First name</label>
-            <input id="ppl-ed-given" type="text" placeholder="First name" autocomplete="off">
-          </div>
-          <div class="cal-ed-sub">
-            <label for="ppl-ed-surname">Last name</label>
-            <input id="ppl-ed-surname" type="text" placeholder="Last name" autocomplete="off">
-          </div>
-        </div>
-        <div class="cal-ed-row">
-          <label for="ppl-ed-display">Display as</label>
-          <input id="ppl-ed-display" type="text" placeholder="Full display name" autocomplete="off">
-        </div>
-        <div class="cal-ed-row cal-ed-two-col">
-          <div class="cal-ed-sub">
-            <label for="ppl-ed-company">Company</label>
-            <input id="ppl-ed-company" type="text" placeholder="Company" autocomplete="off">
-          </div>
-          <div class="cal-ed-sub">
-            <label for="ppl-ed-title-inp">Job title</label>
-            <input id="ppl-ed-title-inp" type="text" placeholder="Job title" autocomplete="off">
-          </div>
-        </div>
-        <div class="cal-ed-row">
-          <label for="ppl-ed-email1">E-mail</label>
-          <input id="ppl-ed-email1" type="email" placeholder="name@example.com" autocomplete="off">
-        </div>
-        <div class="cal-ed-row">
-          <label for="ppl-ed-email2">E-mail 2</label>
-          <input id="ppl-ed-email2" type="email" placeholder="Optional secondary email" autocomplete="off">
-        </div>
-        <div class="cal-ed-row cal-ed-three-col">
-          <div class="cal-ed-sub">
-            <label for="ppl-ed-mobile">Mobile</label>
-            <input id="ppl-ed-mobile" type="tel" placeholder="Mobile phone" autocomplete="off">
-          </div>
-          <div class="cal-ed-sub">
-            <label for="ppl-ed-business">Business</label>
-            <input id="ppl-ed-business" type="tel" placeholder="Business phone" autocomplete="off">
-          </div>
-          <div class="cal-ed-sub">
-            <label for="ppl-ed-home">Home</label>
-            <input id="ppl-ed-home" type="tel" placeholder="Home phone" autocomplete="off">
-          </div>
-        </div>
-        <div class="cal-ed-notes-wrap">
-          <label for="ppl-ed-notes">Notes</label>
-          <textarea id="ppl-ed-notes" rows="4" placeholder="Contact notes…"></textarea>
-        </div>
-        <div id="ppl-ed-error" class="cal-ed-error hidden"></div>
-      </div>
-      <div class="modal-footer">
-        <button id="btn-ppl-ed-delete" class="btn btn-danger hidden" type="button">Delete</button>
-        <span style="flex:1;"></span>
-        <button id="btn-ppl-ed-save" class="btn btn-primary" type="button" style="min-width:110px;">Save &amp; Close</button>
-        <button id="btn-ppl-ed-cancel" class="btn" type="button" style="min-width:82px;">Cancel</button>
-      </div>
-    </div>
-  </div>
-
   <script src="email-links.js"></script>
   <script src="main.js"></script>
   <script src="calendar.js"></script>
-  <script src="people.js"></script>
+  <script type="module" src="wasm/boot-people.js"></script>
 </body>
 </html>

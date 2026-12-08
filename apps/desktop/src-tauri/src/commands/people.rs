@@ -196,3 +196,44 @@ pub async fn get_contact_photo(
     lock_recover(&state.contact_photos).insert(cache_key, data_url.clone());
     Ok(data_url)
 }
+
+#[tauri::command]
+pub async fn upload_contact_photo(
+    account_id: Option<String>,
+    contact_id: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    if contact_id.trim().is_empty() {
+        return Err("Save the contact first before setting a photo.".into());
+    }
+    let trimmed_path = path.trim();
+    if trimmed_path.is_empty() {
+        return Err("No photo file selected.".into());
+    }
+    let bytes = std::fs::read(trimmed_path)
+        .map_err(|e| format!("Failed reading photo file: {e}"))?;
+    if bytes.is_empty() || bytes.len() > 4 * 1024 * 1024 {
+        return Err("Contact photo must be 4 MB or smaller.".into());
+    }
+    let info = validate_image(&bytes)
+        .map_err(|e| format!("Unsupported or invalid image file: {e}"))?;
+    if !matches!(info.mime_type, "image/jpeg" | "image/png" | "image/gif") {
+        return Err(format!(
+            "Microsoft Graph requires JPEG, PNG, or GIF for contact photos (got {}).",
+            info.mime_type
+        ));
+    }
+    let (account, token) = get_microsoft_account_and_token(&state, account_id.as_deref()).await?;
+    let graph = GraphClient::new().map_err(|e| e.to_string())?;
+    graph
+        .upload_contact_photo(&token, &contact_id, info.mime_type, &bytes)
+        .await
+        .map_err(|e| format!("Failed uploading contact photo: {e}"))?;
+
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
+    let data_url = format!("data:{};base64,{b64}", info.mime_type);
+    let cache_key = format!("{}|{contact_id}", account.id);
+    lock_recover(&state.contact_photos).insert(cache_key, Some(data_url.clone()));
+    Ok(data_url)
+}

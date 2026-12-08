@@ -4,18 +4,18 @@ This document tracks the systematic migration of business logic, state managemen
 
 ---
 
-## Frontend Inventory & Progress (v0.1.21 / Rev 44)
+## Frontend Inventory & Progress (v0.1.22 / Rev 45)
 
 | File | Baseline Lines (KB) | Current Lines (KB) | Delta | Status |
 |---|---:|---:|---:|---|
-| `apps/desktop/frontend/calendar.js` | 1,079 (40.3 KB) | 802 (28.5 KB) | -277 (-25.7%) | Migrated to `oo-domain::calendar_view` + `UiState` |
-| `apps/desktop/frontend/main.js` | 6,503 (253.7 KB) | 6,238 (240.2 KB) | -265 (-4.1%) | Migrated to Rust message cache, `UiState`, `display`, `oo-junk`, declarative `data-opt`, non-blocking reader |
+| `apps/desktop/frontend/calendar.js` | 1,079 (40.3 KB) | 802 (28.5 KB) | -277 (-25.7%) | Migrated to `oo-domain::calendar_view` + `UiState` (next WASM target) |
+| `apps/desktop/frontend/main.js` | 6,503 (253.7 KB) | 6,285 (241.6 KB) | -218 (-3.4%) | Migrated to Rust message cache, `UiState`, `display`, `oo-junk`, declarative `data-opt`, non-blocking reader, multi-store Delete fix |
 | `apps/desktop/frontend/compose.js` | 1,859 (62.2 KB) | 1,710 (56.8 KB) | -149 (-8.0%) | Migrated to `oo-domain::recipients` + `oo-html::compose` + `UiState` |
-| `apps/desktop/frontend/people.js` | 751 (28.1 KB) | 669 (24.8 KB) | -82 (-10.9%) | Migrated to `oo-domain::contacts_view`, Rust photo batcher + `UiState` |
-| `apps/desktop/frontend/reminders.js` | 231 (7.0 KB) | 186 (5.6 KB) | -45 (-19.5%) | Migrated to `get_reminders_view` + `UiState` |
-| `apps/desktop/frontend/reader.js` | 217 (8.0 KB) | 208 (7.9 KB) | -9 (-4.1%) | Migrated to `RenderedMessage` display fields + `UiState` |
-| `apps/desktop/frontend/email-links.js` | 46 (1.9 KB) | 46 (1.9 KB) | 0 | Thin DOM iframe click bridge (remains in JS) |
-| **Total** | **10,686 (401.2 KB)** | **9,859 (365.7 KB)** | **-827 (-35.5 KB)** | **Phases 1–3 + reading-pane speed overhaul complete; 0 `localStorage` calls remain** |
+| `apps/desktop/frontend/people.js` *(deleted)* | 751 (28.1 KB) | 2 (0.09 KB) (`boot-people.js`) | -749 (-99.7%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/people.rs`)** |
+| `apps/desktop/frontend/reminders.js` *(deleted)* | 231 (7.0 KB) | 2 (0.09 KB) (`boot-reminders.js`) | -229 (-99.1%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/reminders.rs`)** |
+| `apps/desktop/frontend/reader.js` *(deleted)* | 217 (8.0 KB) | 2 (0.09 KB) (`boot-reader.js`) | -215 (-99.1%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/reader.rs`)** |
+| `apps/desktop/frontend/email-links.js` | 46 (1.9 KB) | 46 (1.9 KB) | 0 | Thin DOM iframe click bridge (still used by `main.js`; replaced in Rust for `reader.html`) |
+| **Total (handwritten JS)** | **10,686 (401.2 KB)** | **8,849 (329.1 KB)** | **-1,837 (-72.1 KB)** | **Phases 1–3 + Shared Rust-WASM UI (Reminders, Reader, People) complete; 0 `localStorage` calls remain** |
 
 ### Backend Module Split (`apps/desktop/src-tauri/src/`)
 
@@ -96,10 +96,25 @@ Prior migration completed before this plan:
 - [x] **3.2 Declarative Options form binding (`data-opt` / `data-tc-opt`)**
   - Annotated all 80 File → Options & Trust Center controls in `apps/desktop/frontend/index.html` with `data-opt` / `data-tc-opt` attributes verified 1:1 against `crates/oo-domain/src/settings.rs`.
   - Replaced 211 lines of manual field-by-field mapping in `applyOutlookOptionsToUI` / `collectOutlookOptionsFromUI` (`main.js`) with a 48-line schema-driven binder (-163 lines).
-- [ ] **3.3 (Optional future evaluation) Rust-WASM UI (`Leptos` / `Dioxus`)**
-  - Only pursue if near-zero JS is desired after Phases 1–3.
-  - Pilot first on `reminders.html` / `reader.html` to benchmark binary size and Docker cross-compile impact before touching `main.js`.
-  - **Not recommended:** Replacing Tauri WebView with a pure native Rust GUI (`iced`/`egui`/`gpui`), because rich HTML email rendering and WYSIWYG HTML compose still require a real browser engine (`wry`/WebView2/WebKitGTK).
+- [x] **3.3 Rust-WASM UI Pilot (`Leptos` 0.7 CSR on `reminders.html`)**
+  - Built standalone crate `apps/desktop/wasm-reminders` (excluded from native workspace targets) using `leptos = { version = "0.7", features = ["csr"] }` + typed `window.__TAURI__` bindings (`src/tauri.rs`).
+  - Replaced `apps/desktop/frontend/reminders.js` (186 lines) with compiled WASM output in `apps/desktop/frontend/wasm/reminders/` (`oo_reminders_wasm_bg.wasm` + auto-generated `oo_reminders_wasm.js` + 2-line `boot.js`) and added `'wasm-unsafe-eval'` to `script-src` in `tauri.conf.json` (zero `eval()`, zero inline scripts; reading-pane iframe remains sandboxed without scripts).
+  - Added reproducible build helpers `scripts/build-wasm-reminders.ps1` and `scripts/build-wasm-reminders.sh`.
+  - **Pilot Benchmarks:**
+    - Stripped release `.wasm` size: **284,478 bytes (278 KB)** (`--remove-name-section --remove-producers-section`, 0 warnings) + `41,091` bytes generated `wasm-bindgen` glue + `51` bytes `boot.js`.
+    - Net `openoutlook-desktop.exe` size impact (brotli-embedded by Tauri): **`+98,304` bytes (`+96 KB` / `+0.40%`)** (`24,592,896` → `24,691,200` bytes).
+    - Cold WASM release build: `2m 07s`; **true incremental release rebuild (`opt-level = "z"`, full LTO): `3.18s`**.
+    - **Not recommended:** Replacing Tauri WebView with a pure native Rust GUI (`iced`/`egui`/`gpui`), because rich HTML email rendering and WYSIWYG HTML compose still require a real browser engine (`wry`/WebView2/WebKitGTK).
+
+### Phase 4 — Shared Rust-WASM UI Migration (`apps/desktop/ui-wasm`)
+
+- [x] **4.1 Consolidate into shared `oo-ui-wasm` crate + migrate `reader.html` & `people.js`**
+  - Upgraded `apps/desktop/wasm-reminders` into a single shared Leptos 0.7 CSR crate (`apps/desktop/ui-wasm`) exporting `mount_reminders()`, `mount_reader()`, and `mount_people()` from one `.wasm` binary (`apps/desktop/frontend/wasm/oo_ui_wasm_bg.wasm`), with unified build scripts `scripts/build-wasm-ui.{ps1,sh}`.
+  - Deleted `apps/desktop/frontend/reader.js` (208 lines) and `apps/desktop/frontend/people.js` (669 lines), plus replaced `email-links.js` inside `reader.html` with pure Rust `tauri::wire_email_frame_links`.
+  - **Benchmarks:** Combined `.wasm` for all 3 modules is `700,816` bytes (`684 KB` raw) + `53,127` bytes generated glue; adding **both Reader and People** grew the brotli-embedded `openoutlook-desktop.exe` by only **`+68 KB`** (`24,750,592` → `24,820,224` bytes).
+- [ ] **4.2 Migrate Calendar workspace (`calendar.js`, 802 lines) into `oo-ui-wasm`**
+- [ ] **4.3 Migrate Compose window (`compose.js`, 1,710 lines) into `oo-ui-wasm`** (keeping tiny `contenteditable` WYSIWYG interop shim)
+- [ ] **4.4 Migrate Main Mail shell & dialogs (`main.js`, 6,285 lines) into `oo-ui-wasm`**
 
 ---
 
@@ -117,3 +132,14 @@ Prior migration completed before this plan:
   - Added single-pass progressive sanitization (`oo_html::sanitize_email_html_progressive` + `ServedImageSlot`), upgraded `oo-img` to `register_asynchronous_uri_scheme_protocol` for non-blocking per-image streaming, and added a pooled `PublicOnlyDnsResolver` HTTP/2 client + 64 MB LRU `RemoteImageCache` in `remote_img.rs`.
   - Added epoch-invalidated `RenderedMessageCache`, moved `html_to_text`/sanitization/junk evaluation outside `state.stores`, converted `set_message_state` to `async`, added fast `openpst_rs::Pst::unread_nids` for `reconcile_tray_indicator`, chunked `run_inbox_spam_check` and periodic `scheduler.rs` junk scans, and removed the `readInFlight` click stall + O(N) DOM highlight in `main.js`.
   - Verified with `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings), unit test suites passing, and built/mirrored Windows release `openoutlook-desktop.exe` (24,592,896 bytes) to `C:\my_programs\OpenOutlookRust\openoutlook-desktop.exe`.
+- **2026-12-08 — Phase 3.3 Rust-WASM Pilot (`reminders.html` → Leptos 0.7 CSR):**
+  - Created `apps/desktop/wasm-reminders` (`src/lib.rs`, `src/tauri.rs`), removed `apps/desktop/frontend/reminders.js` (-186 lines; cumulative **-1,011 lines / -41.0 KB** of handwritten JS), updated `reminders.html` + `tauri.conf.json` (`'wasm-unsafe-eval'`), and added `scripts/build-wasm-reminders.{ps1,sh}`.
+  - Verified `cargo clippy --target wasm32-unknown-unknown -- -D warnings` (0 warnings), `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings), and full Windows release build (`openoutlook-desktop.exe`: `24,691,200` bytes, **+96 KB** net delta).
+- **2026-12-08 — Phase 4.1 Shared `oo-ui-wasm` Crate (Reminders + Reader + People) & Reminder/Junk Fixes:**
+  - Fixed Reminders auto-popup (separate `popup_shown_reminder_keys` + dedicated `sync_lock`-free reminder poller) and auto-close when snoozing/dismissing the last reminder, plus fixed Junk Email cross-account Delete routing and 30s `spam_check_cache` consistency.
+  - Consolidated into one shared `apps/desktop/ui-wasm` crate (`reminders.rs`, `reader.rs`, `people.rs`, `tauri.rs`), deleted `reader.js` (208 lines) and `people.js` (669 lines) (**-1,837 lines / -72.1 KB** cumulative handwritten JS removed), added `scripts/build-wasm-ui.{ps1,sh}`, passed `clippy -- -D warnings` across WASM and all 11 native crates, and built/mirrored `openoutlook-desktop.exe` (`24,820,224` bytes, **+68 KB** for Reader + People combined).
+- **2026-12-08 — `v0.1.22 (Rev 45)` Sync/Forward/Contact Photo Fixes:**
+  - Fixed self-sent email Inbox mirroring (`SyncDb::find_movable_by_internet_message_id` never cross-matches `SentItems` vs Inbox; unit test `self_sent_email_keeps_both_sent_and_inbox_copies`).
+  - Added Reply/Forward remote `https://` image preservation (`sanitize_compose_html_for_editor` via SSRF-safe `oo-img://` proxy + `data-oo-remote-src` restore on send; unit test `compose_forward_preserves_remote_images_via_proxy_and_restores_on_send`).
+  - Added Contact Photo upload (`GraphClient::upload_contact_photo`, `commands::people::upload_contact_photo`, and **📷 Photo** / **📷 Change Photo…** UI in `apps/desktop/ui-wasm/src/people.rs`).
+  - Verified 0 warnings across `oo-ui-wasm` and all 11 workspace crates, 52/52 unit tests passing, and built/mirrored `openoutlook-desktop.exe` (`24,878,592` bytes).

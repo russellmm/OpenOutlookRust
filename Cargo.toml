@@ -1,5 +1,6 @@
 [workspace]
 resolver = "2"
+exclude = ["apps/desktop/ui-wasm"]
 members = [
     "crates/openpst-text",
     "crates/openpst-rs",
@@ -15,7 +16,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.21"
+version = "0.1.22"
 edition = "2021"
 license = "MIT"
 

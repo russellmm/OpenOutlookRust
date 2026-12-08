@@ -48,7 +48,8 @@ use oo_html::{
     ComposeSanitizeMode, DecodedPixelBudget, HtmlImageSource, MAXIMUM_HTML_LENGTH,
     MAXIMUM_IMAGE_BYTES, MAXIMUM_IMAGE_SOURCES, SanitizeStats, ServedImageSlot,
     plain_text_to_safe_html, prepare_outgoing_compose_html, sanitize_compose_html,
-    sanitize_email_html_progressive, try_parse_link, validate_image,
+    sanitize_compose_html_for_editor, sanitize_email_html_progressive, try_parse_link,
+    validate_image,
 };
 use oo_junk::{
     InboxSpamCheckState, JunkAction, JunkCleanerConfig, JunkEngine, JunkKeywords, JunkLists,
@@ -628,8 +629,9 @@ struct AppState {
     reminders_state: Mutex<RemindersStateStore>,
     ui_state: Mutex<UiState>,
     active_messages: Mutex<ActiveMessageCache>,
-    last_spam_check_at: Mutex<HashMap<String, std::time::Instant>>,
+    spam_check_cache: Mutex<HashMap<String, commands::junk::CachedSpamCheck>>,
     active_reminders: Mutex<Vec<ReminderItem>>,
+    popup_shown_reminder_keys: Mutex<BTreeSet<String>>,
     contact_photos: Mutex<HashMap<String, Option<String>>>,
     calendar_events: Mutex<Vec<CalendarEvent>>,
     contacts: Mutex<Vec<ContactItem>>,
@@ -689,8 +691,9 @@ impl AppState {
             reminders_state: Mutex::new(reminders_state),
             ui_state: Mutex::new(ui_state),
             active_messages: Mutex::new(ActiveMessageCache::default()),
-            last_spam_check_at: Mutex::new(HashMap::new()),
+            spam_check_cache: Mutex::new(HashMap::new()),
             active_reminders: Mutex::new(Vec::new()),
+            popup_shown_reminder_keys: Mutex::new(BTreeSet::new()),
             contact_photos: Mutex::new(HashMap::new()),
             calendar_events: Mutex::new(Vec::new()),
             contacts: Mutex::new(Vec::new()),
@@ -705,6 +708,7 @@ impl AppState {
     fn bump_render_epoch(&self) {
         self.render_epoch.fetch_add(1, Ordering::Relaxed);
         lock_recover(&self.rendered_cache).clear();
+        lock_recover(&self.spam_check_cache).clear();
     }
 
     fn junk_engine(&self) -> JunkEngine {
@@ -1208,6 +1212,7 @@ fn main() {
             commands::people::save_contact,
             commands::people::delete_contact,
             commands::people::get_contact_photo,
+            commands::people::upload_contact_photo,
             // Junk Cleaner, Lists & Trust Center
             commands::junk::get_junk_summary,
             commands::junk::get_junk_options,

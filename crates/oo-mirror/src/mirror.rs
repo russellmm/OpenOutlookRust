@@ -408,7 +408,7 @@ impl AccountMirror {
                 {
                     Some(imid) => self
                         .db
-                        .get_message_by_internet_message_id(imid)?
+                        .find_movable_by_internet_message_id(imid, folder_remote_id)?
                         .map(|m| (m, true)),
                     None => None,
                 },

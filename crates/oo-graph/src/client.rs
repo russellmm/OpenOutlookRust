@@ -1228,6 +1228,40 @@ impl GraphClient {
         }
         Ok(Some((mime, bytes)))
     }
+
+    /// Uploads/replaces a contact's avatar photo (`PUT /me/contacts/{id}/photo/$value`).
+    pub async fn upload_contact_photo(
+        &self,
+        token: &str,
+        contact_id: &str,
+        mime_type: &str,
+        bytes: &[u8],
+    ) -> Result<()> {
+        if bytes.is_empty() || bytes.len() > 4 * 1024 * 1024 {
+            return Err(GraphError::InvalidArgument(
+                "Contact photo must be between 1 byte and 4 MB".into(),
+            ));
+        }
+        let cid = encode_path_segment(contact_id);
+        let url = self.url(&format!("me/contacts/{cid}/photo/$value"));
+        let resp = self
+            .http
+            .put(&url)
+            .header(AUTHORIZATION, format!("Bearer {token}"))
+            .header(CONTENT_TYPE, mime_type)
+            .body(bytes.to_vec())
+            .send()
+            .await?;
+        let status = resp.status();
+        if !status.is_success() {
+            let body = resp.text().await.unwrap_or_default();
+            return Err(GraphError::Api {
+                status: status.as_u16(),
+                message: body.chars().take(300).collect(),
+            });
+        }
+        Ok(())
+    }
 }
 
 fn build_calendar_event_json(input: &GraphCalendarEventUpsert) -> Value {

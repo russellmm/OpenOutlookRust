@@ -1,4 +1,5 @@
 /target
+/apps/desktop/ui-wasm/target
 /dist
 **/*.rs.bk
 *.pst

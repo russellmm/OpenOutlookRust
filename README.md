@@ -8,7 +8,7 @@
 
 ---
 
-## Highlights (`v0.1.21 / Rev 44`)
+## Highlights (`v0.1.22 / Rev 45`)
 
 ### Mail, Tray/Dock Notifications & Multi-Store Management
 - **Microsoft 365 / Outlook.com / Hotmail (Graph API)** and **Google Gmail (REST API)** offline mirrors (`<email>.pst` + SQLite WAL `.sync`) that replicate the online mailbox within a chosen window (**Mail to keep offline**: 1–24 months or All, default 12; Graph delta per folder, Gmail history with one copy per label like Outlook), mounted simultaneously alongside read-only-by-default `.pst`/`.ost` archives (with opt-in editing for Unicode-512 `.pst` files).
@@ -24,9 +24,9 @@
 - **OS Credential Vault:** OAuth 2.0 PKCE tokens stored strictly in Linux Secret Service (`oo7`) or Windows Credential Manager (`advapi32` with chunking).
 
 ### WYSIWYG Compose, Calendar, Reminders & People
-- **4-Tab Classic Compose Window:** Single-spaced HTML/Plain Text editor, inline clipboard image paste & resize (`25%–100%`), file attachments (Graph `createUploadSession` > 3 MiB, Gmail 25 MB MIME, Forward attachment preservation), recipient autocomplete, **Select Names: Contacts**, and **Check Names (`Ctrl+K`)**.
-- **Classic Outlook Calendar & Popout Reminders:** Contextual Calendar ribbon, dual mini-month calendars, My Calendars sidebar, Month / Week / Work Week / Day / Next 7 Days views with work-hours shading & live current-time line, Graph Appointment/Meeting CRUD, background `reminderView` poller, persistent `openoutlook-rust-reminders-state.json`, and always-on-top **Reminders** popout window (Dismiss / Snooze / Dismiss All / Open Item).
-- **Classic Outlook People (Contacts):** Contextual People ribbon, My Contacts folder tree, vertical A–Z jump bar, People Card vs sortable List table view, lazy-loaded Graph contact photos with initials fallback, quick **Send Email** & **Meeting** actions, and live Graph Contact CRUD.
+- **4-Tab Classic Compose Window:** Single-spaced HTML/Plain Text editor, inline clipboard image paste & resize (`25%–100%`), remote `https://` image preservation on Reply/Forward via SSRF-safe `oo-img://` editor preview (tracking pixels stripped), file attachments (Graph `createUploadSession` > 3 MiB, Gmail 25 MB MIME, Forward attachment preservation), recipient autocomplete, **Select Names: Contacts**, and **Check Names (`Ctrl+K`)**.
+- **Classic Outlook Calendar & Popout Reminders (Leptos Rust-WASM):** Contextual Calendar ribbon, dual mini-month calendars, My Calendars sidebar, Month / Week / Work Week / Day / Next 7 Days views with work-hours shading & live current-time line, Graph Appointment/Meeting CRUD, dedicated `sync_lock`-free background `reminderView` poller with auto-popup & auto-close on empty, persistent `openoutlook-rust-reminders-state.json`, and always-on-top **Reminders** popout window (Dismiss / Snooze / Dismiss All / Open Item).
+- **Classic Outlook People / Contacts (Leptos Rust-WASM):** Contextual People ribbon, My Contacts folder tree, vertical A–Z jump bar, People Card vs sortable List table view, lazy-loaded Graph contact photos with initials fallback + **Photo Upload** (`PUT /me/contacts/{id}/photo/$value`), quick **Send Email** & **Meeting** actions, and live Graph Contact CRUD.
 
 ---
 
@@ -42,7 +42,7 @@
 - `crates/oo-mirror/` — Offline PST + SQLite WAL mirror engine.
 - `crates/oo-html/` — HTML5 sanitizer, Trust Center validator, dark-mode CSS filter, CSP generator, and compose HTML/plain-text/CID extraction (`compose.rs`).
 - `crates/oo-junk/` — 19-rule Hotmail Junk Cleaner & Inbox Cleaner engine, Safe/Blocked list mutators.
-- `apps/desktop/` — Modular Tauri v2 desktop host (`src-tauri/src/commands/*`) & thin zero-bundler vanilla frontend (`frontend/`).
+- `apps/desktop/` — Modular Tauri v2 desktop host (`src-tauri/src/commands/*`), shared Leptos 0.7 Rust-WASM UI crate (`ui-wasm/` powering Reminders, Popout Reader, and People), and thin zero-bundler frontend (`frontend/`).
 
 ---
 

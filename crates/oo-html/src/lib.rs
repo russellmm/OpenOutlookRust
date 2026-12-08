@@ -1388,11 +1388,47 @@ fn sanitize_email_html_inner(
 ///   - In `ForStorage` mode: validated `cid:` references are preserved as `cid:<id>`, raw `blob:` /
 ///     untrusted `src` attributes are stripped, and a full `<!doctype html><html><body>...</body></html>`
 ///     document is returned.
+#[derive(Debug, Clone)]
+pub struct SanitizedComposeEditorHtml {
+    pub html: String,
+    pub remote_urls: Vec<String>,
+}
+
+/// Sanitizes HTML for the Compose editor (`ForEditor` fragment) or for storage/sending
+/// (`ForStorage` full HTML document). Preserves safe inline `cid:` / `data:image/` images
+/// and (in `ForStorage`) safe `http(s):` remote image URLs while stripping tracking pixels.
 pub fn sanitize_compose_html(
     html: &str,
     cid_images: &HashMap<String, Vec<u8>>,
     mode: ComposeSanitizeMode,
 ) -> Result<String, SanitizeError> {
+    let (out, _) = sanitize_compose_html_inner(html, cid_images, mode, None)?;
+    Ok(out)
+}
+
+/// Sanitizes HTML for the Compose editor, proxying safe remote `http(s):` image URLs
+/// through `{remote_url_prefix}{index}` (preserving the original URL in `data-oo-remote-src`
+/// so sending restores it) while keeping strict CSP and filtering tracking pixels.
+pub fn sanitize_compose_html_for_editor(
+    html: &str,
+    cid_images: &HashMap<String, Vec<u8>>,
+    remote_url_prefix: &str,
+) -> Result<SanitizedComposeEditorHtml, SanitizeError> {
+    let (html, remote_urls) = sanitize_compose_html_inner(
+        html,
+        cid_images,
+        ComposeSanitizeMode::ForEditor,
+        Some(remote_url_prefix),
+    )?;
+    Ok(SanitizedComposeEditorHtml { html, remote_urls })
+}
+
+fn sanitize_compose_html_inner(
+    html: &str,
+    cid_images: &HashMap<String, Vec<u8>>,
+    mode: ComposeSanitizeMode,
+    remote_url_prefix: Option<&str>,
+) -> Result<(String, Vec<String>), SanitizeError> {
     if html.len() > MAXIMUM_HTML_LENGTH {
         return Err(SanitizeError::TooLarge);
     }
@@ -1402,6 +1438,7 @@ pub fn sanitize_compose_html(
     let tags = allowed_tags();
     let attrs_ok = allowed_attrs();
     let mut img_count = 0usize;
+    let mut remote_urls: Vec<String> = Vec::new();
 
     for node in nodes {
         if matches!(node.data(), NodeData::Comment(_)) {
@@ -1466,10 +1503,17 @@ pub fn sanitize_compose_html(
             None
         };
         let raw_img_src = if tag_name == "img" {
-            el.attributes.borrow().get("src").map(str::to_string)
+            let attrs = el.attributes.borrow();
+            attrs
+                .get("data-oo-remote-src")
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| attrs.get("src"))
+                .map(str::to_string)
         } else {
             None
         };
+        let img_is_tracker_or_hidden =
+            tag_name == "img" && (is_tracking_pixel(el) || is_hidden_image(el));
         let raw_style = el.attributes.borrow().get("style").map(str::to_string);
 
         // Apply strict attribute allowlist (strips src, href, background, all on* handlers, etc.)
@@ -1532,6 +1576,27 @@ pub fn sanitize_compose_html(
                                     .insert("src", format!("data:{};base64,{b64}", info.mime_type));
                             }
                         }
+                    } else if !img_is_tracker_or_hidden
+                        && (lower.starts_with("https://") || lower.starts_with("http://"))
+                    {
+                        if let Some(source) = try_parse_image_source(trimmed, "compose img") {
+                            if source.kind == ImageSourceKind::Remote {
+                                img_count += 1;
+                                match (mode, remote_url_prefix) {
+                                    (ComposeSanitizeMode::ForEditor, Some(prefix)) => {
+                                        let slot_idx = remote_urls.len();
+                                        remote_urls.push(source.value.clone());
+                                        let mut attrs = el.attributes.borrow_mut();
+                                        attrs.insert("src", format!("{prefix}{slot_idx}"));
+                                        attrs.insert("data-oo-remote-src", source.value);
+                                    }
+                                    (ComposeSanitizeMode::ForStorage, _) => {
+                                        el.attributes.borrow_mut().insert("src", source.value);
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1561,17 +1626,18 @@ pub fn sanitize_compose_html(
                     }
                 }
             }
-            Ok(String::from_utf8_lossy(&out_bytes).into_owned())
+            Ok((String::from_utf8_lossy(&out_bytes).into_owned(), remote_urls))
         }
         ComposeSanitizeMode::ForStorage => {
             let mut out_bytes = Vec::new();
             doc.serialize(&mut out_bytes).expect("serialize HTML5");
             let serialized = String::from_utf8_lossy(&out_bytes).into_owned();
-            if serialized.to_ascii_lowercase().starts_with("<!doctype") {
-                Ok(serialized)
+            let final_html = if serialized.to_ascii_lowercase().starts_with("<!doctype") {
+                serialized
             } else {
-                Ok(format!("<!doctype html>{serialized}"))
-            }
+                format!("<!doctype html>{serialized}")
+            };
+            Ok((final_html, remote_urls))
         }
     }
 }
@@ -1909,5 +1975,38 @@ mod tests {
         assert!(allowed.html.contains("http://oo-img.localhost/msg/tok/1"));
         assert!(!allowed.html.contains("https://cdn.example.com"));
         assert!(!allowed.html.contains("https://tracker.example.com"));
+    }
+
+    #[test]
+    fn compose_forward_preserves_remote_images_via_proxy_and_restores_on_send() {
+        let html = r#"<html><body>
+            <p>Newsletter</p>
+            <img src="https://cdn.example.com/hero.jpg" width="600" height="300">
+            <img src="https://tracker.example.com/px.gif" width="1" height="1">
+        </body></html>"#;
+
+        let ed = sanitize_compose_html_for_editor(
+            html,
+            &HashMap::new(),
+            "http://oo-img.localhost/msg/abc/",
+        )
+        .expect("editor sanitize");
+        assert_eq!(ed.remote_urls, vec!["https://cdn.example.com/hero.jpg"]);
+        assert!(ed.html.contains("http://oo-img.localhost/msg/abc/0"));
+        assert!(ed.html.contains("data-oo-remote-src=\"https://cdn.example.com/hero.jpg\""));
+        assert!(!ed.html.contains("tracker.example.com"));
+
+        let prepared = prepare_outgoing_compose_html(&ed.html, 12345);
+        assert!(prepared.html.contains("src=\"https://cdn.example.com/hero.jpg\""));
+        assert!(!prepared.html.contains("data-oo-remote-src"));
+        assert!(!prepared.html.contains("oo-img.localhost"));
+
+        let stored = sanitize_compose_html(
+            &prepared.html,
+            &HashMap::new(),
+            ComposeSanitizeMode::ForStorage,
+        )
+        .expect("storage sanitize");
+        assert!(stored.contains("src=\"https://cdn.example.com/hero.jpg\""));
     }
 }

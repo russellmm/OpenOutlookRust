@@ -209,12 +209,20 @@ pub fn prepare_outgoing_compose_html(raw_html: &str, seed_ms: u64) -> PreparedCo
         }
     }
 
-    // Rewrite inline data:image/...;base64,... images into cid: references
+    // Restore proxied remote images and rewrite inline data:image/...;base64,... images into cid: references
     let mut inline_images = Vec::new();
     let mut idx = 0usize;
     if let Ok(imgs) = body.select("img") {
         for img_node in imgs {
             let mut attrs = img_node.attributes.borrow_mut();
+            if let Some(remote) = attrs.remove("data-oo-remote-src") {
+                let trimmed = remote.value.trim();
+                let lower = trimmed.to_ascii_lowercase();
+                if lower.starts_with("https://") || lower.starts_with("http://") {
+                    attrs.insert("src", trimmed.to_string());
+                    continue;
+                }
+            }
             let src = attrs.get("src").unwrap_or("").trim().to_string();
             let Some(caps) = data_img_re().captures(&src) else {
                 continue;

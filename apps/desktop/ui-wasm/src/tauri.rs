@@ -1,0 +1,497 @@
+//! Shared, typed Rust-WASM bindings to Tauri v2's global `window.__TAURI__` API,
+//! browser DOM helpers, email iframe link interception, and `window.OO` shell hooks.
+
+use js_sys::{Function, Object, Promise, Reflect};
+use leptos::task::spawn_local;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use wasm_bindgen::closure::Closure;
+use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::JsFuture;
+use web_sys::{Element, Event, HtmlIFrameElement, MouseEvent, Node};
+
+fn tauri_root() -> Result<JsValue, String> {
+    let win = web_sys::window().ok_or_else(|| "Missing browser window".to_string())?;
+    let tauri = Reflect::get(&win, &JsValue::from_str("__TAURI__"))
+        .map_err(|e| format!("Failed reading __TAURI__: {e:?}"))?;
+    if tauri.is_undefined() || tauri.is_null() {
+        return Err("window.__TAURI__ is not available".to_string());
+    }
+    Ok(tauri)
+}
+
+fn format_js_err(e: JsValue) -> String {
+    if let Some(s) = e.as_string() {
+        return s;
+    }
+    if let Ok(msg) = Reflect::get(&e, &JsValue::from_str("message")) {
+        if let Some(s) = msg.as_string() {
+            return s;
+        }
+    }
+    format!("{e:?}")
+}
+
+/// Invoke a Tauri command with no arguments.
+pub async fn invoke_no_args<R: DeserializeOwned>(cmd: &str) -> Result<R, String> {
+    let core = Reflect::get(&tauri_root()?, &JsValue::from_str("core"))
+        .map_err(|e| format!("Missing __TAURI__.core: {}", format_js_err(e)))?;
+    let invoke_fn = Reflect::get(&core, &JsValue::from_str("invoke"))
+        .map_err(|e| format!("Missing __TAURI__.core.invoke: {}", format_js_err(e)))?
+        .dyn_into::<Function>()
+        .map_err(|_| "__TAURI__.core.invoke is not a function".to_string())?;
+
+    let promise = invoke_fn
+        .call1(&core, &JsValue::from_str(cmd))
+        .map_err(format_js_err)?
+        .dyn_into::<Promise>()
+        .map_err(|_| format!("invoke({cmd}) did not return a Promise"))?;
+
+    let val = JsFuture::from(promise).await.map_err(format_js_err)?;
+    serde_wasm_bindgen::from_value(val).map_err(|e| format!("invoke({cmd}) decode error: {e}"))
+}
+
+/// Invoke a Tauri command with no arguments and discard its return value.
+pub async fn invoke_unit_no_args(cmd: &str) -> Result<(), String> {
+    let core = Reflect::get(&tauri_root()?, &JsValue::from_str("core"))
+        .map_err(|e| format!("Missing __TAURI__.core: {}", format_js_err(e)))?;
+    let invoke_fn = Reflect::get(&core, &JsValue::from_str("invoke"))
+        .map_err(|e| format!("Missing __TAURI__.core.invoke: {}", format_js_err(e)))?
+        .dyn_into::<Function>()
+        .map_err(|_| "__TAURI__.core.invoke is not a function".to_string())?;
+
+    let promise = invoke_fn
+        .call1(&core, &JsValue::from_str(cmd))
+        .map_err(format_js_err)?
+        .dyn_into::<Promise>()
+        .map_err(|_| format!("invoke({cmd}) did not return a Promise"))?;
+
+    JsFuture::from(promise).await.map_err(format_js_err)?;
+    Ok(())
+}
+
+/// Invoke a Tauri command with a serializable argument struct and deserialize its return value.
+pub async fn invoke<A: Serialize, R: DeserializeOwned>(cmd: &str, args: &A) -> Result<R, String> {
+    let core = Reflect::get(&tauri_root()?, &JsValue::from_str("core"))
+        .map_err(|e| format!("Missing __TAURI__.core: {}", format_js_err(e)))?;
+    let invoke_fn = Reflect::get(&core, &JsValue::from_str("invoke"))
+        .map_err(|e| format!("Missing __TAURI__.core.invoke: {}", format_js_err(e)))?
+        .dyn_into::<Function>()
+        .map_err(|_| "__TAURI__.core.invoke is not a function".to_string())?;
+
+    let js_args = serde_wasm_bindgen::to_value(args)
+        .map_err(|e| format!("invoke({cmd}) encode error: {e}"))?;
+    let promise = invoke_fn
+        .call2(&core, &JsValue::from_str(cmd), &js_args)
+        .map_err(format_js_err)?
+        .dyn_into::<Promise>()
+        .map_err(|_| format!("invoke({cmd}) did not return a Promise"))?;
+
+    let val = JsFuture::from(promise).await.map_err(format_js_err)?;
+    serde_wasm_bindgen::from_value(val).map_err(|e| format!("invoke({cmd}) decode error: {e}"))
+}
+
+/// Invoke a Tauri command whose return value is ignored.
+pub async fn invoke_unit<A: Serialize>(cmd: &str, args: &A) -> Result<(), String> {
+    let core = Reflect::get(&tauri_root()?, &JsValue::from_str("core"))
+        .map_err(|e| format!("Missing __TAURI__.core: {}", format_js_err(e)))?;
+    let invoke_fn = Reflect::get(&core, &JsValue::from_str("invoke"))
+        .map_err(|e| format!("Missing __TAURI__.core.invoke: {}", format_js_err(e)))?
+        .dyn_into::<Function>()
+        .map_err(|_| "__TAURI__.core.invoke is not a function".to_string())?;
+
+    let js_args = serde_wasm_bindgen::to_value(args)
+        .map_err(|e| format!("invoke({cmd}) encode error: {e}"))?;
+    let promise = invoke_fn
+        .call2(&core, &JsValue::from_str(cmd), &js_args)
+        .map_err(format_js_err)?
+        .dyn_into::<Promise>()
+        .map_err(|_| format!("invoke({cmd}) did not return a Promise"))?;
+
+    JsFuture::from(promise).await.map_err(format_js_err)?;
+    Ok(())
+}
+
+/// Open a native Save File dialog via `window.__TAURI__.dialog.save`.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveDialogOptions<'a> {
+    pub default_path: &'a str,
+    pub title: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filters: Option<Vec<SaveDialogFilter<'a>>>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SaveDialogFilter<'a> {
+    pub name: &'a str,
+    pub extensions: Vec<&'a str>,
+}
+
+pub async fn dialog_save(opts: &SaveDialogOptions<'_>) -> Result<Option<String>, String> {
+    let dialog = Reflect::get(&tauri_root()?, &JsValue::from_str("dialog"))
+        .map_err(|e| format!("Missing __TAURI__.dialog: {}", format_js_err(e)))?;
+    let save_fn = Reflect::get(&dialog, &JsValue::from_str("save"))
+        .map_err(|e| format!("Missing __TAURI__.dialog.save: {}", format_js_err(e)))?
+        .dyn_into::<Function>()
+        .map_err(|_| "__TAURI__.dialog.save is not a function".to_string())?;
+
+    let js_opts =
+        serde_wasm_bindgen::to_value(opts).map_err(|e| format!("dialog.save encode: {e}"))?;
+    let promise = save_fn
+        .call1(&dialog, &js_opts)
+        .map_err(format_js_err)?
+        .dyn_into::<Promise>()
+        .map_err(|_| "dialog.save did not return a Promise".to_string())?;
+
+    let val = JsFuture::from(promise).await.map_err(format_js_err)?;
+    if val.is_null() || val.is_undefined() {
+        return Ok(None);
+    }
+    Ok(val.as_string())
+}
+
+/// Open a native single-file picker dialog via `window.__TAURI__.dialog.open`.
+#[derive(Debug, Serialize)]
+pub struct OpenDialogOptions<'a> {
+    pub title: &'a str,
+    pub multiple: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filters: Option<Vec<SaveDialogFilter<'a>>>,
+}
+
+pub async fn dialog_open_file(opts: &OpenDialogOptions<'_>) -> Result<Option<String>, String> {
+    let dialog = Reflect::get(&tauri_root()?, &JsValue::from_str("dialog"))
+        .map_err(|e| format!("Missing __TAURI__.dialog: {}", format_js_err(e)))?;
+    let open_fn = Reflect::get(&dialog, &JsValue::from_str("open"))
+        .map_err(|e| format!("Missing __TAURI__.dialog.open: {}", format_js_err(e)))?
+        .dyn_into::<Function>()
+        .map_err(|_| "__TAURI__.dialog.open is not a function".to_string())?;
+
+    let js_opts =
+        serde_wasm_bindgen::to_value(opts).map_err(|e| format!("dialog.open encode: {e}"))?;
+    let promise = open_fn
+        .call1(&dialog, &js_opts)
+        .map_err(format_js_err)?
+        .dyn_into::<Promise>()
+        .map_err(|_| "dialog.open did not return a Promise".to_string())?;
+
+    let val = JsFuture::from(promise).await.map_err(format_js_err)?;
+    if val.is_null() || val.is_undefined() {
+        return Ok(None);
+    }
+    Ok(val.as_string())
+}
+
+/// Subscribe to a Tauri backend event for the lifetime of this window.
+pub async fn listen_forever<F>(event_name: &str, mut handler: F) -> Result<(), String>
+where
+    F: FnMut(JsValue) + 'static,
+{
+    let event_ns = Reflect::get(&tauri_root()?, &JsValue::from_str("event"))
+        .map_err(|e| format!("Missing __TAURI__.event: {}", format_js_err(e)))?;
+    let listen_fn = Reflect::get(&event_ns, &JsValue::from_str("listen"))
+        .map_err(|e| format!("Missing __TAURI__.event.listen: {}", format_js_err(e)))?
+        .dyn_into::<Function>()
+        .map_err(|_| "__TAURI__.event.listen is not a function".to_string())?;
+
+    let cb = Closure::<dyn FnMut(JsValue)>::new(move |ev: JsValue| {
+        handler(ev);
+    });
+    let promise = listen_fn
+        .call2(
+            &event_ns,
+            &JsValue::from_str(event_name),
+            cb.as_ref().unchecked_ref(),
+        )
+        .map_err(format_js_err)?
+        .dyn_into::<Promise>()
+        .map_err(|_| format!("listen({event_name}) did not return a Promise"))?;
+
+    JsFuture::from(promise).await.map_err(format_js_err)?;
+    cb.forget();
+    Ok(())
+}
+
+/// Extract `.payload` from a Tauri event JS object and deserialize it.
+pub fn decode_event_payload<T: DeserializeOwned>(event_obj: &JsValue) -> Option<T> {
+    let payload = Reflect::get(event_obj, &JsValue::from_str("payload")).ok()?;
+    serde_wasm_bindgen::from_value(payload).ok()
+}
+
+// ==================== SHARED WINDOW / THEME / DIALOG HELPERS ====================
+
+#[derive(Debug, Clone, Deserialize)]
+struct UiStateTheme {
+    #[serde(default)]
+    theme: String,
+}
+
+pub fn apply_window_theme(theme: &str) {
+    if let Some(root) = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.document_element())
+    {
+        if theme == "dark" {
+            let _ = root.set_attribute("data-theme", "dark");
+        } else {
+            let _ = root.remove_attribute("data-theme");
+        }
+    }
+}
+
+pub fn init_theme_sync() {
+    spawn_local(async move {
+        if let Ok(st) = invoke_no_args::<UiStateTheme>("get_ui_state").await {
+            apply_window_theme(&st.theme);
+        }
+        let _ = listen_forever("ui-state-updated", |ev| {
+            if let Some(st) = decode_event_payload::<UiStateTheme>(&ev) {
+                apply_window_theme(&st.theme);
+            }
+        })
+        .await;
+    });
+}
+
+pub fn set_document_title(title: &str) {
+    if let Some(doc) = web_sys::window().and_then(|w| w.document()) {
+        doc.set_title(title);
+    }
+}
+
+pub fn confirm_dialog(message: &str) -> bool {
+    web_sys::window()
+        .and_then(|w| w.confirm_with_message(message).ok())
+        .unwrap_or(false)
+}
+
+pub fn close_window_graceful() {
+    spawn_local(async move {
+        if invoke_unit_no_args("close_compose_window").await.is_err() {
+            if let Some(w) = web_sys::window() {
+                let _ = w.close();
+            }
+        }
+    });
+}
+
+// ==================== SANDBOXED EMAIL IFRAME LINK BRIDGE ====================
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OpenComposeLinkArgs {
+    store_id: Option<String>,
+    draft_nid: Option<u32>,
+    mode: Option<String>,
+    source_nid: Option<u32>,
+    to_email: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct OpenExternalUrlArgs {
+    url: String,
+}
+
+fn follow_email_anchor(anchor: &Element, store_id: Option<String>) {
+    let url = anchor.get_attribute("href").unwrap_or_default();
+    let lower = url.to_ascii_lowercase();
+    if lower.starts_with("mailto:") {
+        let raw_to = url[7..].split('?').next().unwrap_or("");
+        let decoded = js_sys::decode_uri_component(raw_to)
+            .ok()
+            .and_then(|s| s.as_string())
+            .unwrap_or_else(|| raw_to.to_string());
+        let to_email = if decoded.is_empty() {
+            None
+        } else {
+            Some(decoded)
+        };
+        spawn_local(async move {
+            let _ = invoke_unit(
+                "open_compose_window",
+                &OpenComposeLinkArgs {
+                    store_id,
+                    draft_nid: None,
+                    mode: None,
+                    source_nid: None,
+                    to_email,
+                },
+            )
+            .await;
+        });
+    } else if lower.starts_with("http:") || lower.starts_with("https:") {
+        spawn_local(async move {
+            let _ = invoke_unit("open_external_url", &OpenExternalUrlArgs { url }).await;
+        });
+    }
+}
+
+/// Wire a sandboxed (`allow-same-origin`, no scripts) email `<iframe>` so link clicks
+/// open `http(s):` URLs in the OS browser and `mailto:` links in a Compose window.
+pub fn wire_email_frame_links(frame: &HtmlIFrameElement, store_id: Option<String>) {
+    let frame_clone = frame.clone();
+    let on_load = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+        let Some(doc) = frame_clone.content_document() else {
+            return;
+        };
+        if let Ok(nodes) = doc.query_selector_all("a[href]") {
+            for i in 0..nodes.length() {
+                if let Some(el) = nodes.item(i).and_then(|n| n.dyn_into::<Element>().ok()) {
+                    if el.get_attribute("title").unwrap_or_default().is_empty() {
+                        let url = el.get_attribute("href").unwrap_or_default();
+                        let tip = if url.to_ascii_lowercase().starts_with("mailto:") {
+                            url[7..].to_string()
+                        } else {
+                            format!("{url}\nClick to follow link")
+                        };
+                        let _ = el.set_attribute("title", &tip);
+                    }
+                }
+            }
+        }
+        let sid_for_click = store_id.clone();
+        let on_click = Closure::<dyn FnMut(MouseEvent)>::new(move |ev: MouseEvent| {
+            let Some(target) = ev.target() else {
+                return;
+            };
+            // Nodes inside the iframe belong to its own window; use Node::node_type rather than instanceof.
+            let anchor = target
+                .dyn_ref::<Node>()
+                .and_then(|n| {
+                    if n.node_type() == Node::ELEMENT_NODE {
+                        n.dyn_ref::<Element>().and_then(|e| e.closest("a[href]").ok().flatten())
+                    } else {
+                        n.parent_element()
+                            .and_then(|p| p.closest("a[href]").ok().flatten())
+                    }
+                });
+            let Some(a) = anchor else {
+                return;
+            };
+            ev.prevent_default();
+            if ev.type_() == "click" || ev.button() == 1 {
+                follow_email_anchor(&a, sid_for_click.clone());
+            }
+        });
+        let _ = doc.add_event_listener_with_callback_and_bool(
+            "click",
+            on_click.as_ref().unchecked_ref(),
+            true,
+        );
+        let _ = doc.add_event_listener_with_callback_and_bool(
+            "auxclick",
+            on_click.as_ref().unchecked_ref(),
+            true,
+        );
+        on_click.forget();
+    });
+    let _ = frame.add_event_listener_with_callback("load", on_load.as_ref().unchecked_ref());
+    on_load.forget();
+}
+
+// ==================== MAIN SHELL (`window.OO`) INTEROP ====================
+
+fn oo_obj() -> Option<JsValue> {
+    let win = web_sys::window()?;
+    let oo = Reflect::get(&win, &JsValue::from_str("OO")).ok()?;
+    if oo.is_undefined() || oo.is_null() {
+        None
+    } else {
+        Some(oo)
+    }
+}
+
+pub fn oo_set_status(msg: &str) {
+    if let Some(oo) = oo_obj() {
+        if let Ok(f) = Reflect::get(&oo, &JsValue::from_str("setStatus")) {
+            if let Ok(func) = f.dyn_into::<Function>() {
+                let _ = func.call1(&oo, &JsValue::from_str(msg));
+            }
+        }
+    }
+}
+
+pub fn oo_set_items_status(msg: &str) {
+    if let Some(oo) = oo_obj() {
+        if let Ok(f) = Reflect::get(&oo, &JsValue::from_str("setItemsStatus")) {
+            if let Ok(func) = f.dyn_into::<Function>() {
+                let _ = func.call1(&oo, &JsValue::from_str(msg));
+            }
+        }
+    }
+}
+
+pub fn oo_log(msg: &str, level: &str) {
+    if let Some(oo) = oo_obj() {
+        if let Ok(f) = Reflect::get(&oo, &JsValue::from_str("log")) {
+            if let Ok(func) = f.dyn_into::<Function>() {
+                let _ = func.call2(&oo, &JsValue::from_str(msg), &JsValue::from_str(level));
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct ConnectedAccountSummary {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub provider: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub display_name: String,
+}
+
+pub fn oo_get_connected_accounts() -> Vec<ConnectedAccountSummary> {
+    let Some(oo) = oo_obj() else {
+        return Vec::new();
+    };
+    let Ok(f) = Reflect::get(&oo, &JsValue::from_str("getConnectedAccounts")) else {
+        return Vec::new();
+    };
+    let Ok(func) = f.dyn_into::<Function>() else {
+        return Vec::new();
+    };
+    let Ok(val) = func.call0(&oo) else {
+        return Vec::new();
+    };
+    serde_wasm_bindgen::from_value(val).unwrap_or_default()
+}
+
+pub fn oo_open_compose_to(email: &str, account_id: Option<&str>) {
+    if let Some(oo) = oo_obj() {
+        if let Ok(f) = Reflect::get(&oo, &JsValue::from_str("openComposeTo")) {
+            if let Ok(func) = f.dyn_into::<Function>() {
+                let acct_js = account_id
+                    .map(JsValue::from_str)
+                    .unwrap_or(JsValue::NULL);
+                let _ = func.call2(&oo, &JsValue::from_str(email), &acct_js);
+            }
+        }
+    }
+}
+
+pub fn oo_open_new_meeting_with(email: &str) {
+    let Some(win) = web_sys::window() else {
+        return;
+    };
+    let Ok(cal) = Reflect::get(&win, &JsValue::from_str("OOCalendar")) else {
+        return;
+    };
+    if cal.is_undefined() || cal.is_null() {
+        return;
+    }
+    if let Ok(f) = Reflect::get(&cal, &JsValue::from_str("openNewMeetingWith")) {
+        if let Ok(func) = f.dyn_into::<Function>() {
+            let _ = func.call1(&cal, &JsValue::from_str(email));
+        }
+    }
+}
+
+pub fn register_window_object(name: &str, obj: &Object) {
+    if let Some(win) = web_sys::window() {
+        let _ = Reflect::set(&win, &JsValue::from_str(name), obj);
+    }
+}

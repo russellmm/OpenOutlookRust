@@ -6,6 +6,33 @@ pub fn spawn_background_sync_scheduler(app: AppHandle) {
     if std::env::var("OPENOUTLOOK_NO_MIRROR").as_deref() == Ok("1") {
         return;
     }
+    let rem_app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        // Dedicated Calendar Reminders poller independent of mailbox sync_lock so due reminders
+        // always pop up promptly (first check at ~8s, then every reminder_check_minutes).
+        tokio::time::sleep(Duration::from_secs(8)).await;
+        let mut last_poll: Option<std::time::Instant> = None;
+        loop {
+            if let Some(state) = rem_app.try_state::<AppState>() {
+                let (show_rem, interval_secs) = {
+                    let opts = &lock_recover(&state.settings).options;
+                    (
+                        opts.show_reminders,
+                        u64::from(opts.reminder_check_minutes.clamp(1, 60)) * 60,
+                    )
+                };
+                let due_now = last_poll
+                    .map(|t| t.elapsed() >= Duration::from_secs(interval_secs))
+                    .unwrap_or(true);
+                if show_rem && due_now {
+                    last_poll = Some(std::time::Instant::now());
+                    let _ = poll_reminders_inner(&rem_app, &state, true).await;
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+    });
+
     tauri::async_runtime::spawn(async move {
         let mut ticks: u64 = 0;
         let mut ticks_since_full_sync: u64 = 0;
@@ -198,19 +225,7 @@ pub fn spawn_background_sync_scheduler(app: AppHandle) {
                 let _ = app.emit("sync-status", "✓ Up to date");
             }
 
-            // Periodic Calendar Reminders poller (first check at ~12s, then every reminder_check_minutes)
-            {
-                let (show_rem, rem_interval_ticks) = {
-                    let opts = &lock_recover(&state.settings).options;
-                    (
-                        opts.show_reminders,
-                        u64::from(opts.reminder_check_minutes.max(1)) * 15,
-                    )
-                };
-                if show_rem && (ticks == 3 || (ticks > 3 && ticks.is_multiple_of(rem_interval_ticks))) {
-                    let _ = poll_reminders_inner(&app, &state, true).await;
-                }
-            }
+            // (Periodic Calendar Reminders poller runs in its own task above so mailbox sync never blocks popups.)
 
             // 5-minute background Safe/Blocked Senders enforcement (75 * 4s = 300s)
             if ticks > 0 && ticks.is_multiple_of(75) {

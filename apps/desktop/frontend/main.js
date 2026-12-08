@@ -493,7 +493,34 @@ function getEffectiveTargetNids() {
 }
 
 function getEffectiveTargetStoreId() {
+  if (checkedNids.size > 0) {
+    for (const nid of checkedNids) {
+      const row = activeMessages.find((r) => r.nid === nid);
+      const rowSid = row?._store_id || row?.store_id;
+      if (rowSid) return rowSid;
+    }
+    return activeStoreId || activeMsgStoreId;
+  }
   return activeMsgStoreId || activeStoreId;
+}
+
+function getEffectiveTargetsByStore() {
+  const byStore = new Map();
+  if (checkedNids.size > 0) {
+    for (const nid of checkedNids) {
+      const row = activeMessages.find((r) => r.nid === nid);
+      const sid = row?._store_id || row?.store_id || activeStoreId || activeMsgStoreId;
+      if (!sid) continue;
+      if (!byStore.has(sid)) byStore.set(sid, []);
+      byStore.get(sid).push(nid);
+    }
+    return byStore;
+  }
+  if (activeMsgNid !== null) {
+    const sid = activeMsgStoreId || activeStoreId;
+    if (sid) byStore.set(sid, [activeMsgNid]);
+  }
+  return byStore;
 }
 
 // ==================== SORTING & FILTERING ====================
@@ -2379,9 +2406,15 @@ async function deleteMessagesFor(sid, nids) {
   try {
     const res = await invoke("delete_messages", { storeId: sid, msgNids: nids, permanent: false });
     log(res.message, res.ok ? "ok" : "warn");
+    if (!res.ok) {
+      setStatus(res.message || "Delete skipped.");
+    }
     if (res.ok) {
-      checkedNids.clear();
-      spamHitNids.clear();
+      for (const nid of nids) {
+        checkedNids.delete(nid);
+        spamHitNids.delete(nid);
+        spamHitReasons.delete(nid);
+      }
       updateSpamInfoBar();
       await refreshStoresAndMessages();
       if (removedActive) {
@@ -2390,11 +2423,15 @@ async function deleteMessagesFor(sid, nids) {
     }
   } catch (e) {
     log(`Delete failed: ${e}`, "err");
+    setStatus(`Delete failed: ${e}`);
   }
 }
 
 async function deleteSelectedMessages() {
-  return deleteMessagesFor(getEffectiveTargetStoreId(), getEffectiveTargetNids());
+  const byStore = getEffectiveTargetsByStore();
+  for (const [sid, nids] of byStore.entries()) {
+    await deleteMessagesFor(sid, nids);
+  }
 }
 
 async function archiveMessagesFor(sid, nids) {
@@ -3410,7 +3447,17 @@ elChkSelectAll.addEventListener("change", () => {
   updateSpamInfoBar();
   renderMessageList();
 });
-document.getElementById("btn-spam-delete").addEventListener("click", deleteSelectedMessages);
+document.getElementById("btn-spam-delete").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  const nids = checkedNids.size > 0 ? Array.from(checkedNids) : Array.from(spamHitNids);
+  if (nids.length === 0 || !activeStoreId) return;
+  btn.disabled = true;
+  try {
+    await deleteMessagesFor(activeStoreId, nids);
+  } finally {
+    btn.disabled = false;
+  }
+});
 document.getElementById("btn-spam-primary")?.addEventListener("click", async () => {
   const nids = Array.from(checkedNids);
   if (nids.length === 0) return;

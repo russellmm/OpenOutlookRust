@@ -209,11 +209,25 @@ pub async fn delete_calendar_event(
         if active.len() != before {
             let snap = active.clone();
             drop(active);
+            {
+                let mut shown = lock_recover(&state.popup_shown_reminder_keys);
+                let prefix = format!("{}|{}|", account.id, event_id);
+                shown.retain(|k| !k.starts_with(&prefix));
+            }
             let _ = app.emit("reminders-updated", &snap);
+            if snap.is_empty() {
+                close_reminders_window_if_open(&app);
+            }
         }
     }
     let _ = app.emit("calendar-updated", &account.id);
     Ok(true)
+}
+
+pub fn close_reminders_window_if_open(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("reminders") {
+        let _ = win.close();
+    }
 }
 
 pub fn open_or_focus_reminders_window_sync(app: &AppHandle) -> Result<(), String> {
@@ -223,7 +237,7 @@ pub fn open_or_focus_reminders_window_sync(app: &AppHandle) -> Result<(), String
         let _ = win.set_focus();
         return Ok(());
     }
-    WebviewWindowBuilder::new(app, "reminders", WebviewUrl::App("reminders.html".into()))
+    let win = WebviewWindowBuilder::new(app, "reminders", WebviewUrl::App("reminders.html".into()))
         .title("Reminders — OpenOutlook")
         .inner_size(540.0, 430.0)
         .min_inner_size(440.0, 340.0)
@@ -231,6 +245,8 @@ pub fn open_or_focus_reminders_window_sync(app: &AppHandle) -> Result<(), String
         .always_on_top(true)
         .build()
         .map_err(|e| format!("Failed opening Reminders window: {e}"))?;
+    let _ = win.show();
+    let _ = win.set_focus();
     Ok(())
 }
 
@@ -298,17 +314,28 @@ pub async fn poll_reminders_inner(
         filtered
     };
 
-    let has_new_due = {
+    {
         let mut active = lock_recover(&state.active_reminders);
-        let prev_keys: BTreeSet<String> = active.iter().map(ReminderItem::key).collect();
-        let new_found = due.iter().any(|r| !prev_keys.contains(&r.key()));
         *active = due.clone();
-        new_found
+    }
+
+    let due_keys: BTreeSet<String> = due.iter().map(ReminderItem::key).collect();
+    let should_popup = {
+        let mut shown = lock_recover(&state.popup_shown_reminder_keys);
+        // Prune keys no longer due so snoozed reminders pop up again when their snooze expires.
+        shown.retain(|k| due_keys.contains(k));
+        let has_unpopped = due_keys.iter().any(|k| !shown.contains(k));
+        if auto_popup_on_new && show_reminders && has_unpopped && !due.is_empty() {
+            shown.extend(due_keys.iter().cloned());
+            true
+        } else {
+            false
+        }
     };
 
     let _ = app.emit("reminders-updated", &due);
 
-    if auto_popup_on_new && show_reminders && has_new_due && !due.is_empty() {
+    if should_popup {
         let _ = open_or_focus_reminders_window_sync(app);
     }
 
@@ -330,7 +357,17 @@ pub async fn poll_reminders_now(
 }
 
 #[tauri::command]
-pub async fn open_reminders_window(app: AppHandle) -> Result<(), String> {
+pub async fn open_reminders_window(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    {
+        let active = lock_recover(&state.active_reminders);
+        let mut shown = lock_recover(&state.popup_shown_reminder_keys);
+        for r in active.iter() {
+            shown.insert(r.key());
+        }
+    }
     open_or_focus_reminders_window_sync(&app)
 }
 
@@ -389,7 +426,16 @@ pub async fn dismiss_reminders(
         active.retain(|r| !key_set.contains(r.key().as_str()));
         active.clone()
     };
+    {
+        let mut shown = lock_recover(&state.popup_shown_reminder_keys);
+        for k in &keys {
+            shown.remove(k);
+        }
+    }
     let _ = app.emit("reminders-updated", &remaining);
+    if remaining.is_empty() {
+        close_reminders_window_if_open(&app);
+    }
     Ok(remaining)
 }
 
@@ -442,6 +488,15 @@ pub async fn snooze_reminders(
         active.retain(|r| !key_set.contains(r.key().as_str()));
         active.clone()
     };
+    {
+        let mut shown = lock_recover(&state.popup_shown_reminder_keys);
+        for k in &keys {
+            shown.remove(k);
+        }
+    }
     let _ = app.emit("reminders-updated", &remaining);
+    if remaining.is_empty() {
+        close_reminders_window_if_open(&app);
+    }
     Ok(remaining)
 }

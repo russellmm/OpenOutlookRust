@@ -685,7 +685,7 @@
       OO.log(editingEvent ? `Updated "${saved.subject}".` : `Created "${saved.subject}".`, "ok");
       closeEditor();
       await refreshEvents();
-      OO.invoke("poll_reminders_now", { openIfDue: false }).catch(() => {});
+      OO.invoke("poll_reminders_now", { openIfDue: true }).catch(() => {});
     } catch (e) {
       showEditorError(String(e));
     } finally {
@@ -740,7 +740,7 @@
   document.getElementById("rib-cal-refresh")?.addEventListener("click", async () => {
     await loadCalendarsForAccount();
     await refreshEvents();
-    OO.invoke("poll_reminders_now", { openIfDue: false }).catch(() => {});
+    OO.invoke("poll_reminders_now", { openIfDue: true }).catch(() => {});
   });
   document.getElementById("rib-cal-reminders")?.addEventListener("click", () => {
     OO.openRemindersWindow().catch((e) => OO.log(`Reminders window error: ${e}`, "err"));

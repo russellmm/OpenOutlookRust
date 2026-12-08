@@ -1,7 +1,7 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-08  
-**Current Version:** `v0.1.21 (Rev 44)`  
+**Current Version:** `v0.1.22 (Rev 45)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
 **JS-to-Rust Migration Log:** [rustmigration.md](rustmigration.md)  
@@ -33,9 +33,10 @@ Launch **OpenOutlook Rust** from your **Apps menu**, or run directly from the in
 
 ### Rebuild, Test, Lint, Package & Auto-Install (Docker — Never Touch Host `apt`)
 ```bash
-for f in main.js calendar.js people.js reminders.js compose.js reader.js; do
+for f in main.js calendar.js compose.js email-links.js; do
   node --check "apps/desktop/frontend/$f"
 done
+bash scripts/build-wasm-ui.sh
 bash scripts/build-linux-docker.sh all
 ```
 The Docker build runs:
@@ -50,7 +51,7 @@ The Docker build runs:
 >
 > **PST engine checks** (run after any engine change; details in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing)): `cargo test -p openpst-rs`, `cargo test -p pstlab --features gui --bin pstlab -- --include-ignored`, `OO_TEST_PST=<copy> cargo test -p openoutlook-desktop real_pst -- --ignored`, ScanPST on a file written by the change (`crates/pstlab/scripts/run_scanpst.ps1`).
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `44`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `45`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -69,11 +70,12 @@ The Docker build runs:
 | `crates/oo-html/` | HTML email sanitizer, CSP lock-down, `cid:` → `oo-img` rewrite, CSS beacon & 1×1 pixel filter, dark-mode stripper + `color-scheme: light only`, outgoing compose `data:`→`cid:` & HTML↔plain-text (`compose.rs`) | `src/lib.rs`, `src/image.rs`, `src/compose.rs` |
 | `crates/oo-junk/` | Exact 19 OpenOutlook Junk Cleaner / Inbox Cleaner rules, Safe/Blocked lists + tab mutators, From-line keywords, Outlook `.txt` import/export, read-only `.ost` junk list importer, cleaner log | `src/config.rs`, `src/rules.rs`, `src/lists.rs`, `src/lib.rs` |
 | `apps/desktop/src-tauri/` | Modular Tauri v2 backend (`main.rs` + `commands/{accounts,calendar,compose,junk,mail,people,scheduler,settings,ui}.rs`, `sync_engine.rs`, `tray.rs`, `gpu_select.rs`, `remote_img.rs`, `sample_pst.rs`, `secret_probe.rs`), custom `oo-img` URI scheme, single-instance lock, system tray + Unity D-Bus dock badge, Linux multi-GPU binding, multi-window capabilities | `src/main.rs`, `src/commands/*.rs`, `src/tray.rs`, `src/gpu_select.rs`, `build.rs`, `capabilities/*.json` |
-| `apps/desktop/frontend/` | Thin Classic Outlook UI (zero `localStorage`, declarative `data-opt` Options binding, Rust-backed ViewModels) | `index.html`, `styles.css`, `main.js`, `calendar.js`, `people.js`, `compose.js`, `reader.js`, `reminders.js`, `email-links.js` |
+| `apps/desktop/ui-wasm/` | Shared Leptos 0.7 (CSR) Rust-WASM UI crate (`oo_ui_wasm_bg.wasm`) powering Reminders, Popout Reader, and People + Contact Photo Upload (`scripts/build-wasm-ui.{ps1,sh}`) | `src/{lib,tauri,reminders,reader,people}.rs` |
+| `apps/desktop/frontend/` | Thin Classic Outlook UI + compiled `wasm/` bundle (zero `localStorage`, declarative `data-opt` Options binding, Rust-backed ViewModels) | `index.html`, `styles.css`, `main.js`, `calendar.js`, `compose.js`, `reader.html`, `reminders.html`, `email-links.js`, `wasm/oo_ui_wasm*` |
 
 ---
 
-## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 44`)
+## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 45`)
 
 ### Foundation & Spike (`v0.1.0 – v0.1.1`, `Rev 1 – 3`)
 - Statically linked C `openpst` (replaced by `openpst-rs` in `v0.1.9`) + pure-Rust TLS + Tauri v2 multi-window desktop shell. The spike's platform findings now live in DESIGN_SPEC §10; `SPIKE_STATUS.md` was removed in `v0.1.16`.
@@ -372,6 +374,15 @@ The Docker build runs:
   - `openpst-rs`, `commands/junk.rs`, `commands/scheduler.rs`: added `Pst::unread_nids` (reads only `0x0E07` flags from the contents table) for `reconcile_tray_indicator`; chunked `run_inbox_spam_check` and periodic Junk Cleaner scans (10–20 messages per lock slice + `yield_now`, with rule evaluation outside `stores` lock, on `spawn_blocking`).
   - `main.js`: removed `while (readInFlight)` stall (keeping `readSeq` stale-response guard) and switched active-row highlighting to O(1).
 - Verified: `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings), unit tests passing (`oo-domain` 26/26, `oo-html` 15/15, `oo-junk` 3/3, `openpst-rs` 6/6, `remote_img` SSRF unit test), `main.js` brace check `diff=0`, release `openoutlook-desktop.exe` (`24,592,896` bytes) built and mirrored to `C:\my_programs\OpenOutlookRust\openoutlook-desktop.exe`.
+
+**Shared Leptos Rust-WASM UI (Reminders, Reader, People) & Sync/Forward/Junk/Photo Fixes (`v0.1.22`, `Rev 45`, 2026-12-08):**
+- **Shared `oo-ui-wasm` crate (Phases 3.3 & 4.1):** Replaced `reminders.js` (231→2 lines), `reader.js` (217→2 lines, plus pure-Rust `wire_email_frame_links`), and `people.js` (751→2 lines) with one unified Leptos 0.7 CSR crate at `apps/desktop/ui-wasm` compiled into `apps/desktop/frontend/wasm/oo_ui_wasm_bg.wasm` (cumulative `-1,837` lines / `-72.1 KB` of handwritten JS removed; CSP updated with `'wasm-unsafe-eval'` while keeping reading-pane iframe script-free). Unified build scripts added at `scripts/build-wasm-ui.{ps1,sh}`.
+- **Reminders auto-popup & auto-close:** Separated `popup_shown_reminder_keys` from `active_reminders` so calendar refreshes cannot suppress popups and snoozed reminders re-pop when expired; moved the periodic reminder poller into a dedicated `sync_lock`-free Tokio loop (8s initial check, then every `reminder_check_minutes`); auto-closed the `"reminders"` window when the last active reminder is snoozed, dismissed, or deleted (`commands/calendar.rs`, `commands/scheduler.rs`).
+- **Junk Email Delete & preselection consistency:** Fixed `getEffectiveTargetStoreId()` / `deleteSelectedMessages()` in `main.js` so checked rows always delete from their own store (not a stale `activeMsgStoreId` from another account) and replaced the 30s empty-return spam-check throttle with a 30s result cache (`spam_check_cache` in `main.rs` / `commands/junk.rs`, auto-invalidated on deletes/moves/exceptions/rule changes).
+- **Self-sent email Inbox mirroring:** Added `SyncDb::find_movable_by_internet_message_id` (`crates/oo-mirror/src/sync_db.rs`, `mirror.rs`, `sync_engine.rs`) so `internet_message_id` move deduplication never cross-matches between `FolderRole::SentItems` and non-Sent folders—preserving both the Sent Items copy and received Inbox copy when emailing yourself. Unit test `self_sent_email_keeps_both_sent_and_inbox_copies`.
+- **Forward / Reply remote image preservation:** Added `oo_html::sanitize_compose_html_for_editor` (`crates/oo-html/src/lib.rs`, `compose.rs`, `commands/compose.rs`) proxying safe remote `https://` newsletter images through our SSRF-safe `oo-img://` cache in the Compose editor (filtering tracking pixels & keeping strict CSP) and restoring original `https://` URLs via `data-oo-remote-src` on send/save. Unit test `compose_forward_preserves_remote_images_via_proxy_and_restores_on_send`.
+- **People Contact Photo upload:** Added `GraphClient::upload_contact_photo` (`PUT /me/contacts/{id}/photo/$value` in `oo-graph`), `commands::people::upload_contact_photo` (4 MB & JPEG/PNG/GIF validation + instant cache update), and **📷 Photo** / **📷 Change Photo…** buttons in `apps/desktop/ui-wasm/src/people.rs`.
+- Verified: `cargo clippy --target wasm32-unknown-unknown -- -D warnings` (0 warnings), `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings across all 11 crates), 52/52 unit tests passing (`oo-domain` 26/26, `oo-html` 16/16, `oo-junk` 3/3, `oo-mirror` 7/7), release `openoutlook-desktop.exe` (`24,878,592` bytes) built and mirrored to `C:\my_programs\OpenOutlookRust\openoutlook-desktop.exe`.
 
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).

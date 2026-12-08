@@ -532,4 +532,60 @@ mod tests {
             "remote_id must be rebound to the new Graph ID"
         );
     }
+
+    #[test]
+    fn self_sent_email_keeps_both_sent_and_inbox_copies() {
+        let tmp = TempDirGuard::new("self_sent");
+        let mut mirror = AccountMirror::open_or_create(
+            &tmp.0,
+            "acct-self",
+            "me@hotmail.com",
+            "Hotmail",
+            DEFAULT_SYNC_WINDOW_MONTHS,
+        )
+        .unwrap();
+        let inbox_nid = mirror
+            .ensure_folder_mapping("inbox-id", "Inbox", None, FolderRole::Inbox)
+            .unwrap();
+        let sent_nid = mirror
+            .ensure_folder_mapping("sent-id", "Sent Items", None, FolderRole::SentItems)
+            .unwrap();
+        let now = now_secs();
+
+        let sent_copy = RemoteMirrorMessage {
+            remote_id: "graph-sent-copy".into(),
+            internet_message_id: Some("<self-123@hotmail.com>".into()),
+            etag: None,
+            subject: "Fwd: test".into(),
+            sender_name: "Me".into(),
+            sender_email: "me@hotmail.com".into(),
+            body_text: Some("forwarded body".into()),
+            body_html: None,
+            transport_headers: None,
+            sent_unix: now - 10,
+            received_unix: now - 10,
+            importance: 1,
+            is_read: true,
+            flag_status: FlagStatus::None,
+            size_bytes: 512,
+            recipients: Vec::new(),
+            attachments: Vec::new(),
+        };
+        let mut inbox_copy = sent_copy.clone();
+        inbox_copy.remote_id = "graph-inbox-copy".into();
+        inbox_copy.is_read = false;
+
+        let s1 = mirror
+            .apply_remote_messages("sent-id", &[sent_copy], true)
+            .unwrap();
+        assert_eq!(s1.imported, 1);
+
+        let s2 = mirror
+            .apply_remote_messages("inbox-id", &[inbox_copy], true)
+            .unwrap();
+        assert_eq!(s2.imported, 1, "Inbox copy must be imported separately from Sent Items copy");
+        assert_eq!(s2.moved_existing, 0);
+        assert_eq!(mirror.pst().messages(sent_nid).unwrap().len(), 1);
+        assert_eq!(mirror.pst().messages(inbox_nid).unwrap().len(), 1);
+    }
 }

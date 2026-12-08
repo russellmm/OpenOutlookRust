@@ -374,26 +374,73 @@ impl SyncDb {
             .map_err(Into::into)
     }
 
+    /// Looks up all mirrored messages sharing an RFC 5322 `Message-ID` header.
+    pub fn get_messages_by_internet_message_id(
+        &self,
+        internet_message_id: &str,
+    ) -> Result<Vec<MappedMessage>> {
+        let trimmed = internet_message_id.trim();
+        if trimmed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut stmt = self.conn.prepare(
+            "SELECT remote_id, pst_nid, folder_remote_id, internet_message_id,
+                    received_unix, size_bytes, is_read, flag_status, etag, updated_unix
+             FROM messages WHERE internet_message_id = ?1",
+        )?;
+        let rows = stmt.query_map(params![trimmed], row_to_mapped_message)?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
     /// Looks up a mirrored message by its RFC 5322 `Message-ID` header (used to recognize
     /// Microsoft Graph messages whose opaque `id` changed when moved between folders).
     pub fn get_message_by_internet_message_id(
         &self,
         internet_message_id: &str,
     ) -> Result<Option<MappedMessage>> {
-        let trimmed = internet_message_id.trim();
-        if trimmed.is_empty() {
+        Ok(self
+            .get_messages_by_internet_message_id(internet_message_id)?
+            .into_iter()
+            .next())
+    }
+
+    /// Looks up a mirrored message by `internet_message_id` that can legitimately be the same
+    /// moved item for `target_folder_remote_id`. Never cross-matches between `Sent` and non-`Sent`
+    /// folders so self-sent emails keep both their Sent Items copy and their received Inbox copy.
+    pub fn find_movable_by_internet_message_id(
+        &self,
+        internet_message_id: &str,
+        target_folder_remote_id: &str,
+    ) -> Result<Option<MappedMessage>> {
+        let candidates = self.get_messages_by_internet_message_id(internet_message_id)?;
+        if candidates.is_empty() {
             return Ok(None);
         }
-        self.conn
-            .query_row(
-                "SELECT remote_id, pst_nid, folder_remote_id, internet_message_id,
-                        received_unix, size_bytes, is_read, flag_status, etag, updated_unix
-                 FROM messages WHERE internet_message_id = ?1 LIMIT 1",
-                params![trimmed],
-                row_to_mapped_message,
-            )
-            .optional()
-            .map_err(Into::into)
+        // Prefer an exact same-folder match first if one already exists.
+        if let Some(same) = candidates
+            .iter()
+            .find(|m| m.folder_remote_id == target_folder_remote_id)
+        {
+            return Ok(Some(same.clone()));
+        }
+        let target_is_sent = self
+            .get_folder(target_folder_remote_id)?
+            .map(|f| f.role == FolderRole::SentItems)
+            .unwrap_or(false);
+        for cand in candidates {
+            let cand_is_sent = self
+                .get_folder(&cand.folder_remote_id)?
+                .map(|f| f.role == FolderRole::SentItems)
+                .unwrap_or(false);
+            if cand_is_sent == target_is_sent {
+                return Ok(Some(cand));
+            }
+        }
+        Ok(None)
     }
 
     /// Rebinds a mirrored message's `remote_id` after Microsoft Graph assigns a new ID on move.
