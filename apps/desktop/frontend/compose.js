@@ -1,9 +1,12 @@
 const { invoke } = window.__TAURI__.core;
 
-// Inherit Office Light / Dark theme from main window
-if (localStorage.getItem("oo.theme") === "dark") {
-  document.documentElement.setAttribute("data-theme", "dark");
+// Inherit Office Light / Dark theme from Rust UiState (kept live across windows)
+function applyWindowTheme(theme) {
+  if (theme === "dark") document.documentElement.setAttribute("data-theme", "dark");
+  else document.documentElement.removeAttribute("data-theme");
 }
+invoke("get_ui_state").then((st) => applyWindowTheme(st?.theme)).catch(() => {});
+window.__TAURI__?.event?.listen?.("ui-state-updated", (ev) => applyWindowTheme(ev.payload?.theme));
 
 const editor = document.getElementById("editor");
 const plainEditor = document.getElementById("plain-editor");
@@ -201,18 +204,13 @@ btnImpLow?.addEventListener("click", () => setImportance("low"));
 const btnFmtHtml = document.getElementById("btn-fmt-html");
 const btnFmtPlain = document.getElementById("btn-fmt-plain");
 
-function htmlToPlainText(html) {
-  const tmp = document.createElement("div");
-  tmp.innerHTML = String(html || "")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, "\n");
-  return (tmp.textContent || "").replace(/\n{3,}/g, "\n\n").trim();
-}
-
-function setBodyFormat(wantHtml) {
+async function setBodyFormat(wantHtml) {
   if (wantHtml === composeIsHtml) return;
   if (!wantHtml) {
-    const plain = htmlToPlainText(editor.innerHTML);
+    const plain = await invoke("convert_compose_body", {
+      toHtml: false,
+      content: editor.innerHTML,
+    });
     if (plain.length > 0 && editor.querySelector("img, table, strong, b, em, i, u, h1, h2, h3, a")) {
       const ok = window.confirm(
         "Switching to Plain Text will remove fonts, colors, lists, tables, and inline pictures. Continue?"
@@ -227,9 +225,10 @@ function setBodyFormat(wantHtml) {
     plainEditor.classList.remove("hidden");
     plainEditor.focus();
   } else {
-    const lines = plainEditor.value.split("\n");
-    editor.innerHTML =
-      lines.map((l) => `<div>${l ? escapeHtmlBasic(l) : "<br>"}</div>`).join("") || "<div><br></div>";
+    editor.innerHTML = await invoke("convert_compose_body", {
+      toHtml: true,
+      content: plainEditor.value,
+    });
     composeIsHtml = true;
     plainEditor.classList.add("hidden");
     editor.classList.remove("hidden");
@@ -464,15 +463,16 @@ document.getElementById("btn-insert-datetime")?.addEventListener("click", () => 
   setStatus(`Inserted date/time: ${stamp}`);
 });
 
-function insertSignatureNow() {
+async function insertSignatureNow() {
   const sigText = (composeAppSettings?.options?.default_signature || "").trim();
   if (!sigText) {
     setStatus("No default signature configured — set one in File → Options → Mail → Signatures…");
     return;
   }
   if (composeIsHtml) {
+    const html = await invoke("build_compose_signature_html", { sigText });
     restoreEditorSelection();
-    document.execCommand("insertHTML", false, buildSignatureHtml(sigText));
+    document.execCommand("insertHTML", false, html);
     updatePreview();
   } else {
     plainEditor.value = `${plainEditor.value}\n\n${sigText}`;
@@ -489,29 +489,16 @@ document.getElementById("btn-insert-table")?.addEventListener("click", () => {
 });
 document.getElementById("btn-it-close")?.addEventListener("click", () => itModal.classList.add("hidden"));
 document.getElementById("btn-it-cancel")?.addEventListener("click", () => itModal.classList.add("hidden"));
-document.getElementById("btn-it-ok")?.addEventListener("click", () => {
-  const cols = Math.max(1, Math.min(10, Number(document.getElementById("it-cols")?.value || 3)));
-  const rows = Math.max(1, Math.min(20, Number(document.getElementById("it-rows")?.value || 3)));
+document.getElementById("btn-it-ok")?.addEventListener("click", async () => {
+  const cols = Number(document.getElementById("it-cols")?.value || 3);
+  const rows = Number(document.getElementById("it-rows")?.value || 3);
   const withHeader = Boolean(document.getElementById("it-header")?.checked);
-  let html =
-    '<table style="border-collapse:collapse;width:100%;margin:8px 0;font-size:13px;" border="1" cellpadding="6">';
-  for (let r = 0; r < rows; r++) {
-    html += "<tr>";
-    for (let c = 0; c < cols; c++) {
-      if (withHeader && r === 0) {
-        html += `<th style="border:1px solid #c8c6c4;background:#f3f2f1;text-align:left;padding:6px 8px;">Header ${c + 1}</th>`;
-      } else {
-        html += '<td style="border:1px solid #c8c6c4;padding:6px 8px;">&nbsp;</td>';
-      }
-    }
-    html += "</tr>";
-  }
-  html += "</table><p><br></p>";
+  const html = await invoke("build_compose_table_html", { rows, cols, withHeader });
   itModal.classList.add("hidden");
   restoreEditorSelection();
   document.execCommand("insertHTML", false, html);
   updatePreview();
-  setStatus(`Inserted ${rows}×${cols} table`);
+  setStatus(`Inserted ${Math.max(1, Math.min(20, rows))}×${Math.max(1, Math.min(10, cols))} table`);
 });
 
 // Shared ribbon data-action buttons
@@ -796,127 +783,11 @@ async function setupDragAndDropAttachments() {
   } catch (_) {}
 }
 
-// ==================== RECIPIENT INTELLIGENCE & AUTOCOMPLETE ====================
-const AVATAR_PALETTE = [
-  "#881798",
-  "#d13438",
-  "#7a7574",
-  "#0078d4",
-  "#107c10",
-  "#ca5010",
-  "#00837a",
-  "#5c2e91",
-];
-
-function avatarColorFor(address) {
-  let hash = 0;
-  const s = String(address || "").toLowerCase();
-  for (let i = 0; i < s.length; i++) {
-    hash = (hash * 31 + s.charCodeAt(i)) | 0;
-  }
-  return AVATAR_PALETTE[(hash & 0x7fffffff) % AVATAR_PALETTE.length];
-}
-
-function initialsFor(entry) {
-  const name = String(entry.name || "").replaceAll(",", " ");
-  const words = name
-    .split(/\s+/)
-    .map((w) => w.replace(/^['"()<>]+|['"()<>]+$/g, ""))
-    .filter((w) => w.length > 0 && /[A-Za-z0-9]/.test(w[0]));
-  if (words.length >= 2) return (words[0][0] + words[words.length - 1][0]).toUpperCase();
-  if (words.length === 1) return words[0][0].toUpperCase();
-  return (entry.address || "?")[0].toUpperCase();
-}
-
-function splitTokens(raw) {
-  return String(raw || "")
-    .split(/[;,]/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-}
-
-function currentToken(raw) {
-  const s = String(raw || "");
-  const cut = Math.max(s.lastIndexOf(";"), s.lastIndexOf(","));
-  return s.slice(cut + 1).trimStart();
-}
-
-function acceptTokenIntoField(raw, address) {
-  const s = String(raw || "");
-  const cut = Math.max(s.lastIndexOf(";"), s.lastIndexOf(","));
-  const head = cut < 0 ? "" : `${s.slice(0, cut + 1).trimEnd()} `;
-  return `${head}${address.trim()}; `;
-}
-
-function appendAddressesToField(raw, addresses) {
-  const existing = new Set(splitTokens(raw).map((a) => extractEmailOnly(a).toLowerCase()));
-  let t = String(raw || "").trimEnd();
-  if (t.length > 0 && !t.endsWith(";") && !t.endsWith(",")) t += ";";
-  for (const a of addresses) {
-    const clean = String(a || "").trim();
-    const key = extractEmailOnly(clean).toLowerCase();
-    if (!clean || existing.has(key)) continue;
-    existing.add(key);
-    t += `${t.length > 0 ? " " : ""}${clean};`;
-  }
-  return t.length > 0 ? `${t} ` : "";
-}
-
-function extractEmailOnly(raw) {
-  const s = String(raw || "").trim();
-  const lt = s.lastIndexOf("<");
-  const gt = s.lastIndexOf(">");
-  if (lt >= 0 && gt > lt) return s.slice(lt + 1, gt).trim();
-  return s;
-}
-
-function entryWords(s) {
-  return String(s || "")
-    .toLowerCase()
-    .split(/[\s,.@_\-'"()<>]+/)
-    .filter(Boolean);
-}
-
-function matchesRecipient(entry, query, nameOnly = false) {
-  const q = String(query || "").trim().toLowerCase();
-  if (!q) return true;
-  const name = String(entry.name || "").toLowerCase();
-  const nameWords = entryWords(name);
-  if (name.startsWith(q) || nameWords.some((w) => w.startsWith(q))) return true;
-  const qParts = q.split(/\s+/).filter(Boolean);
-  if (qParts.length > 1 && qParts.every((p) => nameWords.some((w) => w.startsWith(p)))) {
-    return true;
-  }
-  if (nameOnly) return false;
-  const addr = String(entry.address || "").toLowerCase();
-  return addr.startsWith(q) || entryWords(addr).some((w) => w.startsWith(q));
-}
-
-function suggestRecipientsLocal(typed, excludeList, max = 8) {
-  const skip = new Set((excludeList || []).map((a) => extractEmailOnly(a).toLowerCase()));
-  const q = String(typed || "").trim();
-  const pool = (recipientDir.merged || []).filter(
-    (e) => e.address && !skip.has(e.address.toLowerCase())
-  );
-  const filtered = q
-    ? pool.filter((e) => matchesRecipient(e, q, false))
-    : pool.filter((e) => (e.last_used_unix || 0) > 0);
-  filtered.sort((a, b) => {
-    const ar = (a.last_used_unix || 0) > 0 ? 1 : 0;
-    const br = (b.last_used_unix || 0) > 0 ? 1 : 0;
-    if (br !== ar) return br - ar;
-    if ((b.last_used_unix || 0) !== (a.last_used_unix || 0)) {
-      return (b.last_used_unix || 0) - (a.last_used_unix || 0);
-    }
-    if ((b.uses || 0) !== (a.uses || 0)) return (b.uses || 0) - (a.uses || 0);
-    return (a.name || a.address).localeCompare(b.name || b.address);
-  });
-  return filtered.slice(0, max);
-}
-
+// ==================== RECIPIENT INTELLIGENCE & AUTOCOMPLETE (RUST BACKED) ====================
 let activeSuggestInput = null;
 let suggestItems = [];
 let suggestIndex = -1;
+let suggestSeq = 0;
 
 function closeSuggestPopup() {
   suggestPopup.classList.add("hidden");
@@ -934,24 +805,38 @@ function highlightSuggestRow() {
   });
 }
 
-function acceptSuggestItem(entry) {
+async function acceptSuggestItem(entry) {
   if (!activeSuggestInput || !entry) return;
   const target = activeSuggestInput;
-  target.value = acceptTokenIntoField(target.value, entry.address);
+  target.value = await invoke("edit_recipient_field", {
+    raw: target.value,
+    action: "accept",
+    value: entry.address,
+  });
   closeSuggestPopup();
   target.focus();
   target.setSelectionRange(target.value.length, target.value.length);
 }
 
-function openSuggestForInput(inp) {
+async function openSuggestForInput(inp) {
   if (composeAppSettings?.options?.use_auto_complete_list === false) {
     closeSuggestPopup();
     return;
   }
-  const tokens = splitTokens(inp.value);
-  const tok = currentToken(inp.value);
-  const exclude = tok.length === 0 ? tokens : tokens.slice(0, Math.max(0, tokens.length - 1));
-  const matches = suggestRecipientsLocal(tok, exclude, 8);
+  const seq = ++suggestSeq;
+  let res;
+  try {
+    res = await invoke("suggest_recipient_input", {
+      accountId: inputAccount.value || null,
+      rawInput: inp.value,
+      max: 8,
+    });
+  } catch (_) {
+    return;
+  }
+  if (seq !== suggestSeq || document.activeElement !== inp) return;
+  const matches = res?.items || [];
+  const tok = res?.token || "";
   if (matches.length === 0) {
     closeSuggestPopup();
     return;
@@ -974,14 +859,14 @@ function openSuggestForInput(inp) {
 
     const avatar = document.createElement("span");
     avatar.className = "recip-avatar";
-    avatar.style.background = avatarColorFor(entry.address);
-    avatar.textContent = initialsFor(entry);
+    avatar.style.background = entry.avatar_color;
+    avatar.textContent = entry.initials;
 
     const meta = document.createElement("div");
     meta.className = "recip-meta";
     const nameEl = document.createElement("span");
     nameEl.className = "recip-name";
-    nameEl.textContent = entry.name?.trim() || entry.address;
+    nameEl.textContent = entry.shown || entry.address;
     meta.appendChild(nameEl);
     if (entry.name?.trim()) {
       const addrEl = document.createElement("span");
@@ -1115,22 +1000,26 @@ function openSelectNamesModal(targetField = "to") {
   snSearch.focus();
 }
 
-function renderSelectNamesList() {
-  const mode = snBook.value;
-  let source = [];
-  if (mode === "contacts") source = recipientDir.contacts || [];
-  else if (mode === "recent") source = recipientDir.recent || [];
-  else source = recipientDir.merged || [];
+let snFilterSeq = 0;
 
+async function renderSelectNamesList() {
+  const mode = snBook.value;
   const q = snSearch.value.trim();
   const nameOnly = document.querySelector('input[name="sn-mode"]:checked')?.value === "name";
-  snFiltered = q
-    ? source.filter(
-        (e) =>
-          matchesRecipient(e, q, nameOnly) ||
-          (!nameOnly && (e.address || "").toLowerCase().includes(q.toLowerCase()))
-      )
-    : [...source];
+  const seq = ++snFilterSeq;
+  let filtered;
+  try {
+    filtered = await invoke("filter_recipient_book", {
+      accountId: inputAccount.value || null,
+      book: mode,
+      query: q,
+      nameOnly,
+    });
+  } catch (_) {
+    return;
+  }
+  if (seq !== snFilterSeq) return;
+  snFiltered = filtered || [];
 
   snList.innerHTML = "";
   if (snFiltered.length === 0) {
@@ -1148,7 +1037,7 @@ function renderSelectNamesList() {
       const key = (entry.address || "").toLowerCase();
       const row = document.createElement("div");
       row.className = `sn-row${snSelected.has(key) ? " selected" : ""}`;
-      const shown = entry.name?.trim() || entry.address;
+      const shown = entry.shown || entry.address;
       row.innerHTML = `<span>${escapeHtmlBasic(shown)}</span><span>${escapeHtmlBasic(shown)}</span><span>${escapeHtmlBasic(entry.address)}</span>`;
       row.addEventListener("click", (e) => {
         if (e.shiftKey && snLastClickedIdx >= 0) {
@@ -1178,13 +1067,17 @@ function renderSelectNamesList() {
   snCount.textContent = `${snFiltered.length} entr${snFiltered.length === 1 ? "y" : "ies"} · ${snSelected.size} selected`;
 }
 
-function addSelectedNamesTo(field) {
+async function addSelectedNamesTo(field) {
   const chosen = snFiltered
     .filter((e) => snSelected.has((e.address || "").toLowerCase()))
     .map((e) => e.address);
   if (chosen.length === 0) return;
   const target = field === "cc" ? snCc : field === "bcc" ? snBcc : snTo;
-  target.value = appendAddressesToField(target.value, chosen);
+  target.value = await invoke("edit_recipient_field", {
+    raw: target.value,
+    action: "append",
+    values: chosen,
+  });
 }
 
 document.getElementById("btn-pick-to")?.addEventListener("click", () => openSelectNamesModal("to"));
@@ -1221,17 +1114,13 @@ document.getElementById("btn-sn-ok")?.addEventListener("click", () => {
 });
 
 // ==================== CHECK NAMES (Ctrl+K & PRE-SEND) ====================
-function replaceTokenInField(inp, oldToken, newAddress) {
-  const parts = splitTokens(inp.value);
-  let replaced = false;
-  const next = parts.map((p) => {
-    if (!replaced && p.toLowerCase() === oldToken.toLowerCase()) {
-      replaced = true;
-      return newAddress;
-    }
-    return p;
+async function replaceTokenInField(inp, oldToken, newAddress) {
+  inp.value = await invoke("edit_recipient_field", {
+    raw: inp.value,
+    action: "replace",
+    oldToken,
+    value: newAddress,
   });
-  inp.value = next.length > 0 ? `${next.join("; ")}; ` : "";
 }
 
 function showCheckNamesModal(result) {
@@ -1263,7 +1152,7 @@ function showCheckNamesModal(result) {
           btn.className = "cn-cand-btn";
           btn.innerHTML = `<strong>${escapeHtmlBasic(c.name || c.address)}</strong><span class="muted">${escapeHtmlBasic(c.address)}</span>`;
           btn.addEventListener("click", async () => {
-            replaceTokenInField(sec.inp, u.token, c.address);
+            await replaceTokenInField(sec.inp, u.token, c.address);
             await runCheckNames({ showModalOnUnresolved: true });
           });
           list.appendChild(btn);
@@ -1362,12 +1251,6 @@ async function populateAccountsDropdown(preferredStoreId) {
   } catch (_) {}
 }
 
-function buildSignatureHtml(sigText) {
-  const clean = (sigText || "").trim();
-  if (!clean) return "";
-  return `<div><br></div><div class="oo-signature" style="color:#444;">${escapeHtmlBasic(clean).replaceAll("\n", "<br>")}</div>`;
-}
-
 async function maybeLoadInitialContent() {
   initDraggableModals();
   setupDragAndDropAttachments();
@@ -1397,7 +1280,9 @@ async function maybeLoadInitialContent() {
   // Load recipient directory for autocomplete & Select Names
   await refreshRecipientDirectory();
 
-  const sigHtml = buildSignatureHtml(opts.default_signature);
+  const sigHtml = opts.default_signature
+    ? await invoke("build_compose_signature_html", { sigText: opts.default_signature })
+    : "";
 
   const draftParam = params.get("draft");
   if (draftParam) {
@@ -1468,7 +1353,7 @@ async function maybeLoadInitialContent() {
   }
 
   if (opts.compose_format === "Plain Text") {
-    setBodyFormat(false);
+    await setBodyFormat(false);
     if (opts.default_signature) plainEditor.value = `\n\n${opts.default_signature.trim()}`;
   } else if (sigHtml) {
     editor.innerHTML = `<div><br></div>${sigHtml}`;
@@ -1689,6 +1574,8 @@ document.getElementById("btn-toggle-html")?.addEventListener("click", () => {
 });
 
 // ==================== SAVE DRAFT & SEND ====================
+// Inline data:image -> cid: extraction, <p> single-spacing normalization, and HTML->plain-text
+// conversion are performed in Rust (oo-html::prepare_outgoing_compose_html).
 async function collectOutgoingPayload() {
   destroyResizer();
   if (!composeIsHtml) {
@@ -1699,36 +1586,10 @@ async function collectOutgoingPayload() {
     };
   }
   await normalizeBlobImagesInEditor();
-  const clone = editor.cloneNode(true);
-  const inlineImages = [];
-  let idx = 0;
-
-  clone.querySelectorAll("p").forEach((p) => {
-    if (!p.style.margin && !p.style.marginTop && !p.style.marginBottom) {
-      p.style.margin = "0";
-    }
-  });
-  clone.querySelectorAll("img").forEach((img) => {
-    const src = img.getAttribute("src") || "";
-    const m = src.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
-    if (m) {
-      idx += 1;
-      const mime = m[1];
-      const ext = mime.split("/")[1]?.replace("jpeg", "jpg") || "png";
-      const cid = `compose-img-${Date.now()}-${idx}@openoutlook.local`;
-      const filename = img.dataset.filename || `inline-${idx}.${ext}`;
-      inlineImages.push({
-        filename,
-        cid,
-        base64_data: m[2],
-      });
-      img.setAttribute("src", `cid:${cid}`);
-    }
-  });
   return {
-    html: clone.innerHTML,
-    plainText: htmlToPlainText(clone.innerHTML),
-    inlineImages,
+    html: editor.innerHTML,
+    plainText: null,
+    inlineImages: [],
   };
 }
 
@@ -1783,33 +1644,23 @@ btnSend.addEventListener("click", async () => {
     return;
   }
 
-  // 2. Optional missing-attachment reminder (Options → Mail → Warn when sending message missing attachment)
-  if (
-    composeAppSettings?.options?.warn_missing_attachment &&
-    composeAttachments.length === 0
-  ) {
-    const textForCheck = (
-      (inputSubject.value || "") +
-      " " +
-      (composeIsHtml ? htmlToPlainText(editor.innerHTML) : plainEditor.value)
-    ).toLowerCase();
-    if (/\b(attach(?:ed|ing|ment|ments)?|enclosed)\b/.test(textForCheck)) {
-      const ok = window.confirm(
-        "Your message mentions an attachment, but no files are attached. Send anyway?"
-      );
-      if (!ok) return;
-    }
-  }
+  // 2 & 3. Missing-attachment reminder & Gmail 25 MB preflight check in Rust
+  const preflight = await invoke("preflight_compose_send", {
+    accountId: inputAccount.value || null,
+    subject: inputSubject.value || "",
+    body: composeIsHtml ? editor.innerHTML : plainEditor.value,
+    isHtml: composeIsHtml,
+    attachmentSizes: composeAttachments.map((a) => Number(a.size_bytes) || 0),
+  }).catch(() => ({ missing_attachment_warning: false, size_warning: null }));
 
-  // 3. Warn early if sending via Gmail and attachments exceed 25 MB
-  const chosenAcct = accountsList.find((a) => a.id === inputAccount.value);
-  if (chosenAcct && chosenAcct.provider === "google") {
-    const rawTotal = composeAttachments.reduce((s, a) => s + (a.size_bytes || 0), 0);
-    if (rawTotal > 18.5 * 1024 * 1024) {
-      setStatus(
-        `Warning: Gmail enforces a 25 MB encoded MIME limit (attachments are ${formatSize(rawTotal)} before base64).`
-      );
-    }
+  if (preflight.missing_attachment_warning) {
+    const ok = window.confirm(
+      "Your message mentions an attachment, but no files are attached. Send anyway?"
+    );
+    if (!ok) return;
+  }
+  if (preflight.size_warning) {
+    setStatus(preflight.size_warning);
   }
 
   isSending = true;

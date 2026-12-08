@@ -1,18 +1,11 @@
-// Classic Microsoft Outlook Calendar workspace (Phase E)
+// Classic Microsoft Outlook Calendar workspace (Phase E — Rust view/layout engine backed)
 (function initOutlookCalendar() {
   const OO = window.OO;
   if (!OO) return;
 
   const HOUR_HEIGHT = 48; // 48px per hour (24px per 30-min slot)
   const DAY_NAMES_FULL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  const DAY_NAMES_SHORT = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
   const DAY_LETTERS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
-  const MONTH_NAMES = [
-    "January", "February", "March", "April", "May", "June",
-    "July", "August", "September", "October", "November", "December",
-  ];
-  const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
   const GRAPH_CAL_COLORS = {
     lightBlue: "#0078d4",
     lightGreen: "#107c10",
@@ -53,62 +46,20 @@
   const btnDelete = document.getElementById("btn-cal-ed-delete");
   const btnSave = document.getElementById("btn-cal-ed-save");
 
-  // State
-  let viewMode = localStorage.getItem("oo.cal.mode") || "month"; // "day" | "workweek" | "week" | "next7" | "month"
-  let anchorDate = startOfDay(new Date());
-  let miniBaseMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1);
+  // State (all date math, grids, overlap layout & ISO normalization live in Rust oo-domain::calendar_view)
+  let viewMode = "month"; // "day" | "workweek" | "week" | "next7" | "month"
+  let anchorDateKey = null; // "YYYY-MM-DD" (null => Rust local today)
+  let miniBaseMonthKey = null; // "YYYY-MM-01"
+  let lastView = null;
+  let renderSeq = 0;
   let selectedAccountId = null;
   let calendars = [];
   let selectedCalendarId = null;
   let selectedCalendarColor = "#0078d4";
   let events = [];
   let isLoading = false;
-  let editingEvent = null; // null = creating new
+  let editingEvent = null;
   let nowLineTimer = null;
-
-  function startOfDay(d) {
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  }
-
-  function addDays(d, n) {
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
-  }
-
-  function sameDay(a, b) {
-    return (
-      a.getFullYear() === b.getFullYear() &&
-      a.getMonth() === b.getMonth() &&
-      a.getDate() === b.getDate()
-    );
-  }
-
-  function dateKey(d) {
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
-  }
-
-  function formatInputTime(d) {
-    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  }
-
-  function formatShortTime(d) {
-    const h = d.getHours();
-    const m = d.getMinutes();
-    const suffix = h >= 12 ? "PM" : "AM";
-    const h12 = h % 12 || 12;
-    return m === 0 ? `${h12} ${suffix}` : `${h12}:${String(m).padStart(2, "0")} ${suffix}`;
-  }
-
-  function parseEventDate(iso) {
-    if (!iso) return null;
-    // Normalize bare Graph timestamps to UTC if timezone offset is absent
-    const trimmed = String(iso).trim();
-    const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
-    const d = new Date(hasTz ? trimmed : `${trimmed}Z`);
-    return Number.isNaN(d.getTime()) ? null : d;
-  }
 
   function escapeHtml(s) {
     return String(s || "")
@@ -118,110 +69,13 @@
       .replaceAll('"', "&quot;");
   }
 
-  function getWorkHours() {
-    const opts = OO.getAppSettings()?.options;
-    const parseHm = (str, fallbackMin) => {
-      const m = /^(\d{1,2}):(\d{2})$/.exec(String(str || "").trim());
-      if (!m) return fallbackMin;
-      return Math.min(24 * 60, Math.max(0, Number(m[1]) * 60 + Number(m[2])));
-    };
-    const startMin = parseHm(opts?.calendar_work_start, 8 * 60);
-    const endMin = parseHm(opts?.calendar_work_end, 17 * 60);
-    return { startMin, endMin: endMin > startMin ? endMin : 17 * 60 };
-  }
-
-  function getVisibleDays() {
-    if (viewMode === "day") {
-      return [startOfDay(anchorDate)];
-    }
-    if (viewMode === "workweek") {
-      const dow = anchorDate.getDay();
-      const diffToMon = dow === 0 ? -6 : 1 - dow;
-      const mon = addDays(anchorDate, diffToMon);
-      return [0, 1, 2, 3, 4].map((i) => addDays(mon, i));
-    }
-    if (viewMode === "week") {
-      const sun = addDays(anchorDate, -anchorDate.getDay());
-      return [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(sun, i));
-    }
-    if (viewMode === "next7") {
-      const base = startOfDay(anchorDate);
-      return [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(base, i));
-    }
-    // Month grid: 5 or 6 weeks starting Sunday
-    const first = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1);
-    const gridStart = addDays(first, -first.getDay());
-    const last = new Date(anchorDate.getFullYear(), anchorDate.getMonth() + 1, 0);
-    const totalDays = Math.ceil((first.getDay() + last.getDate()) / 7) * 7;
-    const days = [];
-    for (let i = 0; i < totalDays; i++) {
-      days.push(addDays(gridStart, i));
-    }
-    return days;
-  }
-
-  function getFetchRange() {
-    // Always fetch wide enough to cover both visible surface AND both mini-month calendars!
-    const vis = getVisibleDays();
-    const miniStart = new Date(miniBaseMonth.getFullYear(), miniBaseMonth.getMonth(), 1);
-    const miniEnd = new Date(miniBaseMonth.getFullYear(), miniBaseMonth.getMonth() + 2, 0);
-    const rangeStart = vis[0] < miniStart ? vis[0] : miniStart;
-    const rangeEnd = vis[vis.length - 1] > miniEnd ? vis[vis.length - 1] : miniEnd;
-    const start = addDays(rangeStart, -1);
-    const end = addDays(rangeEnd, 2);
-    return { startIso: start.toISOString(), endIso: end.toISOString() };
-  }
-
   function syncModeButtons() {
     document.querySelectorAll(".cal-mode-rib, .cal-view-pill").forEach((b) => {
       b.classList.toggle("active", b.dataset.calMode === viewMode);
     });
   }
 
-  function updateHeading() {
-    const days = getVisibleDays();
-    if (viewMode === "month") {
-      elHeading.textContent = `${MONTH_NAMES[anchorDate.getMonth()]} ${anchorDate.getFullYear()}`;
-    } else if (viewMode === "day") {
-      elHeading.textContent = `${DAY_NAMES_FULL[anchorDate.getDay()]}, ${MONTH_NAMES[anchorDate.getMonth()]} ${anchorDate.getDate()}, ${anchorDate.getFullYear()}`;
-    } else {
-      const a = days[0];
-      const b = days[days.length - 1];
-      if (a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear()) {
-        elHeading.textContent = `${MONTH_NAMES[a.getMonth()]} ${a.getDate()} – ${b.getDate()}, ${a.getFullYear()}`;
-      } else if (a.getFullYear() === b.getFullYear()) {
-        elHeading.textContent = `${MONTH_SHORT[a.getMonth()]} ${a.getDate()} – ${MONTH_SHORT[b.getMonth()]} ${b.getDate()}, ${a.getFullYear()}`;
-      } else {
-        elHeading.textContent = `${MONTH_SHORT[a.getMonth()]} ${a.getDate()}, ${a.getFullYear()} – ${MONTH_SHORT[b.getMonth()]} ${b.getDate()}, ${b.getFullYear()}`;
-      }
-    }
-  }
-
-  function buildEventDaySet() {
-    const set = new Set();
-    for (const ev of events) {
-      const s = parseEventDate(ev.start_iso);
-      const e = parseEventDate(ev.end_iso) || s;
-      if (!s) continue;
-      let cur = startOfDay(s);
-      const endLimit = startOfDay(ev.is_all_day ? addDays(e, -1) : e);
-      const maxSpan = addDays(cur, 31);
-      const stop = endLimit < cur ? cur : endLimit > maxSpan ? maxSpan : endLimit;
-      while (cur <= stop) {
-        set.add(dateKey(cur));
-        cur = addDays(cur, 1);
-      }
-    }
-    return set;
-  }
-
-  function renderMiniMonth(container, monthDate, showNav, eventDays, visibleKeySet) {
-    const year = monthDate.getFullYear();
-    const month = monthDate.getMonth();
-    const today = startOfDay(new Date());
-    const first = new Date(year, month, 1);
-    const start = addDays(first, -first.getDay());
-
+  function renderMiniMonth(container, mini, showNav) {
     container.innerHTML = "";
 
     const hdr = document.createElement("div");
@@ -231,25 +85,31 @@
       prevBtn.className = "cal-mini-nav";
       prevBtn.textContent = "‹";
       prevBtn.title = "Previous month";
-      prevBtn.addEventListener("click", () => {
-        miniBaseMonth = new Date(miniBaseMonth.getFullYear(), miniBaseMonth.getMonth() - 1, 1);
-        renderMiniCalendars();
+      prevBtn.addEventListener("click", async () => {
+        miniBaseMonthKey = await OO.invoke("shift_calendar_mini_month", {
+          miniBaseMonth: miniBaseMonthKey,
+          delta: -1,
+        });
+        await renderAll();
         refreshEvents();
       });
       hdr.appendChild(prevBtn);
     }
     const title = document.createElement("div");
     title.className = "cal-mini-title";
-    title.textContent = `${MONTH_NAMES[month]} ${year}`;
+    title.textContent = mini.title;
     hdr.appendChild(title);
     if (showNav) {
       const nextBtn = document.createElement("button");
       nextBtn.className = "cal-mini-nav";
       nextBtn.textContent = "›";
       nextBtn.title = "Next month";
-      nextBtn.addEventListener("click", () => {
-        miniBaseMonth = new Date(miniBaseMonth.getFullYear(), miniBaseMonth.getMonth() + 1, 1);
-        renderMiniCalendars();
+      nextBtn.addEventListener("click", async () => {
+        miniBaseMonthKey = await OO.invoke("shift_calendar_mini_month", {
+          miniBaseMonth: miniBaseMonthKey,
+          delta: 1,
+        });
+        await renderAll();
         refreshEvents();
       });
       hdr.appendChild(nextBtn);
@@ -265,21 +125,19 @@
       grid.appendChild(dow);
     }
 
-    for (let i = 0; i < 42; i++) {
-      const d = addDays(start, i);
-      const dk = dateKey(d);
+    for (const c of mini.cells || []) {
       const cell = document.createElement("button");
       cell.type = "button";
       cell.className = "cal-mini-day";
-      if (d.getMonth() !== month) cell.classList.add("other-month");
-      if (sameDay(d, today)) cell.classList.add("is-today");
-      if (sameDay(d, anchorDate)) cell.classList.add("is-selected");
-      else if (viewMode !== "month" && visibleKeySet.has(dk)) cell.classList.add("in-range");
-      if (eventDays.has(dk)) cell.classList.add("has-events");
-      cell.textContent = String(d.getDate());
-      cell.addEventListener("click", () => {
-        anchorDate = startOfDay(d);
-        renderAll();
+      if (c.other_month) cell.classList.add("other-month");
+      if (c.is_today) cell.classList.add("is-today");
+      if (c.is_selected) cell.classList.add("is-selected");
+      else if (c.in_range) cell.classList.add("in-range");
+      if (c.has_events) cell.classList.add("has-events");
+      cell.textContent = String(c.day_num);
+      cell.addEventListener("click", async () => {
+        anchorDateKey = c.date_key;
+        await renderAll();
         refreshEvents();
       });
       grid.appendChild(cell);
@@ -287,43 +145,7 @@
     container.appendChild(grid);
   }
 
-  function renderMiniCalendars() {
-    const eventDays = buildEventDaySet();
-    const visibleKeySet = new Set(getVisibleDays().map(dateKey));
-    const nextMonth = new Date(miniBaseMonth.getFullYear(), miniBaseMonth.getMonth() + 1, 1);
-    renderMiniMonth(elMini1, miniBaseMonth, true, eventDays, visibleKeySet);
-    renderMiniMonth(elMini2, nextMonth, false, eventDays, visibleKeySet);
-  }
-
-  function eventOccursOnDay(ev, dayDate) {
-    const s = parseEventDate(ev.start_iso);
-    const e = parseEventDate(ev.end_iso) || s;
-    if (!s) return false;
-    const dayStart = startOfDay(dayDate);
-    const dayEnd = addDays(dayStart, 1);
-    if (ev.is_all_day) {
-      const sDay = startOfDay(s);
-      const eDay = startOfDay(e);
-      const effectiveEnd = eDay > sDay ? eDay : addDays(sDay, 1);
-      return dayStart >= sDay && dayStart < effectiveEnd;
-    }
-    return s < dayEnd && e > dayStart;
-  }
-
-  function showAsClass(showAs) {
-    const s = String(showAs || "busy").toLowerCase();
-    if (s === "free") return "ev-free";
-    if (s === "tentative") return "ev-tentative";
-    if (s === "oof") return "ev-oof";
-    if (s === "workingelsewhere") return "ev-elsewhere";
-    return "ev-busy";
-  }
-
-  function renderMonthGrid() {
-    const days = getVisibleDays();
-    const weeks = days.length / 7;
-    const today = startOfDay(new Date());
-
+  function renderMonthGrid(view) {
     const wrap = document.createElement("div");
     wrap.className = "cal-month-wrap";
 
@@ -339,58 +161,51 @@
 
     const grid = document.createElement("div");
     grid.className = "cal-month-grid";
-    grid.style.gridTemplateRows = `repeat(${weeks}, minmax(0, 1fr))`;
+    grid.style.gridTemplateRows = `repeat(${view.month_weeks}, minmax(0, 1fr))`;
 
-    for (const d of days) {
+    for (const d of view.month_cells || []) {
       const cell = document.createElement("div");
       cell.className = "cal-month-cell";
-      if (d.getMonth() !== anchorDate.getMonth()) cell.classList.add("other-month");
-      if (sameDay(d, today)) cell.classList.add("is-today");
-      if (sameDay(d, anchorDate)) cell.classList.add("is-selected");
-      if (d.getDay() === 0 || d.getDay() === 6) cell.classList.add("is-weekend");
+      if (d.other_month) cell.classList.add("other-month");
+      if (d.is_today) cell.classList.add("is-today");
+      if (d.is_selected) cell.classList.add("is-selected");
+      if (d.is_weekend) cell.classList.add("is-weekend");
 
       const numRow = document.createElement("div");
       numRow.className = "cal-month-day-row";
       const badge = document.createElement("span");
       badge.className = "cal-month-day-num";
-      badge.textContent =
-        d.getDate() === 1 ? `${MONTH_SHORT[d.getMonth()]} 1` : String(d.getDate());
+      badge.textContent = d.day_label;
       numRow.appendChild(badge);
       cell.appendChild(numRow);
 
-      const dayEvs = events
-        .filter((ev) => eventOccursOnDay(ev, d))
-        .sort((a, b) => {
-          if (a.is_all_day !== b.is_all_day) return a.is_all_day ? -1 : 1;
-          return (a.start_iso || "").localeCompare(b.start_iso || "");
-        });
-
       const list = document.createElement("div");
       list.className = "cal-month-events";
-      const maxVisible = weeks >= 6 ? 3 : 4;
-      for (const ev of dayEvs.slice(0, maxVisible)) {
+      for (const pillData of d.visible_events || []) {
+        const ev = events[pillData.event_index];
         const pill = document.createElement("button");
         pill.type = "button";
-        pill.className = `cal-month-pill ${showAsClass(ev.show_as)}${ev.is_all_day ? " all-day" : ""}`;
+        pill.className = `cal-month-pill ${pillData.show_as_class}${pillData.is_all_day ? " all-day" : ""}`;
         pill.style.setProperty("--cal-accent", selectedCalendarColor);
-        const s = parseEventDate(ev.start_iso);
-        const timeStr = ev.is_all_day || !s ? "" : `<span class="cal-pill-time">${escapeHtml(formatShortTime(s))}</span> `;
-        pill.innerHTML = `${timeStr}<span class="cal-pill-subj">${escapeHtml(ev.subject || "(No title)")}</span>`;
-        pill.title = `${ev.subject || "(No title)"}${ev.location ? `\nLocation: ${ev.location}` : ""}`;
+        const timeStr = pillData.time_text
+          ? `<span class="cal-pill-time">${escapeHtml(pillData.time_text)}</span> `
+          : "";
+        pill.innerHTML = `${timeStr}<span class="cal-pill-subj">${escapeHtml(pillData.subject)}</span>`;
+        pill.title = pillData.tooltip;
         pill.addEventListener("click", (e) => {
           e.stopPropagation();
-          openEditorForEvent(ev);
+          if (ev) openEditorForEvent(ev);
         });
         list.appendChild(pill);
       }
-      if (dayEvs.length > maxVisible) {
+      if (d.overflow_count > 0) {
         const more = document.createElement("button");
         more.type = "button";
         more.className = "cal-month-more";
-        more.textContent = `+${dayEvs.length - maxVisible} more`;
+        more.textContent = `+${d.overflow_count} more`;
         more.addEventListener("click", (e) => {
           e.stopPropagation();
-          anchorDate = startOfDay(d);
+          anchorDateKey = d.date_key;
           setViewMode("day");
         });
         list.appendChild(more);
@@ -398,13 +213,11 @@
       cell.appendChild(list);
 
       cell.addEventListener("click", () => {
-        anchorDate = startOfDay(d);
+        anchorDateKey = d.date_key;
         renderAll();
       });
       cell.addEventListener("dblclick", () => {
-        const st = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 9, 0);
-        const en = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 10, 0);
-        openNewEditor({ start: st, end: en, isMeeting: false });
+        openNewEditor({ dateKey: d.date_key, startTime: "09:00", endTime: "10:00", isMeeting: false });
       });
 
       grid.appendChild(cell);
@@ -415,66 +228,10 @@
     elSurface.appendChild(wrap);
   }
 
-  function layoutDayEvents(dayEvs, dayDate) {
-    const dayStart = startOfDay(dayDate).getTime();
-    const dayEnd = addDays(dayDate, 1).getTime();
-    const items = dayEvs
-      .map((ev) => {
-        const s = parseEventDate(ev.start_iso);
-        const e = parseEventDate(ev.end_iso) || (s ? new Date(s.getTime() + 30 * 60000) : null);
-        if (!s || !e) return null;
-        const clampedStart = Math.max(s.getTime(), dayStart);
-        const clampedEnd = Math.min(Math.max(e.getTime(), clampedStart + 15 * 60000), dayEnd);
-        const startMin = (clampedStart - dayStart) / 60000;
-        const endMin = Math.max(startMin + 20, (clampedEnd - dayStart) / 60000);
-        return { ev, startMin, endMin, col: 0, totalCols: 1 };
-      })
-      .filter(Boolean)
-      .sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);
-
-    // Greedy overlap clusters
-    let cluster = [];
-    let clusterEnd = -1;
-    const flushCluster = () => {
-      if (cluster.length === 0) return;
-      const cols = [];
-      for (const item of cluster) {
-        let placed = -1;
-        for (let c = 0; c < cols.length; c++) {
-          if (cols[c] <= item.startMin) {
-            placed = c;
-            cols[c] = item.endMin;
-            break;
-          }
-        }
-        if (placed === -1) {
-          placed = cols.length;
-          cols.push(item.endMin);
-        }
-        item.col = placed;
-      }
-      for (const item of cluster) {
-        item.totalCols = cols.length;
-      }
-      cluster = [];
-      clusterEnd = -1;
-    };
-
-    for (const item of items) {
-      if (cluster.length > 0 && item.startMin >= clusterEnd) {
-        flushCluster();
-      }
-      cluster.push(item);
-      if (item.endMin > clusterEnd) clusterEnd = item.endMin;
-    }
-    flushCluster();
-    return items;
-  }
-
-  function renderTimedGrid() {
-    const days = getVisibleDays();
-    const today = startOfDay(new Date());
-    const { startMin: workStart, endMin: workEnd } = getWorkHours();
+  function renderTimedGrid(view) {
+    const cols = view.timed_columns || [];
+    const workStart = view.work_start_min ?? 8 * 60;
+    const workEnd = view.work_end_min ?? 17 * 60;
 
     const wrap = document.createElement("div");
     wrap.className = "cal-timed-wrap";
@@ -482,18 +239,18 @@
     // Sticky day column headers
     const hdr = document.createElement("div");
     hdr.className = "cal-timed-header";
-    hdr.style.gridTemplateColumns = `58px repeat(${days.length}, minmax(0, 1fr))`;
+    hdr.style.gridTemplateColumns = `58px repeat(${cols.length}, minmax(0, 1fr))`;
 
     const gutterHdr = document.createElement("div");
     gutterHdr.className = "cal-time-gutter-hdr";
     hdr.appendChild(gutterHdr);
 
-    for (const d of days) {
+    for (const d of cols) {
       const col = document.createElement("div");
-      col.className = `cal-day-hdr${sameDay(d, today) ? " is-today" : ""}`;
-      col.innerHTML = `<span class="cal-day-hdr-dow">${DAY_NAMES_SHORT[d.getDay()]}</span><span class="cal-day-hdr-num">${d.getDate()}</span>`;
+      col.className = `cal-day-hdr${d.is_today ? " is-today" : ""}`;
+      col.innerHTML = `<span class="cal-day-hdr-dow">${d.dow_short}</span><span class="cal-day-hdr-num">${d.day_num}</span>`;
       col.addEventListener("click", () => {
-        anchorDate = startOfDay(d);
+        anchorDateKey = d.date_key;
         if (viewMode !== "day") setViewMode("day");
       });
       hdr.appendChild(col);
@@ -503,31 +260,31 @@
     // All-day strip
     const allDayRow = document.createElement("div");
     allDayRow.className = "cal-allday-row";
-    allDayRow.style.gridTemplateColumns = `58px repeat(${days.length}, minmax(0, 1fr))`;
+    allDayRow.style.gridTemplateColumns = `58px repeat(${cols.length}, minmax(0, 1fr))`;
 
     const adLabel = document.createElement("div");
     adLabel.className = "cal-allday-gutter";
     adLabel.textContent = "All day";
     allDayRow.appendChild(adLabel);
 
-    for (const d of days) {
+    for (const d of cols) {
       const adCell = document.createElement("div");
       adCell.className = "cal-allday-cell";
-      const adEvents = events.filter((ev) => ev.is_all_day && eventOccursOnDay(ev, d));
-      for (const ev of adEvents) {
+      for (const pillData of d.all_day_events || []) {
+        const ev = events[pillData.event_index];
         const pill = document.createElement("button");
         pill.type = "button";
-        pill.className = `cal-month-pill all-day ${showAsClass(ev.show_as)}`;
+        pill.className = `cal-month-pill all-day ${pillData.show_as_class}`;
         pill.style.setProperty("--cal-accent", selectedCalendarColor);
-        pill.textContent = ev.subject || "(No title)";
+        pill.textContent = pillData.subject;
         pill.addEventListener("click", (e) => {
           e.stopPropagation();
-          openEditorForEvent(ev);
+          if (ev) openEditorForEvent(ev);
         });
         adCell.appendChild(pill);
       }
       adCell.addEventListener("dblclick", () => {
-        openNewEditor({ start: startOfDay(d), end: addDays(d, 1), allDay: true, isMeeting: false });
+        openNewEditor({ dateKey: d.date_key, allDay: true, isMeeting: false });
       });
       allDayRow.appendChild(adCell);
     }
@@ -539,7 +296,7 @@
 
     const bodyGrid = document.createElement("div");
     bodyGrid.className = "cal-timed-body";
-    bodyGrid.style.gridTemplateColumns = `58px repeat(${days.length}, minmax(0, 1fr))`;
+    bodyGrid.style.gridTemplateColumns = `58px repeat(${cols.length}, minmax(0, 1fr))`;
     bodyGrid.style.height = `${24 * HOUR_HEIGHT}px`;
 
     // Left hourly gutter
@@ -559,61 +316,56 @@
     bodyGrid.appendChild(gutter);
 
     // Day columns
-    for (const d of days) {
+    for (const d of cols) {
       const col = document.createElement("div");
-      col.className = `cal-day-col${sameDay(d, today) ? " is-today" : ""}`;
-      const isWeekend = d.getDay() === 0 || d.getDay() === 6;
+      col.className = `cal-day-col${d.is_today ? " is-today" : ""}`;
 
-      // 48 half-hour slots with Classic Outlook work-hours shading
       for (let slot = 0; slot < 48; slot++) {
         const slotMin = slot * 30;
-        const isWork = !isWeekend && slotMin >= workStart && slotMin < workEnd;
+        const isWork = !d.is_weekend && slotMin >= workStart && slotMin < workEnd;
         const slotEl = document.createElement("div");
         slotEl.className = `cal-half-slot${slot % 2 === 0 ? " hour-start" : " half-start"}${isWork ? " work-hour" : " off-hour"}`;
         slotEl.style.height = `${HOUR_HEIGHT / 2}px`;
         slotEl.addEventListener("dblclick", () => {
-          const st = new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(slotMin / 60), slotMin % 60);
-          const en = new Date(st.getTime() + 30 * 60000);
-          openNewEditor({ start: st, end: en, isMeeting: false });
+          const sh = String(Math.floor(slotMin / 60)).padStart(2, "0");
+          const sm = String(slotMin % 60).padStart(2, "0");
+          const endMin = Math.min(23 * 60 + 59, slotMin + 30);
+          const eh = String(Math.floor(endMin / 60)).padStart(2, "0");
+          const em = String(endMin % 60).padStart(2, "0");
+          openNewEditor({ dateKey: d.date_key, startTime: `${sh}:${sm}`, endTime: `${eh}:${em}`, isMeeting: false });
         });
         col.appendChild(slotEl);
       }
 
-      // Positioned timed events
-      const timedEvs = events.filter((ev) => !ev.is_all_day && eventOccursOnDay(ev, d));
-      const laidOut = layoutDayEvents(timedEvs, d);
-      for (const item of laidOut) {
+      // Positioned timed events laid out by Rust
+      for (const item of d.timed_events || []) {
+        const ev = events[item.event_index];
         const block = document.createElement("button");
         block.type = "button";
-        block.className = `cal-timed-event ${showAsClass(item.ev.show_as)}`;
+        block.className = `cal-timed-event ${item.show_as_class}`;
         block.style.setProperty("--cal-accent", selectedCalendarColor);
-        const topPx = (item.startMin / 60) * HOUR_HEIGHT;
-        const heightPx = Math.max(20, ((item.endMin - item.startMin) / 60) * HOUR_HEIGHT - 2);
-        const widthPct = 100 / item.totalCols;
+        const topPx = (item.start_min / 60) * HOUR_HEIGHT;
+        const heightPx = Math.max(20, ((item.end_min - item.start_min) / 60) * HOUR_HEIGHT - 2);
+        const widthPct = 100 / item.total_cols;
         const leftPct = item.col * widthPct;
         block.style.top = `${topPx}px`;
         block.style.height = `${heightPx}px`;
         block.style.left = `calc(${leftPct}% + 2px)`;
         block.style.width = `calc(${widthPct}% - 5px)`;
-
-        const s = parseEventDate(item.ev.start_iso);
-        const e = parseEventDate(item.ev.end_iso);
-        const timeText = s && e ? `${formatShortTime(s)} – ${formatShortTime(e)}` : "";
         block.innerHTML = `
-          <div class="cal-ev-title">${escapeHtml(item.ev.subject || "(No title)")}</div>
-          ${heightPx >= 34 && timeText ? `<div class="cal-ev-meta">${escapeHtml(timeText)}</div>` : ""}
-          ${heightPx >= 50 && item.ev.location ? `<div class="cal-ev-meta">${escapeHtml(item.ev.location)}</div>` : ""}
+          <div class="cal-ev-title">${escapeHtml(item.subject)}</div>
+          ${heightPx >= 34 && item.time_text ? `<div class="cal-ev-meta">${escapeHtml(item.time_text)}</div>` : ""}
+          ${heightPx >= 50 && item.location ? `<div class="cal-ev-meta">${escapeHtml(item.location)}</div>` : ""}
         `;
-        block.title = `${item.ev.subject || "(No title)"}\n${timeText}${item.ev.location ? `\nLocation: ${item.ev.location}` : ""}`;
+        block.title = item.tooltip;
         block.addEventListener("click", (evClick) => {
           evClick.stopPropagation();
-          openEditorForEvent(item.ev);
+          if (ev) openEditorForEvent(ev);
         });
         col.appendChild(block);
       }
 
-      // Live current-time red indicator bar on Today
-      if (sameDay(d, today)) {
+      if (d.is_today) {
         const now = new Date();
         const nowMin = now.getHours() * 60 + now.getMinutes();
         const line = document.createElement("div");
@@ -631,7 +383,6 @@
     elSurface.innerHTML = "";
     elSurface.appendChild(wrap);
 
-    // Auto-scroll to 30 min before work hours start (e.g. 7:30 AM)
     const scrollTarget = Math.max(0, ((workStart - 30) / 60) * HOUR_HEIGHT);
     scroller.scrollTop = scrollTarget;
   }
@@ -644,56 +395,69 @@
     line.style.top = `${(nowMin / 60) * HOUR_HEIGHT}px`;
   }
 
-  function renderAll() {
+  async function renderAll() {
     syncModeButtons();
-    updateHeading();
-    renderMiniCalendars();
+    const seq = ++renderSeq;
+    let view;
+    try {
+      view = await OO.invoke("compute_calendar_view", {
+        events,
+        mode: viewMode,
+        anchorDate: anchorDateKey,
+        miniBaseMonth: miniBaseMonthKey,
+      });
+    } catch (e) {
+      OO.log(`Calendar view computation failed: ${e}`, "err");
+      return null;
+    }
+    if (seq !== renderSeq) return view;
+    lastView = view;
+    anchorDateKey = view.anchor_date;
+    miniBaseMonthKey = view.mini_base_month;
+    elHeading.textContent = view.heading;
+    renderMiniMonth(elMini1, view.mini_months[0], true);
+    renderMiniMonth(elMini2, view.mini_months[1], false);
+
     if (!selectedAccountId) {
       elSurface.innerHTML =
         '<div class="empty-state">Sign in to a Microsoft 365 / Outlook.com account in <strong>File → Account Information</strong> to view and manage your Calendar.</div>';
-      return;
+      return view;
     }
     if (viewMode === "month") {
-      renderMonthGrid();
+      renderMonthGrid(view);
     } else {
-      renderTimedGrid();
+      renderTimedGrid(view);
     }
-    OO.setItemsStatus(`Events: ${events.length}`);
+    OO.setItemsStatus(`Events: ${view.events_count}`);
+    return view;
   }
 
-  function setViewMode(mode) {
+  async function setViewMode(mode) {
     viewMode = mode;
     if (mode !== "next7") {
-      localStorage.setItem("oo.cal.mode", mode);
+      OO.invoke("update_ui_state", { patch: { calendar_mode: mode } }).catch(() => {});
     }
-    renderAll();
+    await renderAll();
     refreshEvents();
   }
 
-  function stepRange(dir) {
-    if (viewMode === "month") {
-      anchorDate = new Date(anchorDate.getFullYear(), anchorDate.getMonth() + dir, 1);
-      miniBaseMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1);
-    } else if (viewMode === "day") {
-      anchorDate = addDays(anchorDate, dir);
-    } else {
-      anchorDate = addDays(anchorDate, dir * 7);
-    }
-    if (
-      anchorDate.getFullYear() !== miniBaseMonth.getFullYear() ||
-      anchorDate.getMonth() < miniBaseMonth.getMonth() ||
-      anchorDate.getMonth() > miniBaseMonth.getMonth() + 1
-    ) {
-      miniBaseMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1);
-    }
-    renderAll();
+  async function stepRange(dir) {
+    const stepped = await OO.invoke("step_calendar_view_dates", {
+      mode: viewMode,
+      anchorDate: anchorDateKey,
+      miniBaseMonth: miniBaseMonthKey,
+      dir,
+    });
+    anchorDateKey = stepped.anchor_date;
+    miniBaseMonthKey = stepped.mini_base_month;
+    await renderAll();
     refreshEvents();
   }
 
-  function goToday() {
-    anchorDate = startOfDay(new Date());
-    miniBaseMonth = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), 1);
-    renderAll();
+  async function goToday() {
+    anchorDateKey = null;
+    miniBaseMonthKey = null;
+    await renderAll();
     refreshEvents();
   }
 
@@ -779,14 +543,16 @@
   async function refreshEvents() {
     if (!selectedAccountId) {
       events = [];
-      renderAll();
+      await renderAll();
       return;
     }
     if (isLoading) return;
     isLoading = true;
     OO.setStatus("Loading calendar events…");
     try {
-      const { startIso, endIso } = getFetchRange();
+      const view = lastView || (await renderAll());
+      const startIso = view.fetch_start_iso;
+      const endIso = view.fetch_end_iso;
       events =
         (await OO.invoke("fetch_calendar_events", {
           accountId: selectedAccountId,
@@ -794,14 +560,13 @@
           startIso,
           endIso,
         })) || [];
-      renderAll();
+      await renderAll();
       OO.setStatus(`Calendar updated (${events.length} event${events.length === 1 ? "" : "s"} in range)`);
     } catch (e) {
       OO.log(`Calendar refresh failed: ${e}`, "err");
-      // Fallback to cached events if offline
       try {
         events = (await OO.invoke("get_calendar_events")) || [];
-        renderAll();
+        await renderAll();
       } catch (_) {}
     } finally {
       isLoading = false;
@@ -825,15 +590,20 @@
     }
   }
 
-  function openNewEditor({ start, end, allDay = false, isMeeting = false, attendeeEmail = "" } = {}) {
+  function openNewEditor({ dateKey = null, startTime = null, endTime = null, allDay = false, isMeeting = false, attendeeEmail = "" } = {}) {
     if (!selectedAccountId) {
       OO.log("Connect a Microsoft account in File → Account Information first.", "warn");
       return;
     }
     editingEvent = null;
     const now = new Date();
-    const defStart = start || new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours() + 1, 0);
-    const defEnd = end || new Date(defStart.getTime() + 60 * 60000);
+    const fallbackDate =
+      dateKey ||
+      anchorDateKey ||
+      `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const nextHour = (now.getHours() + 1) % 24;
+    const defStartTime = startTime || `${String(nextHour).padStart(2, "0")}:00`;
+    const defEndTime = endTime || `${String((nextHour + 1) % 24).padStart(2, "0")}:00`;
     const defRem = OO.getAppSettings()?.options?.calendar_default_reminder_mins ?? 15;
 
     elModalTitle.textContent = isMeeting ? "New Meeting" : "New Appointment";
@@ -841,10 +611,10 @@
     elAtt.value = attendeeEmail || "";
     elAttRow.classList.toggle("hidden", !isMeeting && !attendeeEmail);
     elLoc.value = "";
-    elStartDate.value = dateKey(defStart);
-    elStartTime.value = formatInputTime(defStart);
-    elEndDate.value = dateKey(defEnd);
-    elEndTime.value = formatInputTime(defEnd);
+    elStartDate.value = fallbackDate;
+    elStartTime.value = defStartTime;
+    elEndDate.value = fallbackDate;
+    elEndTime.value = defEndTime;
     elAllDay.checked = Boolean(allDay);
     elReminder.value = String(defRem);
     elShowAs.value = "busy";
@@ -858,22 +628,20 @@
     elSubj.focus();
   }
 
-  function openEditorForEvent(ev) {
+  async function openEditorForEvent(ev) {
     editingEvent = ev;
-    const s = parseEventDate(ev.start_iso) || new Date();
-    const e = parseEventDate(ev.end_iso) || new Date(s.getTime() + 30 * 60000);
+    const fields = await OO.invoke("format_calendar_event_for_editor", { event: ev });
     const hasAtts = Array.isArray(ev.attendees) && ev.attendees.length > 0;
 
     elModalTitle.textContent = hasAtts ? "Edit Meeting" : "Edit Appointment";
     elSubj.value = ev.subject || "";
-    elAtt.value = (ev.attendees || []).join("; ");
+    elAtt.value = (ev.attendees || []).map((a) => (typeof a === "string" ? a : a.address || "")).filter(Boolean).join("; ");
     elAttRow.classList.remove("hidden");
     elLoc.value = ev.location || "";
-    elStartDate.value = dateKey(s);
-    elStartTime.value = formatInputTime(s);
-    const displayEnd = ev.is_all_day && e > s ? addDays(e, -1) : e;
-    elEndDate.value = dateKey(displayEnd);
-    elEndTime.value = formatInputTime(e);
+    elStartDate.value = fields.start_date;
+    elStartTime.value = fields.start_time;
+    elEndDate.value = fields.end_date;
+    elEndTime.value = fields.end_time;
     elAllDay.checked = Boolean(ev.is_all_day);
     elReminder.value = ev.is_reminder_on === false ? "none" : String(ev.reminder_minutes_before_start ?? 15);
     elShowAs.value = ev.show_as || "busy";
@@ -893,76 +661,28 @@
   }
 
   async function saveEditor() {
-    const subject = elSubj.value.trim();
-    if (!subject) {
-      showEditorError("Please enter a title for the appointment.");
-      elSubj.focus();
-      return;
-    }
-    const allDay = elAllDay.checked;
-    let startIso = "";
-    let endIso = "";
-    if (allDay) {
-      const sd = elStartDate.value;
-      const ed = elEndDate.value || sd;
-      if (!sd) {
-        showEditorError("Please select a start date.");
-        return;
-      }
-      // Graph requires all-day start/end at 00:00:00Z with end = day after inclusive end date
-      const [sy, sm, sday] = sd.split("-").map(Number);
-      const [ey, em, eday] = ed.split("-").map(Number);
-      const sUtc = new Date(Date.UTC(sy, sm - 1, sday, 0, 0, 0));
-      let eUtc = new Date(Date.UTC(ey, em - 1, eday + 1, 0, 0, 0));
-      if (eUtc <= sUtc) {
-        eUtc = new Date(Date.UTC(sy, sm - 1, sday + 1, 0, 0, 0));
-      }
-      startIso = sUtc.toISOString();
-      endIso = eUtc.toISOString();
-    } else {
-      const sDate = new Date(`${elStartDate.value}T${elStartTime.value || "09:00"}`);
-      const eDate = new Date(`${elEndDate.value || elStartDate.value}T${elEndTime.value || "10:00"}`);
-      if (Number.isNaN(sDate.getTime()) || Number.isNaN(eDate.getTime())) {
-        showEditorError("Please enter valid start and end dates and times.");
-        return;
-      }
-      if (eDate <= sDate) {
-        showEditorError("End time must be after start time.");
-        return;
-      }
-      startIso = sDate.toISOString();
-      endIso = eDate.toISOString();
-    }
-
-    const attendees = elAtt.value
-      .split(/[;,]/)
-      .map((s) => s.trim())
-      .filter((s) => s.includes("@"));
-    const remVal = elReminder.value;
-    const isReminderOn = remVal !== "none";
-    const reminderMins = isReminderOn ? Number(remVal) || 0 : 0;
-
     btnSave.disabled = true;
     showEditorError("");
     try {
-      await OO.invoke("save_calendar_event", {
+      const saved = await OO.invoke("save_calendar_event_form", {
         accountId: selectedAccountId,
         calendarId: selectedCalendarId,
         eventId: editingEvent ? editingEvent.event_id : null,
-        input: {
-          subject,
-          start_iso: startIso,
-          end_iso: endIso,
-          is_all_day: allDay,
-          location: elLoc.value.trim(),
+        form: {
+          subject: elSubj.value,
+          start_date: elStartDate.value,
+          start_time: elStartTime.value,
+          end_date: elEndDate.value,
+          end_time: elEndTime.value,
+          is_all_day: elAllDay.checked,
+          location: elLoc.value,
           body_text: elNotes.value,
-          attendees,
+          attendees_raw: elAtt.value,
           show_as: elShowAs.value || "busy",
-          is_reminder_on: isReminderOn,
-          reminder_minutes_before_start: reminderMins,
+          reminder_value: elReminder.value,
         },
       });
-      OO.log(editingEvent ? `Updated "${subject}".` : `Created "${subject}".`, "ok");
+      OO.log(editingEvent ? `Updated "${saved.subject}".` : `Created "${saved.subject}".`, "ok");
       closeEditor();
       await refreshEvents();
       OO.invoke("poll_reminders_now", { openIfDue: false }).catch(() => {});
@@ -1014,7 +734,7 @@
   document.getElementById("rib-cal-new-meeting")?.addEventListener("click", () => openNewEditor({ isMeeting: true }));
   document.getElementById("rib-cal-today")?.addEventListener("click", goToday);
   document.getElementById("rib-cal-next7")?.addEventListener("click", () => {
-    anchorDate = startOfDay(new Date());
+    anchorDateKey = null;
     setViewMode("next7");
   });
   document.getElementById("rib-cal-refresh")?.addEventListener("click", async () => {
@@ -1035,7 +755,6 @@
     if (e.target === elModal) closeEditor();
   });
 
-  // Keep current-time red line fresh every minute
   nowLineTimer = setInterval(updateNowLinePosition, 60_000);
   window.addEventListener("beforeunload", () => {
     if (nowLineTimer) clearInterval(nowLineTimer);
@@ -1043,8 +762,12 @@
 
   window.OOCalendar = {
     async onActivate() {
+      try {
+        const ui = await OO.invoke("get_ui_state");
+        if (ui?.calendar_mode) viewMode = ui.calendar_mode;
+      } catch (_) {}
       const hasAcct = populateAccountDropdown();
-      renderAll();
+      await renderAll();
       if (hasAcct) {
         await loadCalendarsForAccount();
         await refreshEvents();
@@ -1054,14 +777,14 @@
     isEditorOpen: () => !elModal.classList.contains("hidden"),
     closeEditor,
     async jumpToIsoDate(iso) {
-      const d = parseEventDate(iso);
-      if (d) {
-        anchorDate = startOfDay(d);
-        miniBaseMonth = new Date(d.getFullYear(), d.getMonth(), 1);
+      const dk = await OO.invoke("iso_to_calendar_date_key", { iso }).catch(() => null);
+      if (dk) {
+        anchorDateKey = dk;
+        miniBaseMonthKey = `${dk.slice(0, 7)}-01`;
         viewMode = "day";
       }
       const hasAcct = populateAccountDropdown();
-      renderAll();
+      await renderAll();
       if (hasAcct) {
         await loadCalendarsForAccount();
         await refreshEvents();

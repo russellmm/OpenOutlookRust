@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::display::avatar_color;
 use crate::paths::ensure_private_dir;
 
 pub const MAX_RECENT_RECIPIENTS_PER_ACCOUNT: usize = 500;
@@ -578,4 +579,160 @@ pub fn resolve_recipient_names(raw: &str, directory: &[RecipientEntry]) -> Check
         resolved_count,
         unresolved,
     }
+}
+
+/// UI-ready recipient row with precomputed display label, initials, and avatar color.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecipientDisplayEntry {
+    pub name: String,
+    pub address: String,
+    pub source: RecipientSource,
+    pub last_used_unix: i64,
+    pub uses: u32,
+    pub shown: String,
+    pub initials: String,
+    pub avatar_color: String,
+}
+
+impl From<&RecipientEntry> for RecipientDisplayEntry {
+    fn from(e: &RecipientEntry) -> Self {
+        Self {
+            name: e.name.clone(),
+            address: e.address.clone(),
+            source: e.source,
+            last_used_unix: e.last_used_unix,
+            uses: e.uses,
+            shown: e.shown().to_string(),
+            initials: e.initials(),
+            avatar_color: avatar_color(&e.address).to_string(),
+        }
+    }
+}
+
+/// Splits `raw` into `(prefix_up_to_last_delimiter, current_trailing_token)` respecting quotes & `<...>`.
+fn split_last_delimiter(raw: &str) -> (&str, &str) {
+    let mut in_quotes = false;
+    let mut angle_depth = 0usize;
+    let mut last_cut: Option<usize> = None;
+    for (idx, ch) in raw.char_indices() {
+        match ch {
+            '"' => in_quotes = !in_quotes,
+            '<' if !in_quotes => angle_depth += 1,
+            '>' if !in_quotes => angle_depth = angle_depth.saturating_sub(1),
+            ';' | ',' if !in_quotes && angle_depth == 0 => last_cut = Some(idx),
+            _ => {}
+        }
+    }
+    match last_cut {
+        Some(pos) => (&raw[..=pos], &raw[pos + 1..]),
+        None => ("", raw),
+    }
+}
+
+/// Returns the active trailing token being typed in a recipient field.
+pub fn current_recipient_token(raw: &str) -> String {
+    split_last_delimiter(raw).1.trim_start().to_string()
+}
+
+/// Replaces the trailing token in `raw` with `address; `.
+pub fn accept_recipient_token(raw: &str, address: &str) -> String {
+    let (head_raw, _) = split_last_delimiter(raw);
+    let head = head_raw.trim_end();
+    if head.is_empty() {
+        format!("{}; ", address.trim())
+    } else {
+        format!("{head} {}; ", address.trim())
+    }
+}
+
+/// Appends unique addresses to a recipient field, preserving existing entries.
+pub fn append_recipient_addresses(raw: &str, addresses: &[String]) -> String {
+    let mut existing: HashSet<String> = split_recipient_tokens(raw)
+        .into_iter()
+        .map(|a| parse_display_address(&a).1.to_ascii_lowercase())
+        .collect();
+    let mut out = raw.trim_end().to_string();
+    if !out.is_empty() && !out.ends_with(';') && !out.ends_with(',') {
+        out.push(';');
+    }
+    for addr in addresses {
+        let clean = addr.trim();
+        let key = parse_display_address(clean).1.to_ascii_lowercase();
+        if clean.is_empty() || !existing.insert(key) {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(clean);
+        out.push(';');
+    }
+    if out.is_empty() {
+        out
+    } else {
+        format!("{out} ")
+    }
+}
+
+/// Replaces the first occurrence of `old_token` (case-insensitive) with `new_address`.
+pub fn replace_recipient_token(raw: &str, old_token: &str, new_address: &str) -> String {
+    let parts = split_recipient_tokens(raw);
+    let mut replaced = false;
+    let next: Vec<String> = parts
+        .into_iter()
+        .map(|p| {
+            if !replaced && p.eq_ignore_ascii_case(old_token) {
+                replaced = true;
+                new_address.trim().to_string()
+            } else {
+                p
+            }
+        })
+        .collect();
+    if next.is_empty() {
+        String::new()
+    } else {
+        format!("{}; ", next.join("; "))
+    }
+}
+
+/// Computes autocomplete suggestions directly from the raw input field value.
+pub fn suggest_for_field_input(
+    all: &[RecipientEntry],
+    raw_input: &str,
+    max: usize,
+) -> (String, Vec<RecipientDisplayEntry>) {
+    let tokens = split_recipient_tokens(raw_input);
+    let tok = current_recipient_token(raw_input);
+    let exclude: &[String] = if tok.is_empty() || tokens.is_empty() {
+        &tokens
+    } else {
+        &tokens[..tokens.len() - 1]
+    };
+    let matches = suggest_recipients(all, &tok, exclude, max)
+        .iter()
+        .map(RecipientDisplayEntry::from)
+        .collect();
+    (tok, matches)
+}
+
+/// Filters recipient directory entries for the Select Names modal.
+pub fn filter_recipients_for_book(
+    entries: &[RecipientEntry],
+    query: &str,
+    name_only: bool,
+) -> Vec<RecipientDisplayEntry> {
+    let q = query.trim();
+    let q_lower = q.to_lowercase();
+    entries
+        .iter()
+        .filter(|e| {
+            if q.is_empty() {
+                return true;
+            }
+            recipient_matches(e, q, name_only)
+                || (!name_only && e.address.to_lowercase().contains(&q_lower))
+        })
+        .map(RecipientDisplayEntry::from)
+        .collect()
 }

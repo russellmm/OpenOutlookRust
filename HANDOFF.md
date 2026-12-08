@@ -1,9 +1,10 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-08  
-**Current Version:** `v0.1.19 (Rev 42)`  
+**Current Version:** `v0.1.21 (Rev 44)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
+**JS-to-Rust Migration Log:** [rustmigration.md](rustmigration.md)  
 **Built Linux Package:** `dist/openoutlook-rust_0.1.18_amd64.deb` (7.4 MB, gitignored)  
 **Windows 11 Standalone Build:** `scripts/build-windows-docker.sh` → `dist/windows-x64/` (`OpenOutlook.exe` + `WebView2Loader.dll` + `openoutlook-oauth.json`)
 
@@ -16,8 +17,8 @@
 - **PST engine in pure Rust (since `v0.1.9`):** `crates/openpst-rs` ([README](crates/openpst-rs/README.md)), a byte-for-byte port of the original OpenOutlook C11 engine. The app links no C code. Since v0.1.16 the C engine and its FFI crates are no longer in this repo (it lives in the OpenOutlook project); the last commit with them is `2c9cea6` (v0.1.15). Test bench: `crates/pstlab` ([README](crates/pstlab/README.md)).
 - **Cloud mirrors are replicas** of the online mailbox within the "Mail to keep offline" window (default 12 months, or All): Graph delta per folder for Microsoft, history + one copy per label for Gmail.
 - **Zero OpenSSL runtime dependency:** Pure-Rust TLS (`rustls` + `oo7` `native_crypto`).
-- **13 workspace crates, clippy 0 warnings (`-D warnings`), `cargo test --workspace`: 28 suites, 78 tests pass** (plus ignored tests that need real PST copies).
-- **Strict isolation from original Avalonia `OpenOutlook`:** All Rust config files live under `~/.config/OpenOutlook/openoutlook-rust-*.json` so original `settings.json`, `options.json`, `reminders-state.json`, `recent-recipients.json`, `folder-order.json`, and `junk-*.json` are never overwritten (read-only import buttons are provided).
+- **11 workspace crates, clippy 0 warnings (`-D warnings`), `cargo test --workspace` passing** (including 14 new unit tests across `oo-domain` and `oo-html`, plus ignored tests that need real PST copies).
+- **Strict isolation from original Avalonia `OpenOutlook`:** All Rust config files live under `~/.config/OpenOutlook/openoutlook-rust-*.json` (including `openoutlook-rust-ui-state.json`, which replaced all browser `localStorage` state) so original `settings.json`, `options.json`, `reminders-state.json`, `recent-recipients.json`, `folder-order.json`, and `junk-*.json` are never overwritten (read-only import buttons are provided).
 
 ---
 
@@ -49,7 +50,7 @@ The Docker build runs:
 >
 > **PST engine checks** (run after any engine change; details in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing)): `cargo test -p openpst-rs`, `cargo test -p pstlab --features gui --bin pstlab -- --include-ignored`, `OO_TEST_PST=<copy> cargo test -p openoutlook-desktop real_pst -- --ignored`, ScanPST on a file written by the change (`crates/pstlab/scripts/run_scanpst.ps1`).
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `42`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `44`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -60,19 +61,19 @@ The Docker build runs:
 | `crates/openpst-rs/` | **The app's PST engine**, pure Rust (`forbid(unsafe_code)`): reader, journaled in-place writer, folder/message ops, cross-PST copy, search, RTF→HTML, `check`/`verify`/`fix` (R1–R14). [README](crates/openpst-rs/README.md) | `ndb.rs`, `ltp.rs`, `msg.rs`, `wr.rs`, `edit.rs`, `ops.rs`, `folders.rs`, `xcopy.rs`, `check.rs`, `fix.rs`, `api.rs` |
 | `crates/openpst-text/` | Unicode search folding (`unicode-normalization` + `caseless`) and HTML5 named entities (`markup5ever`), used by the engine and by message-list sorting | `src/lib.rs` |
 | `crates/pstlab/` | Engine test bench: `pstop`, PST Lab GUI + headless GUI tests, >8 GB / boundary / SCANPST scripts. [README](crates/pstlab/README.md) | `src/lib.rs`, `src/bin/*.rs`, `scripts/*` |
-| `crates/oo-domain/` | Shared domain models, `AppSettings`, `TrustCenterSettings`, `OutlookOptions`, atomic `0600` persistence | `src/models.rs`, `src/settings.rs`, `src/paths.rs` |
+| `crates/oo-domain/` | Shared domain models, `AppSettings`, `TrustCenterSettings`, `OutlookOptions`, `UiState`, shared `display` formatters, `message_view`, `calendar_view`, `contacts_view`, `recipients`, atomic `0600` persistence | `src/models.rs`, `src/settings.rs`, `src/ui_state.rs`, `src/display.rs`, `src/message_view.rs`, `src/calendar_view.rs`, `src/contacts_view.rs`, `src/recipients.rs`, `src/paths.rs` |
 | `crates/oo-auth/` | OAuth 2.0 PKCE + loopback callback (`localhost/callback` MS, `127.0.0.1/callback` Google) + OS Credential Store (`oo7` / Windows CredMan chunking) | `src/lib.rs` |
 | `crates/oo-graph/` | Microsoft Graph client (`$batch` of 20, `Retry-After`, Mail, Calendar, Contacts, `list_folder_messages_before`, `PermanentDeleteGuard`) | `src/lib.rs` |
 | `crates/oo-gmail/` | Gmail REST API client + RFC 2822 MIME builder (inline `cid:` & 25 MB cap) | `src/lib.rs` |
 | `crates/oo-mirror/` | Local PST + SQLite WAL (`<address>.pst` + `<address>.sync`) offline mirror, 12-month window, tombstones, optimistic mutations & outbox | `src/lib.rs` |
-| `crates/oo-html/` | HTML email sanitizer, CSP lock-down, `cid:` → `oo-img` rewrite, CSS beacon & 1×1 pixel filter, dark-mode `@media (prefers-color-scheme: dark)` stripper + `color-scheme: light only` | `src/lib.rs`, `src/image.rs` |
-| `crates/oo-junk/` | Exact 19 OpenOutlook Junk Cleaner / Inbox Cleaner rules, Safe/Blocked lists, From-line keywords, Outlook `.txt` import/export, read-only `.ost` junk list importer, cleaner log | `src/config.rs`, `src/rules.rs`, `src/lists.rs`, `src/lib.rs` |
-| `apps/desktop/src-tauri/` | Tauri v2 backend (`main.rs`, `sync_engine.rs`, `tray.rs`, `gpu_select.rs`, `remote_img.rs`, `sample_pst.rs`, `secret_probe.rs`), custom `oo-img` URI scheme, single-instance lock, system tray + Unity D-Bus dock badge, Linux multi-GPU binding, multi-window capabilities | `src/main.rs`, `src/tray.rs`, `src/gpu_select.rs`, `build.rs`, `capabilities/*.json` |
-| `apps/desktop/frontend/` | Classic Outlook UI: Main window (`index.html`, `styles.css`, `main.js`, `calendar.js`, `people.js`), Popout Reader (`reader.html`, `reader.js`), WYSIWYG Compose (`compose.html`, `compose.js`), Popout Reminders (`reminders.html`, `reminders.js`) | `index.html`, `styles.css`, `main.js`, `calendar.js`, `people.js`, `compose.js`, `reader.js`, `reminders.js` |
+| `crates/oo-html/` | HTML email sanitizer, CSP lock-down, `cid:` → `oo-img` rewrite, CSS beacon & 1×1 pixel filter, dark-mode stripper + `color-scheme: light only`, outgoing compose `data:`→`cid:` & HTML↔plain-text (`compose.rs`) | `src/lib.rs`, `src/image.rs`, `src/compose.rs` |
+| `crates/oo-junk/` | Exact 19 OpenOutlook Junk Cleaner / Inbox Cleaner rules, Safe/Blocked lists + tab mutators, From-line keywords, Outlook `.txt` import/export, read-only `.ost` junk list importer, cleaner log | `src/config.rs`, `src/rules.rs`, `src/lists.rs`, `src/lib.rs` |
+| `apps/desktop/src-tauri/` | Modular Tauri v2 backend (`main.rs` + `commands/{accounts,calendar,compose,junk,mail,people,scheduler,settings,ui}.rs`, `sync_engine.rs`, `tray.rs`, `gpu_select.rs`, `remote_img.rs`, `sample_pst.rs`, `secret_probe.rs`), custom `oo-img` URI scheme, single-instance lock, system tray + Unity D-Bus dock badge, Linux multi-GPU binding, multi-window capabilities | `src/main.rs`, `src/commands/*.rs`, `src/tray.rs`, `src/gpu_select.rs`, `build.rs`, `capabilities/*.json` |
+| `apps/desktop/frontend/` | Thin Classic Outlook UI (zero `localStorage`, declarative `data-opt` Options binding, Rust-backed ViewModels) | `index.html`, `styles.css`, `main.js`, `calendar.js`, `people.js`, `compose.js`, `reader.js`, `reminders.js`, `email-links.js` |
 
 ---
 
-## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 39`)
+## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 44`)
 
 ### Foundation & Spike (`v0.1.0 – v0.1.1`, `Rev 1 – 3`)
 - Statically linked C `openpst` (replaced by `openpst-rs` in `v0.1.9`) + pure-Rust TLS + Tauri v2 multi-window desktop shell. The spike's platform findings now live in DESIGN_SPEC §10; `SPIKE_STATUS.md` was removed in `v0.1.16`.
@@ -349,6 +350,28 @@ The Docker build runs:
 - User: moving up/down quickly through the Inbox (both accounts), the reading pane showed every message passed, one after another, before reaching the highlighted one; the delay grew with each message passed. Cause: `openMessage` sent a `read_message` for every row passed and rendered every reply in order. The backend runs them one at a time (store lock, sanitizing, pictures for trusted senders), so the last one waited behind all the others.
 - Fix (`main.js openMessage`): each call takes a sequence number (`readSeq`); at most one `read_message` runs at a time (`readInFlight`), selections made meanwhile wait, and only the newest one is read when it ends; a reply for a message no longer selected is dropped. `clearReadingPane` bumps the sequence so a late reply can't repaint a cleared pane. "Mark item as read when selection changes" now applies to the message that was shown (`shownMsgNid`), not to rows skipped on the way.
 - Checked with the real frontend and a stubbed backend (one read at a time, 400 ms each), 10 Down-arrow presses 50 ms apart: before, 10 reads, the pane showed all 10 in turn and reached the highlighted one after 4.1 s; after, 3 reads (first, one in the middle, the last) and the highlighted one showed after 1.3 s. Not timed in the built app.
+
+**JS-to-Rust Migration Phases 1–3 & Modular Backend (`v0.1.20`, `Rev 43`, 2026-12-08):**
+- Moved frontend business logic, state, layout math, and HTML processing from vanilla JS into pure-Rust crates (`oo-domain`, `oo-html`, `oo-junk`) and modular Tauri commands; see [rustmigration.md](rustmigration.md) for the complete inventory and metrics.
+- **New pure-Rust modules:** `oo-domain::display` (unified byte/date/avatar/reminder formatters), `oo-domain::ui_state` (`openoutlook-rust-ui-state.json` replacing all `localStorage` across every window with live `"ui-state-updated"` broadcasts), `oo-domain::calendar_view` (date grids, dual mini-months, greedy overlap-column layout, Graph UTC/all-day form normalization), `oo-domain::contacts_view` (`openpst-text` folded sort & A–Z jump map), and `oo-html::compose` (`kuchikiki`-based `data:`→`cid:` extraction, `<p style="margin:0;">` normalization, HTML↔plain-text, signature/table builders, missing-attachment check).
+- **Eliminated IPC & JS duplication:** Added Rust-side `ActiveMessageCache` (`get_arranged_messages`, `search_arranged_messages`, `rearrange_active_messages`, `compute_neighbor_selection`) removing the full-list JS→Rust round-trip; wired `compose.js` autocomplete/Select Names/field editing directly to `oo-domain::recipients` (quoted-comma safe); moved auto-spam-check 30s throttle and People batched photo fetching (`tokio::sync::Semaphore(4)`) into Rust; moved Junk Options working-list normalization into `oo-junk::JunkLists`.
+- **Modular Tauri host & declarative Options:** Split `apps/desktop/src-tauri/src/main.rs` (8,233 → 1,204 lines) into 9 feature modules under `apps/desktop/src-tauri/src/commands/`. Annotated all 80 File → Options / Trust Center controls in `index.html` with `data-opt` / `data-tc-opt` attributes so `main.js` binds directly to Rust's `OutlookOptions` / `TrustCenterSettings` schema (-813 lines / -35.1 KB of JS removed across all 6 active JS files; 0 `localStorage` calls left).
+- Verified: `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings across all 11 crates), 14 new unit tests in `oo-domain` & `oo-html`, and release `openoutlook-desktop.exe` built cleanly with MSVC.
+
+**Instant Reading Pane & Progressive Async Image Streaming (`v0.1.21`, `Rev 44`, 2026-12-08):**
+- User reported emails taking a long time to appear in the reading pane. Investigation found five compounding bottlenecks (email bodies were already read from the local PST mirror, not the mail server):
+  1. `read_message` blocked synchronously on `remote_img::fetch_many_safe` for trusted/safe senders (up to 12s/URL, 20s batch), constructed a brand-new `reqwest::Client` + TLS handshake per image hop with no cross-message caching, and ran `sanitize_email_html` twice.
+  2. `main.js` serialized every click behind `while (readInFlight)` and scanned all `.msg-row` elements via `querySelectorAll(".msg-row")` on each click.
+  3. `set_message_state` ran synchronously on the UI thread and invoked `reconcile_tray_indicator` → `pst.messages(inbox_nid)` on every mounted store, which opened every message node in both Inboxes due to `TMPL_60E_COLS` omitting column `0x1090`.
+  4. `run_inbox_spam_check` (auto-triggered on clicking Inbox/Junk) and 5-minute background Junk Cleaner loops held the exclusive `state.stores` mutex across 200+ message opens and evaluations, stalling `read_message`.
+  5. `read_message` ran `html_to_text` while holding `state.stores` and had no rendered-message cache.
+- **Fixes:**
+  - `oo-html`: added single-pass `sanitize_email_html_progressive` + `ServedImageSlot` (`Ready` vs `PendingRemote`) and atomic `Debug` `DecodedPixelBudget` (`crates/oo-html/src/lib.rs`, `image.rs`), plus unit test `progressive_sanitize_creates_pending_remote_slots_only_when_allowed`.
+  - `remote_img.rs`: replaced per-image client creation with a single shared HTTP/2 + TLS keep-alive `reqwest::Client` backed by `PublicOnlyDnsResolver` (60s verified-public-IP DNS cache, same SSRF/DNS-rebinding protection) plus `RemoteImageCache` (64 MB / 512-entry LRU, 60s negative cache, in-flight dedup with `Drop` cleanup guard).
+  - `main.rs` & `commands/mail.rs`: upgraded `oo-img` to `register_asynchronous_uri_scheme_protocol` for non-blocking per-image streaming (inline/cached images respond synchronously; uncached remote images stream asynchronously on Tokio with per-message 32 MB / 64M-pixel budgets); added epoch-invalidated `RenderedMessageCache` (16-entry LRU, invalidated on settings/junk/draft/delete/move/store changes); moved `html_to_text`, HTML sanitization, and junk evaluation outside the `stores` lock; converted `set_message_state` to `async` (`spawn_blocking`).
+  - `openpst-rs`, `commands/junk.rs`, `commands/scheduler.rs`: added `Pst::unread_nids` (reads only `0x0E07` flags from the contents table) for `reconcile_tray_indicator`; chunked `run_inbox_spam_check` and periodic Junk Cleaner scans (10–20 messages per lock slice + `yield_now`, with rule evaluation outside `stores` lock, on `spawn_blocking`).
+  - `main.js`: removed `while (readInFlight)` stall (keeping `readSeq` stale-response guard) and switched active-row highlighting to O(1).
+- Verified: `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings), unit tests passing (`oo-domain` 26/26, `oo-html` 15/15, `oo-junk` 3/3, `openpst-rs` 6/6, `remote_img` SSRF unit test), `main.js` brace check `diff=0`, release `openoutlook-desktop.exe` (`24,592,896` bytes) built and mirrored to `C:\my_programs\OpenOutlookRust\openoutlook-desktop.exe`.
 
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).

@@ -64,53 +64,41 @@ let activeSearchQuery = "";
 let cachedContacts = [];
 let cachedEnvInfo = null;
 
-// Outlook UI preferences (persisted)
-let uiTheme = localStorage.getItem("oo.theme") || "light";
-let listDensity = localStorage.getItem("oo.density") || "grid"; // "grid" | "compact"
+// Outlook UI preferences (persisted atomically in Rust oo-domain::UiState)
+let uiTheme = "light";
+let listDensity = "grid"; // "grid" | "compact"
 let listFilter = "all"; // "all" | "unread" | "flagged"
-let sortField = localStorage.getItem("oo.sortField") || "date";
-let sortDir = localStorage.getItem("oo.sortDir") || "desc";
-let groupByDate = (localStorage.getItem("oo.groupByDate") ?? "true") === "true";
+let sortField = "date";
+let sortDir = "desc";
+let groupByDate = true;
 let showPlainText = false;
-let readerZoom = Number(localStorage.getItem("oo.readerZoom")) || 100;
+let readerZoom = 100;
+let savedFoldersWidth = null;
+let savedListWidth = null;
+let activeFolderJunkRoleVal = null;
+
+function persistUiState(patch) {
+  invoke("update_ui_state", { patch }).catch(() => {});
+}
 
 const checkedNids = new Set();
 const spamHitNids = new Set();
 const spamHitReasons = new Map(); // nid -> reason tooltip text
-const lastSpamCheckAt = new Map(); // `${storeId}:${folderNid}` -> epoch ms
 let selectionAnchorNid = null;
 let shiftDragState = null;
 let suppressNextRowClickUntil = 0;
 const collapsedGroups = new Set();
-const collapsedStores = new Set(
-  (() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem("oo.collapsedStores") || "[]");
-      return Array.isArray(saved) ? saved : [];
-    } catch (_) {
-      return [];
-    }
-  })()
-);
+const collapsedStores = new Set();
 
 function saveCollapsedStores() {
-  localStorage.setItem("oo.collapsedStores", JSON.stringify(Array.from(collapsedStores)));
+  persistUiState({ collapsed_stores: Array.from(collapsedStores) });
 }
 
 // Folders whose subfolders are hidden, as `${storeId}|${nid}` (remembered like Outlook's folder pane).
-const collapsedFolders = new Set(
-  (() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem("oo.collapsedFolders") || "[]");
-      return Array.isArray(saved) ? saved : [];
-    } catch (_) {
-      return [];
-    }
-  })()
-);
+const collapsedFolders = new Set();
 
 function saveCollapsedFolders() {
-  localStorage.setItem("oo.collapsedFolders", JSON.stringify(Array.from(collapsedFolders)));
+  persistUiState({ collapsed_folders: Array.from(collapsedFolders) });
 }
 
 function toggleFolderCollapsed(storeId, nid) {
@@ -161,22 +149,20 @@ function log(msg, level = "info") {
 let cachedAppSettings = null;
 let markReadTimer = null;
 // Reading-pane loads: each openMessage call gets a sequence number; only the
-// newest one is read and shown, and at most one read_message runs at a time,
-// so arrowing quickly through the list never queues up stale reads.
+// newest response paints the pane so rapid clicks/arrowing never show stale mail.
 let readSeq = 0;
-let readInFlight = null;
 // The message actually shown in the reading pane (not just highlighted).
 let shownMsgNid = null;
 let shownMsgStoreId = null;
 
-function applyTheme(theme) {
+function applyTheme(theme, persist = true) {
   uiTheme = theme === "dark" ? "dark" : "light";
   if (uiTheme === "dark") {
     document.documentElement.setAttribute("data-theme", "dark");
   } else {
     document.documentElement.removeAttribute("data-theme");
   }
-  localStorage.setItem("oo.theme", uiTheme);
+  if (persist) persistUiState({ theme: uiTheme });
   const lbl = document.getElementById("theme-top-label");
   if (lbl) lbl.textContent = uiTheme === "dark" ? "Dark" : "Light";
   const bsSel = document.getElementById("bs-theme-select");
@@ -206,9 +192,9 @@ function applyRuntimeOptions(settings) {
   }
 }
 
-function applyReaderZoom(pct) {
+function applyReaderZoom(pct, persist = true) {
   readerZoom = Math.max(50, Math.min(200, Math.round((Number(pct) || 100) / 5) * 5));
-  localStorage.setItem("oo.readerZoom", String(readerZoom));
+  if (persist) persistUiState({ reader_zoom: readerZoom });
   elZoomSlider.value = String(readerZoom);
   elZoomPct.textContent = `${readerZoom}%`;
   const scale = readerZoom / 100;
@@ -398,16 +384,14 @@ function getMaxListWidth() {
 
 function initResizablePanes() {
   const root = document.documentElement;
-  const savedFolders = Number(localStorage.getItem("oo.foldersWidth"));
-  const savedList = Number(localStorage.getItem("oo.listWidth"));
-  if (savedFolders >= 150) {
-    root.style.setProperty("--w-folders", `${Math.min(savedFolders, getMaxFoldersWidth())}px`);
+  if (savedFoldersWidth && savedFoldersWidth >= 150) {
+    root.style.setProperty("--w-folders", `${Math.min(savedFoldersWidth, getMaxFoldersWidth())}px`);
   }
-  if (savedList >= 280) {
-    root.style.setProperty("--w-list", `${Math.min(savedList, getMaxListWidth())}px`);
+  if (savedListWidth && savedListWidth >= 280) {
+    root.style.setProperty("--w-list", `${Math.min(savedListWidth, getMaxListWidth())}px`);
   }
 
-  function wireSplitter(splitterId, paneId, cssVar, minW, getMaxW, storageKey) {
+  function wireSplitter(splitterId, paneId, cssVar, minW, getMaxW, uiStateField) {
     const splitter = document.getElementById(splitterId);
     const pane = document.getElementById(paneId);
     if (!splitter || !pane) return;
@@ -432,7 +416,7 @@ function initResizablePanes() {
         window.removeEventListener("pointerup", onEnd);
         window.removeEventListener("pointercancel", onEnd);
         const finalW = Math.round(pane.getBoundingClientRect().width);
-        localStorage.setItem(storageKey, String(finalW));
+        persistUiState({ [uiStateField]: finalW });
       };
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onEnd);
@@ -440,8 +424,8 @@ function initResizablePanes() {
     });
   }
 
-  wireSplitter("split-folders-list", "pane-folders", "--w-folders", 150, getMaxFoldersWidth, "oo.foldersWidth");
-  wireSplitter("split-list-reader", "pane-list", "--w-list", 280, getMaxListWidth, "oo.listWidth");
+  wireSplitter("split-folders-list", "pane-folders", "--w-folders", 150, getMaxFoldersWidth, "folders_width");
+  wireSplitter("split-list-reader", "pane-list", "--w-list", 280, getMaxListWidth, "list_width");
 
   window.addEventListener("resize", () => {
     const curList = Number.parseInt(getComputedStyle(root).getPropertyValue("--w-list"), 10);
@@ -554,51 +538,23 @@ function setSort(field) {
     sortField = field;
     sortDir = field === "date" || field === "size" || field === "unread" || field === "flagged" ? "desc" : "asc";
   }
-  localStorage.setItem("oo.sortField", sortField);
-  localStorage.setItem("oo.sortDir", sortDir);
+  persistUiState({ sort_field: sortField, sort_dir: sortDir });
   syncSortUI();
   renderMessageList();
 }
 
-// Filtering, sorting, date groups, list dates and "In Folder" text are computed in Rust
-// (oo-domain message_view, Tauri command arrange_message_list). The last result is cached here.
+// Filtering, sorting, date groups, list dates, sizes, and "In Folder" text are computed
+// directly on the Rust-cached active message list (zero row round-trip over IPC).
 let arrangedRows = []; // activeMessages rows that are shown, in display order
-let arrangedMeta = new Map(); // row object -> { date_text, location }
+let arrangedMeta = new Map(); // row object -> { date_text, location, size_text }
 let arrangeSeq = 0;
+
+function currentArrangeOpts() {
+  return { sort_field: sortField, sort_dir: sortDir, filter: listFilter, group_by_date: groupByDate };
+}
 
 function getFilteredAndSortedMessages() {
   return arrangedRows;
-}
-
-function toListRow(r, i) {
-  return {
-    i,
-    received: Number(r.received) || 0,
-    sent: Number(r.sent) || 0,
-    sender: r.sender || "",
-    subject: r.subject || "",
-    size: Number(r.size) || 0,
-    is_read: typeof r.is_read === "boolean" ? r.is_read : null,
-    flags: Number(r.flags) || 0,
-    flag_status: Number(r.flag_status) || 0,
-    store_name: r.store_name || getStoreById(r._store_id || r.store_id)?.display_name || "",
-    folder_path: String(r.folder_path || ""),
-  };
-}
-
-async function arrangeActiveMessages() {
-  const source = activeMessages;
-  let arranged;
-  try {
-    arranged = await invoke("arrange_message_list", {
-      rows: source.map(toListRow),
-      opts: { sort_field: sortField, sort_dir: sortDir, filter: listFilter, group_by_date: groupByDate },
-    });
-  } catch (err) {
-    log(`Arranging the message list failed: ${err}`, "err");
-    arranged = { items: source.map((_, i) => ({ i, date_text: "", location: "" })), groups: [] };
-  }
-  return { source, arranged };
 }
 
 // ==================== POINTER-EVENT DRAG: MESSAGES ONTO FOLDERS (LEFT + RIGHT DRAG) ====================
@@ -612,7 +568,7 @@ async function executeMessageTransfer(srcStoreId, destStoreId, nids, destFolderN
   if (!isCopy && destStoreId === srcStoreId && destFolderNid === activeFolderNid) return;
 
   const removedActive = !isCopy && nids.includes(activeMsgNid) && srcStoreId === activeMsgStoreId;
-  const neighbor = removedActive ? computeNeighborAfterRemoval(nids, srcStoreId) : null;
+  const neighbor = removedActive ? await computeNeighborAfterRemoval(nids, srcStoreId) : null;
   const verb = isCopy ? "Copying" : "Moving";
   setStatus(`${verb} ${nids.length} message${nids.length === 1 ? "" : "s"} to ${destName || "folder"}…`);
 
@@ -1576,24 +1532,15 @@ async function refreshMountedStores(autoSelectIfNone = false) {
   }
 }
 
-function activeFolderJunkRole(name = activeFolderName) {
-  const lower = (name || "").trim().toLowerCase();
-  if (lower === "inbox") return "inbox";
-  if (lower === "junk email" || lower === "spam") return "junk";
-  return null;
+function activeFolderJunkRole() {
+  return activeFolderJunkRoleVal;
 }
 
 async function maybeRunAutoSpamCheck(storeId, folderNid, folderName, force = false) {
-  const role = activeFolderJunkRole(folderName);
+  const role = activeFolderJunkRole();
   if (!role) return;
   const store = getStoreById(storeId);
   if (!store || store.kind !== "account") return;
-  const cacheKey = `${storeId}:${folderNid}`;
-  const now = Date.now();
-  if (!force && now - (lastSpamCheckAt.get(cacheKey) || 0) < 30_000) {
-    return;
-  }
-  lastSpamCheckAt.set(cacheKey, now);
   try {
     const res = await invoke("run_inbox_spam_check", {
       storeId,
@@ -1657,9 +1604,15 @@ function updateLoadMoreBar() {
 
 async function loadFolderMessages(storeId, folderNid) {
   try {
-    const rows = await invoke("get_messages", { storeId, folderNid });
-    activeMessages = (rows || []).map((r) => ({ ...r, _store_id: storeId }));
-    renderMessageList();
+    const res = await invoke("get_arranged_messages", {
+      storeId,
+      folderNid,
+      folderName: activeFolderName || null,
+      opts: currentArrangeOpts(),
+    });
+    activeFolderJunkRoleVal = res.junk_role || null;
+    activeMessages = (res.rows || []).map((r) => ({ ...r, _store_id: r.store_id || storeId }));
+    renderMessageList(res.arranged);
     updateLoadMoreBar();
     const store = getStoreById(storeId);
     setStatus(
@@ -1707,12 +1660,25 @@ function updateSpamInfoBar() {
   elSpamBar.classList.remove("hidden");
 }
 
-async function renderMessageList() {
+async function renderMessageList(preArranged = null) {
   const seq = ++arrangeSeq;
-  const { source, arranged } = await arrangeActiveMessages();
+  const source = activeMessages;
+  let arranged = preArranged;
+  if (!arranged) {
+    if (source.length === 0) {
+      arranged = { items: [], groups: [] };
+    } else {
+      try {
+        arranged = await invoke("rearrange_active_messages", { opts: currentArrangeOpts() });
+      } catch (err) {
+        log(`Arranging the message list failed: ${err}`, "err");
+        arranged = { items: source.map((_, i) => ({ i, date_text: "", location: "", size_text: "" })), groups: [] };
+      }
+    }
+  }
   if (seq !== arrangeSeq) return; // a newer render has started; let it draw
-  arrangedRows = arranged.items.map((it) => source[it.i]);
-  arrangedMeta = new Map(arranged.items.map((it) => [source[it.i], it]));
+  arrangedRows = arranged.items.map((it) => source[it.i]).filter(Boolean);
+  arrangedMeta = new Map(arranged.items.filter((it) => source[it.i]).map((it) => [source[it.i], it]));
 
   const isSearchMode = Boolean(activeSearchQuery);
   elMsgList.innerHTML = "";
@@ -1866,7 +1832,7 @@ function buildMessageRowElement(row) {
 
     const colSize = document.createElement("div");
     colSize.className = "col-size";
-    colSize.textContent = formatBytes(row.size);
+    colSize.textContent = meta?.size_text ?? formatBytes(row.size);
 
     el.appendChild(colChk);
     el.appendChild(colIcons);
@@ -2064,6 +2030,7 @@ async function openMessage(storeId, msgNid, loadExternal) {
     if (prevRow && isRowUnread(prevRow) && prevStore?.writable) {
       prevRow.is_read = true;
       prevRow.flags |= 0x01;
+      invoke("update_cached_message_state", { storeId: prevSid, msgNids: [prevNid], read: true, flag: null }).catch(() => {});
       const prevEl = elMsgList.querySelector(`.msg-row[data-msg-nid="${prevNid}"]`);
       if (prevEl) prevEl.classList.remove("unread");
       invoke("set_message_state", { storeId: prevSid, msgNids: [prevNid], read: true, flag: null })
@@ -2074,27 +2041,15 @@ async function openMessage(storeId, msgNid, loadExternal) {
 
   activeMsgNid = msgNid;
   activeMsgStoreId = sid;
-  document.querySelectorAll(".msg-row").forEach((el) => {
-    el.classList.toggle("active", Number(el.dataset.msgNid) === msgNid && el.dataset.storeId === (sid || ""));
+  elMsgList.querySelectorAll(".msg-row.active").forEach((el) => el.classList.remove("active"));
+  elMsgList.querySelectorAll(`.msg-row[data-msg-nid="${msgNid}"]`).forEach((el) => {
+    if (el.dataset.storeId === (sid || "")) el.classList.add("active");
   });
 
   const seq = ++readSeq;
-  // Wait for a read already running; if the user selected another message in
-  // the meantime, this request is stale and is dropped without being read.
-  while (readInFlight) {
-    await readInFlight.catch(() => {});
-    if (seq !== readSeq) return;
-  }
 
   try {
-    const pending = invoke("read_message", { storeId: sid, msgNid, loadExternal });
-    readInFlight = pending;
-    let msg;
-    try {
-      msg = await pending;
-    } finally {
-      if (readInFlight === pending) readInFlight = null;
-    }
+    const msg = await invoke("read_message", { storeId: sid, msgNid, loadExternal });
     if (seq !== readSeq) return; // superseded while reading: show the newer one
     activeRenderedMsg = msg;
     shownMsgNid = msgNid;
@@ -2105,13 +2060,9 @@ async function openMessage(storeId, msgNid, loadExternal) {
     elReaderHeader.classList.remove("hidden");
 
     elHdrSubject.textContent = msg.subject || "(No subject)";
-    const fromDisplay = msg.sender_name || msg.sender_email || "(Unknown)";
-    elHdrFrom.textContent =
-      msg.sender_email && msg.sender_name && msg.sender_name !== msg.sender_email
-        ? `${msg.sender_name} <${msg.sender_email}>`
-        : fromDisplay;
-    elHdrAvatar.textContent = initialsFrom(msg.sender_name, msg.sender_email);
-    elHdrAvatar.style.background = avatarColor(msg.sender_email || msg.sender_name || "?");
+    elHdrFrom.textContent = msg.from_display || msg.sender_name || msg.sender_email || "(Unknown)";
+    elHdrAvatar.textContent = msg.avatar_initials || "?";
+    elHdrAvatar.style.background = msg.avatar_color || "#0078d4";
     elHdrTo.textContent = msg.to || "(Undisclosed recipients)";
     const hdrFolderEl = document.getElementById("hdr-folder-line");
     if (hdrFolderEl) {
@@ -2127,20 +2078,23 @@ async function openMessage(storeId, msgNid, loadExternal) {
         hdrFolderEl.classList.add("hidden");
       }
     }
-    elHdrDate.textContent = formatReaderDate(msg.received_iso || msg.sent_iso || "");
+    elHdrDate.textContent = msg.formatted_date || msg.received_iso || msg.sent_iso || "";
 
     const isDraft = activeFolderName.toLowerCase() === "drafts";
     elBtnEditDraft.classList.toggle("hidden", !isDraft);
 
-    const visibleAtts = (msg.attachments || []).filter((a) => !a.hidden);
+    const allAtts = msg.attachments || [];
+    const attSizeTexts = msg.attachment_size_texts || [];
+    const visibleAtts = allAtts
+      .map((att, idx) => ({ att, sizeTxt: attSizeTexts[idx] ? ` (${attSizeTexts[idx]})` : "" }))
+      .filter((x) => !x.att.hidden);
     if (visibleAtts.length > 0) {
       elHdrAtts.innerHTML = "";
-      for (const att of visibleAtts) {
+      for (const { att, sizeTxt } of visibleAtts) {
         const chip = document.createElement("button");
         chip.type = "button";
         chip.className = "att-chip";
         chip.title = `${att.filename} — click to Save As or Open`;
-        const sizeTxt = att.size > 0 ? ` (${formatBytes(att.size)})` : "";
         chip.textContent = `📎 ${att.filename}${sizeTxt} ▾`;
         chip.addEventListener("click", (e) => {
           e.stopPropagation();
@@ -2196,6 +2150,7 @@ async function openMessage(storeId, msgNid, loadExternal) {
         if (!isRowUnread(row)) return;
         row.is_read = true;
         row.flags |= 0x01;
+        invoke("update_cached_message_state", { storeId: sid, msgNids: [msgNid], read: true, flag: null }).catch(() => {});
         const rowEl = elMsgList.querySelector(`.msg-row[data-msg-nid="${msgNid}"]`);
         if (rowEl) rowEl.classList.remove("unread");
         invoke("set_message_state", { storeId: sid, msgNids: [msgNid], read: true, flag: null })
@@ -2217,31 +2172,18 @@ async function openMessage(storeId, msgNid, loadExternal) {
 }
 
 // ==================== MESSAGE ACTIONS ====================
-function computeNeighborAfterRemoval(removedNids, storeId) {
-  const removed = new Set(removedNids);
-  const rows = getFilteredAndSortedMessages();
-  let anchorIdx = rows.findIndex(
-    (r) => r.nid === activeMsgNid && (r._store_id || activeStoreId) === storeId
-  );
-  if (anchorIdx < 0) {
-    anchorIdx = rows.findIndex(
-      (r) => removed.has(r.nid) && (r._store_id || activeStoreId) === storeId
-    );
+async function computeNeighborAfterRemoval(removedNids, storeId) {
+  try {
+    const res = await invoke("compute_neighbor_selection", {
+      activeStoreId: activeMsgStoreId || activeStoreId || null,
+      activeMsgNid: activeMsgNid ?? null,
+      removedStoreId: storeId,
+      removedNids,
+    });
+    return res ? { storeId: res.store_id, nid: res.nid } : null;
+  } catch (_) {
+    return null;
   }
-  if (anchorIdx < 0) return null;
-  for (let i = anchorIdx + 1; i < rows.length; i++) {
-    const r = rows[i];
-    if (!removed.has(r.nid) || (r._store_id || activeStoreId) !== storeId) {
-      return { storeId: r._store_id || activeStoreId, nid: r.nid };
-    }
-  }
-  for (let i = anchorIdx - 1; i >= 0; i--) {
-    const r = rows[i];
-    if (!removed.has(r.nid) || (r._store_id || activeStoreId) !== storeId) {
-      return { storeId: r._store_id || activeStoreId, nid: r.nid };
-    }
-  }
-  return null;
 }
 
 async function selectNeighborOrClear(neighbor) {
@@ -2433,7 +2375,7 @@ async function openCompose(opts = {}) {
 async function deleteMessagesFor(sid, nids) {
   if (!nids || nids.length === 0 || !sid) return;
   const removedActive = nids.includes(activeMsgNid) && sid === activeMsgStoreId;
-  const neighbor = removedActive ? computeNeighborAfterRemoval(nids, sid) : null;
+  const neighbor = removedActive ? await computeNeighborAfterRemoval(nids, sid) : null;
   try {
     const res = await invoke("delete_messages", { storeId: sid, msgNids: nids, permanent: false });
     log(res.message, res.ok ? "ok" : "warn");
@@ -2464,7 +2406,7 @@ async function archiveMessagesFor(sid, nids) {
     return;
   }
   const removedActive = nids.includes(activeMsgNid) && sid === activeMsgStoreId;
-  const neighbor = removedActive ? computeNeighborAfterRemoval(nids, sid) : null;
+  const neighbor = removedActive ? await computeNeighborAfterRemoval(nids, sid) : null;
   try {
     const res = await invoke("move_messages", {
       storeId: sid,
@@ -2541,7 +2483,7 @@ async function performJunkAction(sid, nids, action, alsoTrust = false) {
   }
   const movesItem = action === "block_sender" || action === "not_junk";
   const removedActive = movesItem && nids.includes(activeMsgNid) && sid === activeMsgStoreId;
-  const neighbor = removedActive ? computeNeighborAfterRemoval(nids, sid) : null;
+  const neighbor = removedActive ? await computeNeighborAfterRemoval(nids, sid) : null;
   try {
     const res = await invoke("junk_action_message", {
       storeId: sid,
@@ -2646,18 +2588,20 @@ async function runSearch() {
   elBtnSearchClear.classList.remove("hidden");
   updateLoadMoreBar();
   try {
-    const hits = await invoke("search_messages", {
+    const res = await invoke("search_arranged_messages", {
       query,
       storeId: scope === "folder" ? activeStoreId : null,
       folderNid: scope === "folder" ? activeFolderNid : null,
       searchBody: scope === "body",
       skipDeleted: false,
+      opts: currentArrangeOpts(),
     });
-    activeMessages = (hits || []).map((h) => ({
+    activeFolderJunkRoleVal = null;
+    activeMessages = (res.rows || []).map((h) => ({
       ...h,
       _store_id: h.store_id,
     }));
-    renderMessageList();
+    renderMessageList(res.arranged);
     setStatus(`Found ${activeMessages.length} message(s) matching "${query}".`);
   } catch (e) {
     log(`Search failed: ${e}`, "err");
@@ -3305,13 +3249,13 @@ document.getElementById("rib-verify-pst").addEventListener("click", () => runVer
 // Ribbon VIEW actions
 document.getElementById("rib-density-grid").addEventListener("click", () => {
   listDensity = "grid";
-  localStorage.setItem("oo.density", listDensity);
+  persistUiState({ list_density: listDensity });
   syncSortUI();
   renderMessageList();
 });
 document.getElementById("rib-density-compact").addEventListener("click", () => {
   listDensity = "compact";
-  localStorage.setItem("oo.density", listDensity);
+  persistUiState({ list_density: listDensity });
   syncSortUI();
   renderMessageList();
 });
@@ -3323,13 +3267,13 @@ document.querySelectorAll("[data-sort-pick]").forEach((btn) => {
 });
 document.getElementById("rib-reverse-sort").addEventListener("click", () => {
   sortDir = sortDir === "desc" ? "asc" : "desc";
-  localStorage.setItem("oo.sortDir", sortDir);
+  persistUiState({ sort_dir: sortDir });
   syncSortUI();
   renderMessageList();
 });
 document.getElementById("rib-group-date").addEventListener("click", () => {
   groupByDate = !groupByDate;
-  localStorage.setItem("oo.groupByDate", String(groupByDate));
+  persistUiState({ group_by_date: groupByDate });
   syncSortUI();
   renderMessageList();
 });
@@ -3448,7 +3392,7 @@ document.getElementById("btn-sort-menu").addEventListener("click", (e) => {
     label: groupByDate ? "✓ Show in Date Groups" : "Show in Date Groups",
     onClick: () => {
       groupByDate = !groupByDate;
-      localStorage.setItem("oo.groupByDate", String(groupByDate));
+      persistUiState({ group_by_date: groupByDate });
       syncSortUI();
       renderMessageList();
     },
@@ -3927,8 +3871,26 @@ async function setupListeners() {
 }
 
 async function bootApp() {
-  applyTheme(uiTheme);
-  applyReaderZoom(readerZoom);
+  try {
+    const ui = await invoke("get_ui_state");
+    if (ui) {
+      uiTheme = ui.theme || "light";
+      listDensity = ui.list_density || "grid";
+      sortField = ui.sort_field || "date";
+      sortDir = ui.sort_dir || "desc";
+      groupByDate = ui.group_by_date !== false;
+      readerZoom = Number(ui.reader_zoom) || 100;
+      savedFoldersWidth = ui.folders_width || null;
+      savedListWidth = ui.list_width || null;
+      collapsedStores.clear();
+      for (const s of ui.collapsed_stores || []) collapsedStores.add(s);
+      collapsedFolders.clear();
+      for (const f of ui.collapsed_folders || []) collapsedFolders.add(f);
+    }
+  } catch (_) {}
+
+  applyTheme(uiTheme, false);
+  applyReaderZoom(readerZoom, false);
   initResizablePanes();
   syncSortUI();
   syncFilterTabsUI();
@@ -4047,30 +4009,7 @@ const JO_TAB_META = {
   },
 };
 
-function getJoEntriesForTab(lists, tab) {
-  if (!lists) return [];
-  if (tab === "safe_senders") {
-    return [
-      ...(lists.safe_senders || []),
-      ...(lists.safe_domains || []).map((d) => `@${d}`),
-    ].sort();
-  }
-  if (tab === "safe_recipients") {
-    return [...(lists.safe_recipients || [])].sort();
-  }
-  if (tab === "blocked_senders") {
-    return [
-      ...(lists.blocked_senders || []),
-      ...(lists.blocked_domains || []).map((d) => `@${d}`),
-    ].sort();
-  }
-  if (tab === "blocked_tlds") {
-    return [...(lists.blocked_tlds || [])].sort();
-  }
-  return [];
-}
-
-function renderJoTab() {
+async function renderJoTab() {
   document.querySelectorAll(".jo-tab").forEach((t) => {
     t.classList.toggle("active", t.dataset.joTab === joActiveTab);
   });
@@ -4082,7 +4021,10 @@ function renderJoTab() {
   const meta = JO_TAB_META[joActiveTab];
   document.getElementById("jo-list-desc").textContent = meta?.desc || "";
   const needle = (document.getElementById("jo-list-search")?.value || "").trim().toLowerCase();
-  const all = getJoEntriesForTab(joWorkingLists, joActiveTab);
+  const res = await invoke("mutate_junk_options_list", {
+    req: { lists: joWorkingLists, tab: joActiveTab, action: "get" },
+  });
+  const all = res?.entries || [];
   const filtered = needle ? all.filter((e) => e.toLowerCase().includes(needle)) : all;
 
   const sel = document.getElementById("jo-list-select");
@@ -4125,45 +4067,6 @@ function closeJunkOptionsModal() {
   elJunkOptionsModal?.classList.add("hidden");
 }
 
-function joAddEntryToWorking(tab, rawVal) {
-  const val = rawVal.trim().toLowerCase();
-  if (!val || !joWorkingLists) return;
-  const addUnique = (arr, item) => {
-    if (!arr.includes(item)) arr.push(item);
-  };
-  if (tab === "safe_senders") {
-    if (val.startsWith("@") || !val.includes("@")) {
-      const dom = val.replace(/^@+/, "").replace(/\.+$/, "");
-      if (dom) {
-        joWorkingLists.blocked_domains = (joWorkingLists.blocked_domains || []).filter((d) => d !== dom);
-        addUnique((joWorkingLists.safe_domains = joWorkingLists.safe_domains || []), dom);
-      }
-    } else {
-      joWorkingLists.blocked_senders = (joWorkingLists.blocked_senders || []).filter((s) => s !== val);
-      addUnique((joWorkingLists.safe_senders = joWorkingLists.safe_senders || []), val);
-    }
-  } else if (tab === "safe_recipients") {
-    const clean = val.replace(/^@+/, "");
-    if (clean) addUnique((joWorkingLists.safe_recipients = joWorkingLists.safe_recipients || []), clean);
-  } else if (tab === "blocked_senders") {
-    if (val.startsWith("@") || !val.includes("@")) {
-      const dom = val.replace(/^@+/, "").replace(/\.+$/, "");
-      if (dom) {
-        joWorkingLists.safe_domains = (joWorkingLists.safe_domains || []).filter((d) => d !== dom);
-        addUnique((joWorkingLists.blocked_domains = joWorkingLists.blocked_domains || []), dom);
-      }
-    } else {
-      joWorkingLists.safe_senders = (joWorkingLists.safe_senders || []).filter((s) => s !== val);
-      addUnique((joWorkingLists.blocked_senders = joWorkingLists.blocked_senders || []), val);
-    }
-  } else if (tab === "blocked_tlds") {
-    const clean = val.replace(/^\.+/, "");
-    if (clean && !clean.includes("@") && !clean.includes(" ")) {
-      addUnique((joWorkingLists.blocked_tlds = joWorkingLists.blocked_tlds || []), `.${clean}`);
-    }
-  }
-}
-
 document.querySelectorAll(".jo-tab").forEach((btn) => {
   btn.addEventListener("click", () => {
     joActiveTab = btn.dataset.joTab;
@@ -4171,30 +4074,25 @@ document.querySelectorAll(".jo-tab").forEach((btn) => {
     renderJoTab();
   });
 });
-document.getElementById("jo-list-search")?.addEventListener("input", renderJoTab);
-document.getElementById("btn-jo-add")?.addEventListener("click", () => {
+document.getElementById("jo-list-search")?.addEventListener("input", () => renderJoTab());
+document.getElementById("btn-jo-add")?.addEventListener("click", async () => {
   const meta = JO_TAB_META[joActiveTab];
   const val = window.prompt(meta?.placeholder || "Enter value:");
-  if (!val || !val.trim()) return;
-  joAddEntryToWorking(joActiveTab, val);
+  if (!val || !val.trim() || !joWorkingLists) return;
+  const res = await invoke("mutate_junk_options_list", {
+    req: { lists: joWorkingLists, tab: joActiveTab, action: "add", value: val },
+  });
+  joWorkingLists = res.lists;
   renderJoTab();
 });
-document.getElementById("btn-jo-remove")?.addEventListener("click", () => {
+document.getElementById("btn-jo-remove")?.addEventListener("click", async () => {
   const sel = document.getElementById("jo-list-select");
   const chosen = Array.from(sel.selectedOptions).map((o) => o.value);
   if (chosen.length === 0 || !joWorkingLists) return;
-  const set = new Set(chosen);
-  if (joActiveTab === "safe_senders") {
-    joWorkingLists.safe_senders = (joWorkingLists.safe_senders || []).filter((s) => !set.has(s));
-    joWorkingLists.safe_domains = (joWorkingLists.safe_domains || []).filter((d) => !set.has(`@${d}`));
-  } else if (joActiveTab === "safe_recipients") {
-    joWorkingLists.safe_recipients = (joWorkingLists.safe_recipients || []).filter((s) => !set.has(s));
-  } else if (joActiveTab === "blocked_senders") {
-    joWorkingLists.blocked_senders = (joWorkingLists.blocked_senders || []).filter((s) => !set.has(s));
-    joWorkingLists.blocked_domains = (joWorkingLists.blocked_domains || []).filter((d) => !set.has(`@${d}`));
-  } else if (joActiveTab === "blocked_tlds") {
-    joWorkingLists.blocked_tlds = (joWorkingLists.blocked_tlds || []).filter((t) => !set.has(t));
-  }
+  const res = await invoke("mutate_junk_options_list", {
+    req: { lists: joWorkingLists, tab: joActiveTab, action: "remove", values: chosen },
+  });
+  joWorkingLists = res.lists;
   renderJoTab();
 });
 document.getElementById("btn-jo-import")?.addEventListener("click", async () => {
@@ -5717,231 +5615,68 @@ function setElChecked(id, checked) {
   if (el) el.checked = Boolean(checked);
 }
 
+function applyBoundOptions(root, attr, obj) {
+  if (!root || !obj) return;
+  for (const el of root.querySelectorAll(`[${attr}]`)) {
+    const key = el.getAttribute(attr);
+    const v = obj[key];
+    if (el.type === "checkbox") {
+      el.checked = Boolean(v);
+    } else if (v !== undefined && v !== null) {
+      el.value = String(v);
+    }
+  }
+}
+
+function collectBoundOptions(root, attr, base) {
+  const out = { ...(base || {}) };
+  if (!root) return out;
+  for (const el of root.querySelectorAll(`[${attr}]`)) {
+    const key = el.getAttribute(attr);
+    if (el.type === "checkbox") {
+      out[key] = Boolean(el.checked);
+    } else if (el.dataset.optType === "num") {
+      const n = Number(el.value);
+      if (Number.isFinite(n)) out[key] = Math.round(n);
+    } else {
+      out[key] = el.value ?? "";
+    }
+  }
+  return out;
+}
+
 function applyOutlookOptionsToUI(settings) {
   const o = settings.options || {};
   const tc = settings.trust_center || {};
 
-  // General
-  setElVal("opt-gen-theme", o.theme === "dark" ? "dark" : "light");
-  setElVal("opt-gen-text-size", o.text_size || "normal");
-  setElChecked("opt-gen-confirm-del", settings.confirm_permanent_delete !== false);
-  setElChecked("opt-pst-backup", o.pst_backup_before_editing);
+  // Declarative schema binding driven by Rust OutlookOptions & TrustCenterSettings
+  applyBoundOptions(elOutlookOptionsModal, "data-opt", o);
+  applyBoundOptions(elOutlookOptionsModal, "data-tc-opt", tc);
 
-  // Mail -> Compose
-  setElVal("opt-compose-format", o.compose_format === "Plain Text" ? "Plain Text" : "HTML");
-  setElChecked("opt-check-spelling", o.check_spelling_before_sending !== false);
-  setElChecked("opt-ignore-original", o.ignore_original_in_reply !== false);
-
-  // Mail -> Message arrival
-  setElChecked("opt-play-sound", o.play_sound);
-  setElChecked("opt-change-pointer", o.change_mouse_pointer);
-  setElChecked("opt-taskbar-icon", o.taskbar_envelope_icon !== false);
-  setElChecked("opt-desktop-alert", o.desktop_alert);
-
-  // Mail -> Conversation Clean Up
-  setElVal("opt-cleanup-folder", o.cleanup_folder || "");
-  setElChecked("opt-cleanup-recreate", o.cleanup_recreate_hierarchy);
-  setElChecked("opt-cleanup-unread", o.cleanup_dont_move_unread);
-  setElChecked("opt-cleanup-categorized", o.cleanup_dont_move_categorized !== false);
-  setElChecked("opt-cleanup-flagged", o.cleanup_dont_move_flagged !== false);
-  setElChecked("opt-cleanup-signed", o.cleanup_dont_move_signed !== false);
-  setElChecked("opt-cleanup-reply", o.cleanup_reply_keeps_original !== false);
-
-  // Mail -> Replies and forwards
-  setElChecked("opt-suggested-replies", o.show_suggested_replies);
-  setElChecked("opt-replies-new-win", o.open_replies_in_new_window);
-  setElChecked("opt-close-original", o.close_original_when_replying);
-  setElVal("opt-when-replying", o.when_replying || "Include original message text");
-  setElVal("opt-when-forwarding", o.when_forwarding || "Include original message text");
-
-  // Mail -> Save messages
-  setElChecked("opt-autosave", o.auto_save_unsent !== false);
-  setElVal("opt-autosave-mins", o.auto_save_minutes ?? 3);
-  setElVal("opt-unsent-folder", o.unsent_save_folder || "Drafts");
-  setElChecked("opt-reply-same-folder", o.reply_saves_to_same_folder);
-  setElChecked("opt-save-forwarded", o.save_forwarded_messages !== false);
-  setElChecked("opt-save-sent", o.save_sent_copies !== false);
-  setElChecked("opt-unicode", o.use_unicode_format !== false);
-
-  // Mail -> Send messages
-  setElVal("opt-importance", o.default_importance || "Normal");
-  setElVal("opt-sensitivity", o.default_sensitivity || "Normal");
-  setElChecked("opt-mark-expired", o.mark_expired);
-  setElVal("opt-expire-days", o.expire_after_days ?? 0);
-  setElChecked("opt-default-account", o.always_use_default_account);
-  setElChecked("opt-commas", o.commas_separate_recipients);
-  setElChecked("opt-name-check", o.automatic_name_checking !== false);
-  setElChecked("opt-delete-meetings", o.delete_meeting_responses !== false);
-  setElChecked("opt-ctrl-enter", o.ctrl_enter_sends !== false);
-  setElChecked("opt-autocomplete", o.use_auto_complete_list !== false);
-  setElChecked("opt-warn-attachment", o.warn_missing_attachment !== false);
-  setElChecked("opt-mention", o.mention_suggestions !== false);
-
-  // Mail -> Tracking
-  setElChecked("opt-req-delivery", o.request_delivery_receipt);
-  setElChecked("opt-req-read", o.request_read_receipt);
+  // Mirrored top-level & radio controls
+  const confirmDel = settings.confirm_permanent_delete !== false;
+  setElChecked("opt-gen-confirm-del", confirmDel);
+  setElChecked("opt-adv-confirm-del", confirmDel);
   const rrPolicy = o.read_receipt_policy || "Never send a read receipt";
   document.querySelectorAll('input[name="opt-rr-policy"]').forEach((r) => {
     r.checked = r.value === rrPolicy;
   });
-  setElChecked("opt-auto-meetings", o.auto_process_meetings !== false);
-  setElChecked("opt-auto-update-sent", o.auto_update_sent_item !== false);
-  setElChecked("opt-update-delete", o.update_then_delete_responses);
-  setElChecked("opt-move-receipts", o.move_receipts_after_update);
+  setElVal(
+    "tc-picture-memory",
+    String([64, 128, 256].includes(tc.picture_memory_megapixels) ? tc.picture_memory_megapixels : 64)
+  );
 
-  // Mail -> Message format
-  setElChecked("opt-use-css", o.use_css !== false);
-  setElChecked("opt-reduce-size", o.reduce_message_size !== false);
-  setElChecked("opt-uuencode", o.uuencode_attachments);
-  setElVal("opt-wrap-at", o.wrap_at_character ?? 76);
-  setElChecked("opt-remove-breaks", o.remove_extra_line_breaks !== false);
-  setElVal("opt-rtf-internet", o.rich_text_to_internet || "Convert to HTML format");
-
-  // Mail -> Other
-  setElChecked("opt-paste-options", o.show_paste_options !== false);
-  setElChecked("opt-next-prev", o.show_next_previous_links !== false);
-  setElChecked("opt-no-auto-expand", o.dont_auto_expand_conversations);
-  setElVal("opt-after-move-delete", o.after_move_or_delete || "return to the current folder");
-  setElChecked("opt-mark-read-deleted", o.mark_read_when_deleted);
-  setElChecked("opt-highlight-flagged", o.highlight_flagged_items !== false);
-  setElChecked("opt-colors-as-written", o.reader_colors_as_written !== false);
-
-  // Calendar
-  setElVal("opt-cal-start", o.calendar_work_start || "08:00");
-  setElVal("opt-cal-end", o.calendar_work_end || "17:00");
-  setElVal("opt-cal-def-rem", String(o.calendar_default_reminder_mins ?? 15));
-  setElChecked("opt-reminder-sound", o.reminder_sound !== false);
-  setElChecked("opt-show-reminders", o.show_reminders !== false);
-  setElVal("opt-reminder-lookback", o.reminder_look_back_days ?? 30);
-  setElVal("opt-reminder-check-mins", o.reminder_check_minutes ?? 1);
-
-  // Search
-  setElVal("opt-search-scope", o.default_search_scope || "all");
-  setElChecked("opt-search-include-deleted", o.search_include_deleted);
-
-  // Advanced
-  setElChecked("opt-new-mail-check", o.new_mail_check_enabled !== false);
-  setElVal("opt-new-mail-mins", o.new_mail_check_minutes ?? 3);
-  setElChecked("opt-adv-empty-deleted", o.empty_deleted_on_exit);
-  setElChecked("opt-adv-confirm-del", settings.confirm_permanent_delete !== false);
-  setElVal("opt-webkit-gpu", o.webkit_gpu_preference || "auto");
-  setElChecked("opt-webkit-disable-dmabuf", o.webkit_disable_dmabuf_on_nvidia_wayland !== false);
-
-  // Trust Center -> Automatic Download & Privacy Options
-  setElChecked("tc-dont-download-pics", tc.block_external_images !== false);
-  setElChecked("tc-permit-safe-senders", tc.permit_safe_senders_download !== false);
-  setElChecked("tc-dont-download-signed", tc.block_encrypted_images);
-  setElVal("tc-picture-memory", String([64, 128, 256].includes(tc.picture_memory_megapixels) ? tc.picture_memory_megapixels : 64));
-  setElChecked("tc-filter-pixels", tc.filter_tracking_pixels !== false);
-  setElChecked("tc-filter-css-beacons", tc.filter_css_beacons !== false);
   renderTrustCenterTrustedLists(settings);
-
   syncOptInterlockedControls();
 }
 
 function collectOutlookOptionsFromUI() {
-  const baseOpts = { ...(optWorkingSettings?.options || {}) };
-  const baseTc = { ...(optWorkingSettings?.trust_center || {}) };
-
-  const num = (id, fallback) => {
-    const v = Number(document.getElementById(id)?.value);
-    return Number.isFinite(v) ? Math.round(v) : fallback;
-  };
-  const val = (id, fallback) => document.getElementById(id)?.value || fallback;
-  const chk = (id) => Boolean(document.getElementById(id)?.checked);
-
+  const options = collectBoundOptions(elOutlookOptionsModal, "data-opt", optWorkingSettings?.options);
   const rrChecked = document.querySelector('input[name="opt-rr-policy"]:checked');
+  options.read_receipt_policy = rrChecked ? rrChecked.value : "Never send a read receipt";
 
-  const options = {
-    ...baseOpts,
-    theme: val("opt-gen-theme", "light"),
-    text_size: val("opt-gen-text-size", "normal"),
-    pst_backup_before_editing: chk("opt-pst-backup"),
-    compose_format: val("opt-compose-format", "HTML"),
-    check_spelling_before_sending: chk("opt-check-spelling"),
-    ignore_original_in_reply: chk("opt-ignore-original"),
-    play_sound: chk("opt-play-sound"),
-    change_mouse_pointer: chk("opt-change-pointer"),
-    taskbar_envelope_icon: chk("opt-taskbar-icon"),
-    desktop_alert: chk("opt-desktop-alert"),
-    cleanup_folder: document.getElementById("opt-cleanup-folder")?.value || "",
-    cleanup_recreate_hierarchy: chk("opt-cleanup-recreate"),
-    cleanup_dont_move_unread: chk("opt-cleanup-unread"),
-    cleanup_dont_move_categorized: chk("opt-cleanup-categorized"),
-    cleanup_dont_move_flagged: chk("opt-cleanup-flagged"),
-    cleanup_dont_move_signed: chk("opt-cleanup-signed"),
-    cleanup_reply_keeps_original: chk("opt-cleanup-reply"),
-    show_suggested_replies: chk("opt-suggested-replies"),
-    open_replies_in_new_window: chk("opt-replies-new-win"),
-    close_original_when_replying: chk("opt-close-original"),
-    when_replying: val("opt-when-replying", "Include original message text"),
-    when_forwarding: val("opt-when-forwarding", "Include original message text"),
-    auto_save_unsent: chk("opt-autosave"),
-    auto_save_minutes: num("opt-autosave-mins", 3),
-    unsent_save_folder: val("opt-unsent-folder", "Drafts"),
-    reply_saves_to_same_folder: chk("opt-reply-same-folder"),
-    save_forwarded_messages: chk("opt-save-forwarded"),
-    save_sent_copies: chk("opt-save-sent"),
-    use_unicode_format: chk("opt-unicode"),
-    default_importance: val("opt-importance", "Normal"),
-    default_sensitivity: val("opt-sensitivity", "Normal"),
-    mark_expired: chk("opt-mark-expired"),
-    expire_after_days: num("opt-expire-days", 0),
-    always_use_default_account: chk("opt-default-account"),
-    commas_separate_recipients: chk("opt-commas"),
-    automatic_name_checking: chk("opt-name-check"),
-    delete_meeting_responses: chk("opt-delete-meetings"),
-    ctrl_enter_sends: chk("opt-ctrl-enter"),
-    use_auto_complete_list: chk("opt-autocomplete"),
-    warn_missing_attachment: chk("opt-warn-attachment"),
-    mention_suggestions: chk("opt-mention"),
-    request_delivery_receipt: chk("opt-req-delivery"),
-    request_read_receipt: chk("opt-req-read"),
-    read_receipt_policy: rrChecked ? rrChecked.value : "Never send a read receipt",
-    auto_process_meetings: chk("opt-auto-meetings"),
-    auto_update_sent_item: chk("opt-auto-update-sent"),
-    update_then_delete_responses: chk("opt-update-delete"),
-    move_receipts_after_update: chk("opt-move-receipts"),
-    use_css: chk("opt-use-css"),
-    reduce_message_size: chk("opt-reduce-size"),
-    uuencode_attachments: chk("opt-uuencode"),
-    wrap_at_character: num("opt-wrap-at", 76),
-    remove_extra_line_breaks: chk("opt-remove-breaks"),
-    rich_text_to_internet: val("opt-rtf-internet", "Convert to HTML format"),
-    show_paste_options: chk("opt-paste-options"),
-    show_next_previous_links: chk("opt-next-prev"),
-    dont_auto_expand_conversations: chk("opt-no-auto-expand"),
-    after_move_or_delete: val("opt-after-move-delete", "return to the current folder"),
-    mark_read_when_deleted: chk("opt-mark-read-deleted"),
-    highlight_flagged_items: chk("opt-highlight-flagged"),
-    reader_colors_as_written: chk("opt-colors-as-written"),
-    calendar_work_start: val("opt-cal-start", "08:00"),
-    calendar_work_end: val("opt-cal-end", "17:00"),
-    calendar_default_reminder_mins: num("opt-cal-def-rem", 15),
-    reminder_sound: chk("opt-reminder-sound"),
-    show_reminders: chk("opt-show-reminders"),
-    reminder_look_back_days: num("opt-reminder-lookback", 30),
-    reminder_check_minutes: num("opt-reminder-check-mins", 1),
-    default_search_scope: val("opt-search-scope", "all"),
-    search_include_deleted: chk("opt-search-include-deleted"),
-    new_mail_check_enabled: chk("opt-new-mail-check"),
-    new_mail_check_minutes: num("opt-new-mail-mins", 3),
-    empty_deleted_on_exit: chk("opt-adv-empty-deleted"),
-    webkit_gpu_preference: val("opt-webkit-gpu", "auto"),
-    webkit_disable_dmabuf_on_nvidia_wayland: chk("opt-webkit-disable-dmabuf"),
-  };
-
-  const trustCenter = {
-    ...baseTc,
-    block_external_images: chk("tc-dont-download-pics"),
-    permit_safe_senders_download: chk("tc-permit-safe-senders"),
-    block_encrypted_images: chk("tc-dont-download-signed"),
-    picture_memory_megapixels: num("tc-picture-memory", 64),
-    filter_tracking_pixels: chk("tc-filter-pixels"),
-    filter_css_beacons: chk("tc-filter-css-beacons"),
-  };
-
-  const confirmPermanentDelete = chk("opt-gen-confirm-del");
+  const trustCenter = collectBoundOptions(elOutlookOptionsModal, "data-tc-opt", optWorkingSettings?.trust_center);
+  const confirmPermanentDelete = Boolean(document.getElementById("opt-gen-confirm-del")?.checked);
   return { options, trustCenter, confirmPermanentDelete };
 }
 

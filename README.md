@@ -4,11 +4,11 @@
 
 - **Tiny native footprint:** ~7.4 MB Linux `.deb`, zero bundled Chromium, no C code in the app, and **zero OpenSSL runtime dependency** (pure-Rust `rustls` + `oo7` `native_crypto`).
 - **Offline-first PST engine in pure Rust:** [`openpst-rs`](crates/openpst-rs/README.md) (`forbid(unsafe_code)`) reads and edits Unicode PSTs in place with atomic crash-journaled writes, SCANPST-style checking & repair (`check` / `verify` / `fix`, rules R1–R14), files over 8 GB, and no message size cap. It is a port of the original OpenOutlook C11 engine (which stays in that project), verified byte for byte against it.
-- **Comprehensive documentation:** See [DESIGN_SPEC.md](DESIGN_SPEC.md) for the complete architecture & technical specification, [crates/openpst-rs/README.md](crates/openpst-rs/README.md) for the PST engine, and [HANDOFF.md](HANDOFF.md) for build history and roadmap.
+- **Comprehensive documentation:** See [DESIGN_SPEC.md](DESIGN_SPEC.md) for the complete architecture & technical specification, [crates/openpst-rs/README.md](crates/openpst-rs/README.md) for the PST engine, [HANDOFF.md](HANDOFF.md) for build history and roadmap, and [rustmigration.md](rustmigration.md) for the JS-to-Rust migration record.
 
 ---
 
-## Highlights (`v0.1.19 / Rev 42`)
+## Highlights (`v0.1.21 / Rev 44`)
 
 ### Mail, Tray/Dock Notifications & Multi-Store Management
 - **Microsoft 365 / Outlook.com / Hotmail (Graph API)** and **Google Gmail (REST API)** offline mirrors (`<email>.pst` + SQLite WAL `.sync`) that replicate the online mailbox within a chosen window (**Mail to keep offline**: 1–24 months or All, default 12; Graph delta per folder, Gmail history with one copy per label like Outlook), mounted simultaneously alongside read-only-by-default `.pst`/`.ost` archives (with opt-in editing for Unicode-512 `.pst` files).
@@ -19,7 +19,7 @@
 - **Fast Background Sync:** 4-second detached outbox push (`$batch` of 20 with Graph move ID rebinding), 32-second lightweight Inbox poll, post-send Sent/Inbox refresh, and configurable full sync interval.
 
 ### Security, Privacy & Junk Cleaner
-- **Sandboxed HTML Reading Pane:** script-free `<iframe sandbox="allow-same-origin" referrerpolicy="no-referrer">` with strict CSP, links opened by the app (browser or new message), a phishing warning for hidden or mismatched link destinations, per-message 128-bit random `oo-img` tokens, SSRF-hardened Rust image proxy, tracking-pixel & CSS-beacon stripping, and dark-mode email CSS neutralization (`color-scheme: light only`).
+- **Instant Sandboxed HTML Reading Pane:** script-free `<iframe sandbox="allow-same-origin" referrerpolicy="no-referrer">` with strict CSP, single-pass progressive sanitization (`sanitize_email_html_progressive`), asynchronous `oo-img` URI scheme streaming approved remote images per-image without blocking email text, shared HTTP/2 + TLS keep-alive `PublicOnlyDnsResolver` SSRF proxy with 64 MB LRU cache, epoch-invalidated rendered-message cache, links opened by the app, phishing warning for hidden or mismatched link destinations, tracking-pixel & CSS-beacon stripping, and dark-mode email CSS neutralization (`color-scheme: light only`).
 - **19-Rule Junk Cleaner & Inbox Cleaner (`oo-junk`):** Safe Senders/Recipients, Blocked Senders/Domains/TLDs, brand impersonation detection, From-line keywords, Outlook `.txt` import/export, read-only `.ost` junk-list import, and tick-box Inbox Spam Check.
 - **OS Credential Vault:** OAuth 2.0 PKCE tokens stored strictly in Linux Secret Service (`oo7`) or Windows Credential Manager (`advapi32` with chunking).
 
@@ -35,14 +35,14 @@
 - `crates/openpst-rs/` — **The app's PST engine** in pure Rust: reader, journaled writer, folder/message ops, cross-PST copy, search, RTF→HTML, check/verify/fix ([README](crates/openpst-rs/README.md)).
 - `crates/openpst-text/` — Unicode search folding & HTML5 entity lookup, used by the engine and message-list sorting.
 - `crates/pstlab/` — Engine test bench: `pstop` operation scripts, PST Lab GUI with headless tests, >8 GB and SCANPST scripts ([README](crates/pstlab/README.md)).
-- `crates/oo-domain/` — Domain models, `AppSettings`, `OutlookOptions`, `TrustCenterSettings`, recipient/folder-order/reminders stores.
+- `crates/oo-domain/` — Domain models, `AppSettings`, `OutlookOptions`, `TrustCenterSettings`, `UiState` (atomic UI preferences replacing `localStorage`), shared display formatters (`display.rs`), message-list arrangement (`message_view.rs`), calendar grid & overlap layout engine (`calendar_view.rs`), contacts filtering/sorting/A–Z jump (`contacts_view.rs`), and recipient/folder-order/reminders stores.
 - `crates/oo-auth/` — OAuth 2.0 PKCE + loopback redirect + OS Credential Store (`oo7` / Win32 CredMan).
 - `crates/oo-graph/` — Microsoft Graph Mail, Calendar, Reminders & Contacts client.
 - `crates/oo-gmail/` — Gmail REST API client & RFC 2822 MIME builder.
 - `crates/oo-mirror/` — Offline PST + SQLite WAL mirror engine.
-- `crates/oo-html/` — HTML5 sanitizer, Trust Center validator, dark-mode CSS filter & CSP generator.
-- `crates/oo-junk/` — 19-rule Hotmail Junk Cleaner & Inbox Cleaner engine.
-- `apps/desktop/` — Tauri v2 desktop host (`src-tauri/`) & zero-bundler vanilla frontend (`frontend/`).
+- `crates/oo-html/` — HTML5 sanitizer, Trust Center validator, dark-mode CSS filter, CSP generator, and compose HTML/plain-text/CID extraction (`compose.rs`).
+- `crates/oo-junk/` — 19-rule Hotmail Junk Cleaner & Inbox Cleaner engine, Safe/Blocked list mutators.
+- `apps/desktop/` — Modular Tauri v2 desktop host (`src-tauri/src/commands/*`) & thin zero-bundler vanilla frontend (`frontend/`).
 
 ---
 

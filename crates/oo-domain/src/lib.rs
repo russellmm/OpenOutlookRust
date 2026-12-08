@@ -1,3 +1,6 @@
+pub mod calendar_view;
+pub mod contacts_view;
+pub mod display;
 pub mod folder_order;
 pub mod message_view;
 pub mod models;
@@ -5,7 +8,25 @@ pub mod paths;
 pub mod recipients;
 pub mod reminders;
 pub mod settings;
+pub mod ui_state;
 
+pub use calendar_view::{
+    CalendarEventEditorFields, CalendarFormInput, CalendarViewMode, CalendarViewModel,
+    NormalizedCalendarEvent, build_calendar_view, build_calendar_view_local, format_date_key,
+    format_event_for_editor_local, graph_calendar_color, iso_to_local_date_key, month_start_key,
+    normalize_calendar_form, normalize_calendar_form_local, parse_date_key, shift_month_key,
+    step_calendar_keys, step_calendar_range, today_date_key_local,
+};
+pub use contacts_view::{
+    ContactSortColumn, ContactSortDir, ContactViewRow, ContactsView, ContactsViewOptions,
+    arrange_contacts,
+};
+pub use display::{
+    avatar_color, avatar_initials, format_bytes, format_bytes_exact, format_from_display,
+    format_reader_date, format_reader_date_local, format_reminder_due_in,
+    format_reminder_due_in_now, format_reminder_range, format_reminder_range_local,
+    format_short_time, parse_iso_datetime,
+};
 pub use folder_order::FolderOrderStore;
 pub use models::{
     AccountConfig, AccountProvider, AttachmentMeta, CalendarEvent, CalendarSummary,
@@ -15,15 +36,18 @@ pub use models::{
 pub use paths::{AppPaths, ensure_private_dir};
 pub use recipients::{
     CheckNamesResult, MAX_RECENT_RECIPIENTS_PER_ACCOUNT, MAX_RECIPIENT_SUGGESTIONS,
-    RecentRecipientRow, RecentRecipientsStore, RecipientEntry, RecipientSource,
-    UnresolvedRecipient, is_valid_email, merge_recipients, parse_display_address,
-    recipient_matches, resolve_recipient_names, split_recipient_tokens, suggest_recipients,
+    RecentRecipientRow, RecentRecipientsStore, RecipientDisplayEntry, RecipientEntry,
+    RecipientSource, UnresolvedRecipient, accept_recipient_token, append_recipient_addresses,
+    current_recipient_token, filter_recipients_for_book, is_valid_email, merge_recipients,
+    parse_display_address, recipient_matches, replace_recipient_token, resolve_recipient_names,
+    split_recipient_tokens, suggest_for_field_input, suggest_recipients,
 };
 pub use reminders::RemindersStateStore;
 pub use settings::{
     AppSettings, CURRENT_SETTINGS_SCHEMA, OutlookOptions, ReadingPanePosition, SettingsError,
     TrustCenterSettings,
 };
+pub use ui_state::{UiState, UiStatePatch};
 
 #[cfg(test)]
 mod tests {

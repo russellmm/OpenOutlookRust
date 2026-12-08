@@ -142,6 +142,89 @@ impl JunkLists {
         }
     }
 
+    /// Adds a raw UI entry to the given Junk Options tab (`safe_senders`, `safe_recipients`,
+    /// `blocked_senders`, `blocked_tlds`) with full normalization and safe/blocked mutual exclusion.
+    pub fn add_entry_for_tab(&mut self, tab: &str, raw_val: &str) {
+        let val = raw_val.trim().to_ascii_lowercase();
+        if val.is_empty() {
+            return;
+        }
+        match tab {
+            "safe_senders" => {
+                if val.starts_with('@') || !val.contains('@') {
+                    self.add_safe_domain(&val);
+                } else {
+                    self.add_safe_sender(&val);
+                }
+            }
+            "safe_recipients" => self.add_safe_recipient(&val),
+            "blocked_senders" => {
+                if val.starts_with('@') || !val.contains('@') {
+                    self.add_blocked_domain(&val);
+                } else {
+                    self.add_blocked_sender(&val);
+                }
+            }
+            "blocked_tlds" if !val.contains('@') && !val.contains(' ') => {
+                self.add_blocked_tld(&val);
+            }
+            _ => {}
+        }
+    }
+
+    /// Removes selected display entries from a Junk Options tab (domains formatted as `@domain`).
+    pub fn remove_entries_for_tab(&mut self, tab: &str, entries: &[String]) {
+        for raw in entries {
+            let val = raw.trim().to_ascii_lowercase();
+            match tab {
+                "safe_senders" => {
+                    if let Some(dom) = val.strip_prefix('@') {
+                        self.safe_domains.remove(dom);
+                    } else {
+                        self.safe_senders.remove(&val);
+                    }
+                }
+                "safe_recipients" => {
+                    self.safe_recipients.remove(&val);
+                }
+                "blocked_senders" => {
+                    if let Some(dom) = val.strip_prefix('@') {
+                        self.blocked_domains.remove(dom);
+                    } else {
+                        self.blocked_senders.remove(&val);
+                    }
+                }
+                "blocked_tlds" => {
+                    self.blocked_tlds.remove(&val);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Returns sorted display entries for a Junk Options tab (`@domain` prefix for domains).
+    pub fn entries_for_tab(&self, tab: &str) -> Vec<String> {
+        let mut out: Vec<String> = match tab {
+            "safe_senders" => self
+                .safe_senders
+                .iter()
+                .cloned()
+                .chain(self.safe_domains.iter().map(|d| format!("@{d}")))
+                .collect(),
+            "safe_recipients" => self.safe_recipients.iter().cloned().collect(),
+            "blocked_senders" => self
+                .blocked_senders
+                .iter()
+                .cloned()
+                .chain(self.blocked_domains.iter().map(|d| format!("@{d}")))
+                .collect(),
+            "blocked_tlds" => self.blocked_tlds.iter().cloned().collect(),
+            _ => Vec::new(),
+        };
+        out.sort();
+        out
+    }
+
     pub fn is_safe(&self, email: &str) -> bool {
         let norm = email.trim().to_ascii_lowercase();
         if norm.is_empty() {

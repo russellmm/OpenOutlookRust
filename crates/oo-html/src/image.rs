@@ -163,6 +163,7 @@ fn read_jpeg_size(bytes: &[u8]) -> Result<(u32, u32), ImageError> {
 }
 
 /// Thread-safe aggregate pixel budget for a single message.
+#[derive(Debug)]
 pub struct DecodedPixelBudget {
     remaining: AtomicI64,
     used: AtomicI64,

@@ -14,6 +14,8 @@ use std::cmp::Ordering;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Timelike};
 use serde::{Deserialize, Serialize};
 
+use crate::display::format_bytes;
+use crate::models::FolderRole;
 use crate::FolderOrderStore;
 
 /// 100 ns intervals between 1601-01-01 and 1970-01-01.
@@ -117,6 +119,7 @@ pub struct ArrangedItem {
     pub i: u32,
     pub date_text: String,
     pub location: String,
+    pub size_text: String,
 }
 
 /// A run of `count` items starting at `start` in [`ArrangedList::items`].
@@ -198,6 +201,11 @@ pub fn arrange_messages<Tz: TimeZone>(
             i: r.i,
             date_text: local.as_ref().map(format_list_date).unwrap_or_default(),
             location: r.location(),
+            size_text: format_bytes(if r.size.is_finite() && r.size > 0.0 {
+                r.size as u64
+            } else {
+                0
+            }),
         });
     }
     out
@@ -348,6 +356,49 @@ pub fn folder_sibling_cmp(
             (openpst_text::fold_str(a.1), a.1.to_lowercase())
                 .cmp(&(openpst_text::fold_str(b.1), b.1.to_lowercase()))
         })
+}
+
+/// Returns `"inbox"` or `"junk"` when `folder_name` participates in automatic spam checking.
+pub fn junk_folder_role(folder_name: &str) -> Option<&'static str> {
+    match FolderRole::infer_from_name(folder_name) {
+        FolderRole::Inbox => Some("inbox"),
+        FolderRole::JunkEmail => Some("junk"),
+        _ => None,
+    }
+}
+
+/// Computes the neighboring `(store_id, msg_nid)` to open after removing `removed_nids`
+/// from `store_id`, preserving Outlook's "move to next item, or previous if at bottom" behavior.
+pub fn compute_neighbor_after_removal(
+    ordered_rows: &[(String, u32)],
+    active: Option<(&str, u32)>,
+    removed_store_id: &str,
+    removed_nids: &[u32],
+) -> Option<(String, u32)> {
+    let removed: std::collections::HashSet<u32> = removed_nids.iter().copied().collect();
+    let anchor_idx = active
+        .and_then(|(a_sid, a_nid)| {
+            ordered_rows
+                .iter()
+                .position(|(sid, nid)| *nid == a_nid && sid == a_sid)
+        })
+        .or_else(|| {
+            ordered_rows
+                .iter()
+                .position(|(sid, nid)| removed.contains(nid) && sid == removed_store_id)
+        })?;
+
+    for (sid, nid) in &ordered_rows[anchor_idx + 1..] {
+        if !removed.contains(nid) || sid != removed_store_id {
+            return Some((sid.clone(), *nid));
+        }
+    }
+    for (sid, nid) in ordered_rows[..anchor_idx].iter().rev() {
+        if !removed.contains(nid) || sid != removed_store_id {
+            return Some((sid.clone(), *nid));
+        }
+    }
+    None
 }
 
 #[cfg(test)]

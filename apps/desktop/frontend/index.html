@@ -1480,7 +1480,7 @@
             <div class="opt-group-grid">
               <div class="opt-inline-row">
                 <label class="opt-label" for="opt-gen-theme">Office Theme:</label>
-                <select id="opt-gen-theme" class="opt-select">
+                <select id="opt-gen-theme" data-opt="theme" class="opt-select">
                   <option value="light">Colorful / Office Light</option>
                   <option value="dark">Black / Office Dark</option>
                 </select>
@@ -1488,7 +1488,7 @@
               </div>
               <div class="opt-inline-row">
                 <label class="opt-label" for="opt-gen-text-size">Interface text size:</label>
-                <select id="opt-gen-text-size" class="opt-select">
+                <select id="opt-gen-text-size" data-opt="text_size" class="opt-select">
                   <option value="small">Small (92%)</option>
                   <option value="normal">Normal (100%)</option>
                   <option value="large">Large (110%)</option>
@@ -1504,7 +1504,7 @@
             <div class="opt-section-rule"></div>
             <div class="opt-group-grid">
               <label class="opt-check" title="Off by default. Edits are journaled and crash-safe; the copy doubles disk space used.">
-                <input id="opt-pst-backup" type="checkbox">
+                <input id="opt-pst-backup" data-opt="pst_backup_before_editing" type="checkbox">
                 <span>Make a <code>.bak</code> copy of an archive the first time it is opened for editing</span>
               </label>
               <div class="opt-inline-row" style="margin-top:4px;">
@@ -1531,7 +1531,7 @@
                 <div>Change the editing settings for messages.</div>
                 <div class="opt-inline-row">
                   <label for="opt-compose-format">Compose messages in this format:</label>
-                  <select id="opt-compose-format" class="opt-select" style="min-width:130px;">
+                  <select id="opt-compose-format" data-opt="compose_format" class="opt-select" style="min-width:130px;">
                     <option value="HTML">HTML</option>
                     <option value="Plain Text">Plain Text</option>
                   </select>
@@ -1543,8 +1543,8 @@
             <div class="opt-icon-row">
               <svg class="opt-row-ic" viewBox="0 0 24 24"><path d="M4 17l3-9 3 9"/><line x1="5" y1="14" x2="9" y2="14"/><polyline points="14 14 16.5 16.5 21 11"/></svg>
               <div class="opt-row-main">
-                <label class="opt-check"><input id="opt-check-spelling" type="checkbox"> <span>Always check spelling before sending</span></label>
-                <label class="opt-check"><input id="opt-ignore-original" type="checkbox"> <span>Ignore original message text in reply or forward</span></label>
+                <label class="opt-check"><input id="opt-check-spelling" data-opt="check_spelling_before_sending" type="checkbox"> <span>Always check spelling before sending</span></label>
+                <label class="opt-check"><input id="opt-ignore-original" data-opt="ignore_original_in_reply" type="checkbox"> <span>Ignore original message text in reply or forward</span></label>
               </div>
               <button id="opt-btn-spelling" class="btn btn-small opt-side-btn" type="button">Spelling and Autocorrect…</button>
             </div>
@@ -1578,10 +1578,10 @@
               <div class="opt-row-main">
                 <div>When new messages arrive:</div>
                 <div class="opt-indent">
-                  <label class="opt-check"><input id="opt-play-sound" type="checkbox"> <span>Play a sound</span></label>
-                  <label class="opt-check"><input id="opt-change-pointer" type="checkbox"> <span>Briefly change the mouse pointer</span></label>
-                  <label class="opt-check"><input id="opt-taskbar-icon" type="checkbox"> <span>Show an envelope icon in the taskbar</span></label>
-                  <label class="opt-check"><input id="opt-desktop-alert" type="checkbox"> <span>Display a Desktop Alert</span></label>
+                  <label class="opt-check"><input id="opt-play-sound" data-opt="play_sound" type="checkbox"> <span>Play a sound</span></label>
+                  <label class="opt-check"><input id="opt-change-pointer" data-opt="change_mouse_pointer" type="checkbox"> <span>Briefly change the mouse pointer</span></label>
+                  <label class="opt-check"><input id="opt-taskbar-icon" data-opt="taskbar_envelope_icon" type="checkbox"> <span>Show an envelope icon in the taskbar</span></label>
+                  <label class="opt-check"><input id="opt-desktop-alert" data-opt="desktop_alert" type="checkbox"> <span>Display a Desktop Alert</span></label>
                   <label class="opt-check opt-disabled-check" style="margin-left:22px;"><input type="checkbox" disabled> <span>Enable preview for Rights Protected messages (May impact performance)</span></label>
                 </div>
               </div>
@@ -1595,17 +1595,17 @@
               <div class="opt-row-main">
                 <div class="opt-inline-row">
                   <label for="opt-cleanup-folder">Cleaned-up items will go to this folder:</label>
-                  <input id="opt-cleanup-folder" type="text" class="opt-input" style="width:210px;" placeholder="">
+                  <input id="opt-cleanup-folder" data-opt="cleanup_folder" type="text" class="opt-input" style="width:210px;" placeholder="">
                   <button class="btn btn-small" type="button" data-planned="Choosing the Clean Up folder">Browse…</button>
                 </div>
                 <div class="opt-hint-block">Messages moved by Clean Up will go to their account's Deleted Items.</div>
                 <div class="opt-indent">
-                  <label class="opt-check"><input id="opt-cleanup-recreate" type="checkbox"> <span>When cleaning sub-folders, recreate the folder hierarchy in the destination folder</span></label>
-                  <label class="opt-check"><input id="opt-cleanup-unread" type="checkbox"> <span>Don't move unread messages</span></label>
-                  <label class="opt-check"><input id="opt-cleanup-categorized" type="checkbox"> <span>Don't move categorized messages</span></label>
-                  <label class="opt-check"><input id="opt-cleanup-flagged" type="checkbox"> <span>Don't move flagged messages</span></label>
-                  <label class="opt-check"><input id="opt-cleanup-signed" type="checkbox"> <span>Don't move digitally-signed messages</span></label>
-                  <label class="opt-check"><input id="opt-cleanup-reply" type="checkbox"> <span>When a reply modifies a message, don't move the original</span></label>
+                  <label class="opt-check"><input id="opt-cleanup-recreate" data-opt="cleanup_recreate_hierarchy" type="checkbox"> <span>When cleaning sub-folders, recreate the folder hierarchy in the destination folder</span></label>
+                  <label class="opt-check"><input id="opt-cleanup-unread" data-opt="cleanup_dont_move_unread" type="checkbox"> <span>Don't move unread messages</span></label>
+                  <label class="opt-check"><input id="opt-cleanup-categorized" data-opt="cleanup_dont_move_categorized" type="checkbox"> <span>Don't move categorized messages</span></label>
+                  <label class="opt-check"><input id="opt-cleanup-flagged" data-opt="cleanup_dont_move_flagged" type="checkbox"> <span>Don't move flagged messages</span></label>
+                  <label class="opt-check"><input id="opt-cleanup-signed" data-opt="cleanup_dont_move_signed" type="checkbox"> <span>Don't move digitally-signed messages</span></label>
+                  <label class="opt-check"><input id="opt-cleanup-reply" data-opt="cleanup_reply_keeps_original" type="checkbox"> <span>When a reply modifies a message, don't move the original</span></label>
                 </div>
               </div>
             </div>
@@ -1616,13 +1616,13 @@
             <div class="opt-icon-row">
               <svg class="opt-row-ic" viewBox="0 0 24 24"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
               <div class="opt-row-main">
-                <label class="opt-check"><input id="opt-suggested-replies" type="checkbox"> <span>Show suggested replies</span></label>
+                <label class="opt-check"><input id="opt-suggested-replies" data-opt="show_suggested_replies" type="checkbox"> <span>Show suggested replies</span></label>
                 <div class="opt-indent">
-                  <label class="opt-check"><input id="opt-replies-new-win" type="checkbox"> <span>Open replies and forwards in a new window</span></label>
-                  <label class="opt-check"><input id="opt-close-original" type="checkbox"> <span>Close original message window when replying or forwarding</span></label>
+                  <label class="opt-check"><input id="opt-replies-new-win" data-opt="open_replies_in_new_window" type="checkbox"> <span>Open replies and forwards in a new window</span></label>
+                  <label class="opt-check"><input id="opt-close-original" data-opt="close_original_when_replying" type="checkbox"> <span>Close original message window when replying or forwarding</span></label>
                   <div class="opt-inline-row">
                     <label style="min-width:185px;" for="opt-when-replying">When replying to a message:</label>
-                    <select id="opt-when-replying" class="opt-select" style="min-width:270px;">
+                    <select id="opt-when-replying" data-opt="when_replying" class="opt-select" style="min-width:270px;">
                       <option value="Include original message text">Include original message text</option>
                       <option value="Include text without formatting">Include text without formatting</option>
                       <option value="Don't include original message">Don't include original message</option>
@@ -1630,7 +1630,7 @@
                   </div>
                   <div class="opt-inline-row">
                     <label style="min-width:185px;" for="opt-when-forwarding">When forwarding a message:</label>
-                    <select id="opt-when-forwarding" class="opt-select" style="min-width:270px;">
+                    <select id="opt-when-forwarding" data-opt="when_forwarding" class="opt-select" style="min-width:270px;">
                       <option value="Include original message text">Include original message text</option>
                       <option value="Include text without formatting">Include text without formatting</option>
                       <option value="Don't include original message">Don't include original message</option>
@@ -1647,18 +1647,18 @@
               <svg class="opt-row-ic" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
               <div class="opt-row-main">
                 <div class="opt-inline-row">
-                  <label class="opt-check"><input id="opt-autosave" type="checkbox"> <span>Automatically save items that have not been sent after this many minutes:</span></label>
-                  <input id="opt-autosave-mins" type="number" min="1" max="99" value="3" class="opt-num">
+                  <label class="opt-check"><input id="opt-autosave" data-opt="auto_save_unsent" type="checkbox"> <span>Automatically save items that have not been sent after this many minutes:</span></label>
+                  <input id="opt-autosave-mins" data-opt="auto_save_minutes" data-opt-type="num" type="number" min="1" max="99" value="3" class="opt-num">
                 </div>
                 <div class="opt-indent">
                   <div class="opt-inline-row">
                     <label for="opt-unsent-folder">Save to this folder:</label>
-                    <select id="opt-unsent-folder" class="opt-select"><option value="Drafts">Drafts</option></select>
+                    <select id="opt-unsent-folder" data-opt="unsent_save_folder" class="opt-select"><option value="Drafts">Drafts</option></select>
                   </div>
-                  <label class="opt-check"><input id="opt-reply-same-folder" type="checkbox"> <span>When replying to a message that is not in the Inbox, save the reply in the same folder</span></label>
-                  <label class="opt-check"><input id="opt-save-forwarded" type="checkbox"> <span>Save forwarded messages</span></label>
-                  <label class="opt-check"><input id="opt-save-sent" type="checkbox"> <span>Save copies of messages in the Sent Items folder</span></label>
-                  <label class="opt-check"><input id="opt-unicode" type="checkbox"> <span>Use Unicode format</span></label>
+                  <label class="opt-check"><input id="opt-reply-same-folder" data-opt="reply_saves_to_same_folder" type="checkbox"> <span>When replying to a message that is not in the Inbox, save the reply in the same folder</span></label>
+                  <label class="opt-check"><input id="opt-save-forwarded" data-opt="save_forwarded_messages" type="checkbox"> <span>Save forwarded messages</span></label>
+                  <label class="opt-check"><input id="opt-save-sent" data-opt="save_sent_copies" type="checkbox"> <span>Save copies of messages in the Sent Items folder</span></label>
+                  <label class="opt-check"><input id="opt-unicode" data-opt="use_unicode_format" type="checkbox"> <span>Use Unicode format</span></label>
                 </div>
               </div>
             </div>
@@ -1671,7 +1671,7 @@
               <div class="opt-row-main">
                 <div class="opt-inline-row">
                   <label style="min-width:165px;" for="opt-importance">Default Importance level:</label>
-                  <select id="opt-importance" class="opt-select">
+                  <select id="opt-importance" data-opt="default_importance" class="opt-select">
                     <option value="Normal">Normal</option>
                     <option value="High">High</option>
                     <option value="Low">Low</option>
@@ -1679,7 +1679,7 @@
                 </div>
                 <div class="opt-inline-row">
                   <label style="min-width:165px;" for="opt-sensitivity">Default Sensitivity level:</label>
-                  <select id="opt-sensitivity" class="opt-select">
+                  <select id="opt-sensitivity" data-opt="default_sensitivity" class="opt-select">
                     <option value="Normal">Normal</option>
                     <option value="Personal">Personal</option>
                     <option value="Private">Private</option>
@@ -1688,17 +1688,17 @@
                 </div>
                 <div class="opt-indent">
                   <div class="opt-inline-row">
-                    <label class="opt-check"><input id="opt-mark-expired" type="checkbox"> <span>Mark messages as expired after this many days:</span></label>
-                    <input id="opt-expire-days" type="number" min="0" max="3650" value="0" class="opt-num">
+                    <label class="opt-check"><input id="opt-mark-expired" data-opt="mark_expired" type="checkbox"> <span>Mark messages as expired after this many days:</span></label>
+                    <input id="opt-expire-days" data-opt="expire_after_days" data-opt-type="num" type="number" min="0" max="3650" value="0" class="opt-num">
                   </div>
-                  <label class="opt-check"><input id="opt-default-account" type="checkbox"> <span>Always use the default account when composing new messages</span></label>
-                  <label class="opt-check"><input id="opt-commas" type="checkbox"> <span>Commas can be used to separate multiple message recipients</span></label>
-                  <label class="opt-check"><input id="opt-name-check" type="checkbox"> <span>Automatic name checking</span></label>
-                  <label class="opt-check"><input id="opt-delete-meetings" type="checkbox"> <span>Delete meeting requests and notifications from Inbox after responding</span></label>
-                  <label class="opt-check"><input id="opt-ctrl-enter" type="checkbox"> <span>CTRL + ENTER sends a message</span></label>
-                  <label class="opt-check"><input id="opt-autocomplete" type="checkbox"> <span>Use Auto-Complete List to suggest names when typing in the To, Cc, and Bcc lines</span></label>
-                  <label class="opt-check"><input id="opt-warn-attachment" type="checkbox"> <span>Warn me when I send a message that may be missing an attachment</span></label>
-                  <label class="opt-check"><input id="opt-mention" type="checkbox"> <span>Suggest names to mention when I use the @ symbol in a message</span></label>
+                  <label class="opt-check"><input id="opt-default-account" data-opt="always_use_default_account" type="checkbox"> <span>Always use the default account when composing new messages</span></label>
+                  <label class="opt-check"><input id="opt-commas" data-opt="commas_separate_recipients" type="checkbox"> <span>Commas can be used to separate multiple message recipients</span></label>
+                  <label class="opt-check"><input id="opt-name-check" data-opt="automatic_name_checking" type="checkbox"> <span>Automatic name checking</span></label>
+                  <label class="opt-check"><input id="opt-delete-meetings" data-opt="delete_meeting_responses" type="checkbox"> <span>Delete meeting requests and notifications from Inbox after responding</span></label>
+                  <label class="opt-check"><input id="opt-ctrl-enter" data-opt="ctrl_enter_sends" type="checkbox"> <span>CTRL + ENTER sends a message</span></label>
+                  <label class="opt-check"><input id="opt-autocomplete" data-opt="use_auto_complete_list" type="checkbox"> <span>Use Auto-Complete List to suggest names when typing in the To, Cc, and Bcc lines</span></label>
+                  <label class="opt-check"><input id="opt-warn-attachment" data-opt="warn_missing_attachment" type="checkbox"> <span>Warn me when I send a message that may be missing an attachment</span></label>
+                  <label class="opt-check"><input id="opt-mention" data-opt="mention_suggestions" type="checkbox"> <span>Suggest names to mention when I use the @ symbol in a message</span></label>
                 </div>
               </div>
               <button class="btn btn-small opt-side-btn" type="button" data-planned="Auto-Complete List">Empty Auto-Complete List</button>
@@ -1712,8 +1712,8 @@
               <div class="opt-row-main">
                 <div class="opt-hint-block">For all messages sent, request:</div>
                 <div class="opt-indent">
-                  <label class="opt-check"><input id="opt-req-delivery" type="checkbox"> <span>Delivery receipt confirming the message was delivered to the recipient's email server</span></label>
-                  <label class="opt-check"><input id="opt-req-read" type="checkbox"> <span>Read receipt confirming the recipient viewed the message</span></label>
+                  <label class="opt-check"><input id="opt-req-delivery" data-opt="request_delivery_receipt" type="checkbox"> <span>Delivery receipt confirming the message was delivered to the recipient's email server</span></label>
+                  <label class="opt-check"><input id="opt-req-read" data-opt="request_read_receipt" type="checkbox"> <span>Read receipt confirming the recipient viewed the message</span></label>
                 </div>
                 <div class="opt-hint-block" style="margin-top:4px;">For any message received that includes a read receipt request:</div>
                 <div class="opt-indent">
@@ -1721,10 +1721,10 @@
                   <label class="opt-check"><input type="radio" name="opt-rr-policy" value="Never send a read receipt"> <span>Never send a read receipt</span></label>
                   <label class="opt-check"><input type="radio" name="opt-rr-policy" value="Ask each time whether to send a read receipt"> <span>Ask each time whether to send a read receipt</span></label>
                 </div>
-                <label class="opt-check"><input id="opt-auto-meetings" type="checkbox"> <span>Automatically process meeting requests and responses to meeting requests and polls</span></label>
-                <label class="opt-check"><input id="opt-auto-update-sent" type="checkbox"> <span>Automatically update original sent item with receipt information</span></label>
-                <label class="opt-check"><input id="opt-update-delete" type="checkbox"> <span>Update tracking information, and then delete responses that don't contain comments</span></label>
-                <label class="opt-check"><input id="opt-move-receipts" type="checkbox"> <span>After updating tracking information, move receipt to Deleted Items</span></label>
+                <label class="opt-check"><input id="opt-auto-meetings" data-opt="auto_process_meetings" type="checkbox"> <span>Automatically process meeting requests and responses to meeting requests and polls</span></label>
+                <label class="opt-check"><input id="opt-auto-update-sent" data-opt="auto_update_sent_item" type="checkbox"> <span>Automatically update original sent item with receipt information</span></label>
+                <label class="opt-check"><input id="opt-update-delete" data-opt="update_then_delete_responses" type="checkbox"> <span>Update tracking information, and then delete responses that don't contain comments</span></label>
+                <label class="opt-check"><input id="opt-move-receipts" data-opt="move_receipts_after_update" type="checkbox"> <span>After updating tracking information, move receipt to Deleted Items</span></label>
               </div>
             </div>
 
@@ -1734,17 +1734,17 @@
             <div class="opt-icon-row">
               <svg class="opt-row-ic" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
               <div class="opt-row-main">
-                <label class="opt-check"><input id="opt-use-css" type="checkbox"> <span>Use Cascading Style Sheets (CSS) for appearance of messages</span></label>
-                <label class="opt-check"><input id="opt-reduce-size" type="checkbox"> <span>Reduce message size by removing format information not necessary to display the message</span></label>
-                <label class="opt-check"><input id="opt-uuencode" type="checkbox"> <span>Encode attachments in UUENCODE format when sending plain-text messages</span></label>
+                <label class="opt-check"><input id="opt-use-css" data-opt="use_css" type="checkbox"> <span>Use Cascading Style Sheets (CSS) for appearance of messages</span></label>
+                <label class="opt-check"><input id="opt-reduce-size" data-opt="reduce_message_size" type="checkbox"> <span>Reduce message size by removing format information not necessary to display the message</span></label>
+                <label class="opt-check"><input id="opt-uuencode" data-opt="uuencode_attachments" type="checkbox"> <span>Encode attachments in UUENCODE format when sending plain-text messages</span></label>
                 <div class="opt-inline-row">
                   <label for="opt-wrap-at">Automatically wrap text at character:</label>
-                  <input id="opt-wrap-at" type="number" min="25" max="700" value="76" class="opt-num">
+                  <input id="opt-wrap-at" data-opt="wrap_at_character" data-opt-type="num" type="number" min="25" max="700" value="76" class="opt-num">
                 </div>
-                <label class="opt-check"><input id="opt-remove-breaks" type="checkbox"> <span>Remove extra line breaks in plain text messages</span></label>
+                <label class="opt-check"><input id="opt-remove-breaks" data-opt="remove_extra_line_breaks" type="checkbox"> <span>Remove extra line breaks in plain text messages</span></label>
                 <div class="opt-inline-row">
                   <label for="opt-rtf-internet">When sending messages in Rich Text format to Internet recipients:</label>
-                  <select id="opt-rtf-internet" class="opt-select">
+                  <select id="opt-rtf-internet" data-opt="rich_text_to_internet" class="opt-select">
                     <option value="Convert to HTML format">Convert to HTML format</option>
                     <option value="Compress Rich Text format">Compress Rich Text format</option>
                     <option value="Send with plain text">Send with plain text</option>
@@ -1759,20 +1759,20 @@
             <div class="opt-icon-row">
               <svg class="opt-row-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
               <div class="opt-row-main">
-                <label class="opt-check"><input id="opt-paste-options" type="checkbox"> <span>Show Paste Options button when content is pasted into a message</span></label>
-                <label class="opt-check"><input id="opt-next-prev" type="checkbox"> <span>Show Next and Previous links in the message headers when reading messages</span></label>
-                <label class="opt-check"><input id="opt-no-auto-expand" type="checkbox"> <span>Don't automatically expand conversations when using the keyboard to change messages</span></label>
+                <label class="opt-check"><input id="opt-paste-options" data-opt="show_paste_options" type="checkbox"> <span>Show Paste Options button when content is pasted into a message</span></label>
+                <label class="opt-check"><input id="opt-next-prev" data-opt="show_next_previous_links" type="checkbox"> <span>Show Next and Previous links in the message headers when reading messages</span></label>
+                <label class="opt-check"><input id="opt-no-auto-expand" data-opt="dont_auto_expand_conversations" type="checkbox"> <span>Don't automatically expand conversations when using the keyboard to change messages</span></label>
                 <div class="opt-inline-row">
                   <label for="opt-after-move-delete">After moving or deleting an open item:</label>
-                  <select id="opt-after-move-delete" class="opt-select">
+                  <select id="opt-after-move-delete" data-opt="after_move_or_delete" class="opt-select">
                     <option value="return to the current folder">return to the current folder</option>
                     <option value="open the next item">open the next item</option>
                     <option value="open the previous item">open the previous item</option>
                   </select>
                 </div>
-                <label class="opt-check"><input id="opt-mark-read-deleted" type="checkbox"> <span>Mark messages as read when deleted</span></label>
-                <label class="opt-check"><input id="opt-highlight-flagged" type="checkbox"> <span>Highlight flagged items in the message list</span></label>
-                <label class="opt-check"><input id="opt-colors-as-written" type="checkbox"> <span>Show message colors exactly as the sender wrote them (like Outlook)</span></label>
+                <label class="opt-check"><input id="opt-mark-read-deleted" data-opt="mark_read_when_deleted" type="checkbox"> <span>Mark messages as read when deleted</span></label>
+                <label class="opt-check"><input id="opt-highlight-flagged" data-opt="highlight_flagged_items" type="checkbox"> <span>Highlight flagged items in the message list</span></label>
+                <label class="opt-check"><input id="opt-colors-as-written" data-opt="reader_colors_as_written" type="checkbox"> <span>Show message colors exactly as the sender wrote them (like Outlook)</span></label>
               </div>
             </div>
           </section>
@@ -1789,7 +1789,7 @@
             <div class="opt-group-grid">
               <div class="opt-inline-row">
                 <label class="opt-label" for="opt-cal-start">Start time:</label>
-                <select id="opt-cal-start" class="opt-select">
+                <select id="opt-cal-start" data-opt="calendar_work_start" class="opt-select">
                   <option value="06:00">6:00 AM</option>
                   <option value="07:00">7:00 AM</option>
                   <option value="08:00">8:00 AM</option>
@@ -1797,7 +1797,7 @@
                   <option value="10:00">10:00 AM</option>
                 </select>
                 <label style="margin-left:14px;" for="opt-cal-end">End time:</label>
-                <select id="opt-cal-end" class="opt-select">
+                <select id="opt-cal-end" data-opt="calendar_work_end" class="opt-select">
                   <option value="16:00">4:00 PM</option>
                   <option value="17:00">5:00 PM</option>
                   <option value="18:00">6:00 PM</option>
@@ -1807,7 +1807,7 @@
               </div>
               <div class="opt-inline-row">
                 <label class="opt-label" for="opt-cal-def-rem">Default reminders:</label>
-                <select id="opt-cal-def-rem" class="opt-select">
+                <select id="opt-cal-def-rem" data-opt="calendar_default_reminder_mins" data-opt-type="num" class="opt-select">
                   <option value="0">0 minutes</option>
                   <option value="5">5 minutes</option>
                   <option value="10">10 minutes</option>
@@ -1821,15 +1821,15 @@
             <div class="opt-section-title">Reminders</div>
             <div class="opt-section-rule"></div>
             <div class="opt-group-grid">
-              <label class="opt-check"><input id="opt-reminder-sound" type="checkbox"> <span>Play reminder sound</span></label>
-              <label class="opt-check"><input id="opt-show-reminders" type="checkbox"> <span>Show reminders</span></label>
+              <label class="opt-check"><input id="opt-reminder-sound" data-opt="reminder_sound" type="checkbox"> <span>Play reminder sound</span></label>
+              <label class="opt-check"><input id="opt-show-reminders" data-opt="show_reminders" type="checkbox"> <span>Show reminders</span></label>
               <div class="opt-inline-row">
                 <label for="opt-reminder-lookback">Show reminders that came due while OpenOutlook was closed, up to this many days back:</label>
-                <input id="opt-reminder-lookback" type="number" min="1" max="90" value="30" class="opt-num">
+                <input id="opt-reminder-lookback" data-opt="reminder_look_back_days" data-opt-type="num" type="number" min="1" max="90" value="30" class="opt-num">
               </div>
               <div class="opt-inline-row">
                 <label for="opt-reminder-check-mins">Check for new or changed reminders every this many minutes:</label>
-                <input id="opt-reminder-check-mins" type="number" min="1" max="60" value="1" class="opt-num">
+                <input id="opt-reminder-check-mins" data-opt="reminder_check_minutes" data-opt-type="num" type="number" min="1" max="60" value="1" class="opt-num">
               </div>
               <p class="opt-hint-block">A reminder you dismiss is never shown again, here or in Outlook. Older reminders that were never dismissed are not shown.</p>
             </div>
@@ -1844,14 +1844,14 @@
             <div class="opt-group-grid">
               <div class="opt-inline-row">
                 <label class="opt-label" for="opt-search-scope">Default search scope:</label>
-                <select id="opt-search-scope" class="opt-select">
+                <select id="opt-search-scope" data-opt="default_search_scope" class="opt-select">
                   <option value="all">All data and mailboxes</option>
                   <option value="folder">Current folder</option>
                   <option value="body">Include message bodies</option>
                 </select>
               </div>
               <label class="opt-check">
-                <input id="opt-search-include-deleted" type="checkbox">
+                <input id="opt-search-include-deleted" data-opt="search_include_deleted" type="checkbox">
                 <span>Include messages from the Deleted Items folder in each data file when searching in All Items</span>
               </label>
             </div>
@@ -1869,8 +1869,8 @@
             <div class="opt-group-grid">
               <div>Set send and receive settings for incoming items.</div>
               <div class="opt-inline-row">
-                <label class="opt-check"><input id="opt-new-mail-check" type="checkbox"> <span>Schedule an automatic send/receive every</span></label>
-                <input id="opt-new-mail-mins" type="number" min="1" max="60" value="3" class="opt-num">
+                <label class="opt-check"><input id="opt-new-mail-check" data-opt="new_mail_check_enabled" type="checkbox"> <span>Schedule an automatic send/receive every</span></label>
+                <input id="opt-new-mail-mins" data-opt="new_mail_check_minutes" data-opt-type="num" type="number" min="1" max="60" value="3" class="opt-num">
                 <span>minutes.</span>
               </div>
               <p class="opt-hint-block">Local actions (deletes, moves, read/unread, flags) push silently within 4 seconds without re-syncing the whole mailbox. Periodic background sync checks for new incoming mail on the schedule above; Send/Receive All Folders (F9) syncs immediately.</p>
@@ -1879,7 +1879,7 @@
             <div class="opt-section-title">Outlook start and exit</div>
             <div class="opt-section-rule"></div>
             <div class="opt-group-grid">
-              <label class="opt-check"><input id="opt-adv-empty-deleted" type="checkbox"> <span>Empty Deleted Items folders when exiting Outlook</span></label>
+              <label class="opt-check"><input id="opt-adv-empty-deleted" data-opt="empty_deleted_on_exit" type="checkbox"> <span>Empty Deleted Items folders when exiting Outlook</span></label>
               <label class="opt-check"><input id="opt-adv-confirm-del" type="checkbox"> <span>Prompt for confirmation before permanently deleting items</span></label>
             </div>
 
@@ -1889,11 +1889,11 @@
               <div class="opt-group-grid">
                 <div class="opt-inline-row" style="flex-wrap:wrap;">
                   <label for="opt-webkit-gpu">WebKit rendering GPU:</label>
-                  <select id="opt-webkit-gpu" class="opt-select" style="min-width:340px;max-width:100%;">
+                  <select id="opt-webkit-gpu" data-opt="webkit_gpu_preference" class="opt-select" style="min-width:340px;max-width:100%;">
                     <option value="auto">Automatic — Default display GPU (Recommended)</option>
                   </select>
                 </div>
-                <label class="opt-check"><input id="opt-webkit-disable-dmabuf" type="checkbox"> <span>Disable WebKit DMABUF renderer on multi-GPU NVIDIA / Wayland (keeps WebKit off compute GPUs and prevents blank screen)</span></label>
+                <label class="opt-check"><input id="opt-webkit-disable-dmabuf" data-opt="webkit_disable_dmabuf_on_nvidia_wayland" type="checkbox"> <span>Disable WebKit DMABUF renderer on multi-GPU NVIDIA / Wayland (keeps WebKit off compute GPUs and prevents blank screen)</span></label>
                 <p id="opt-webkit-gpu-active" class="opt-hint-block">Active this session: loading…</p>
                 <p class="opt-hint-block">Saved to your OpenOutlook config file and applied automatically on startup (falls back to the default display GPU if the selected GPU is removed or moved). Restart OpenOutlook after changing GPU settings.</p>
               </div>
@@ -1933,13 +1933,13 @@
                   <p class="tc-body-p">Blocking pictures in email messages and meetings can help protect your privacy. Pictures in HTML can require Outlook to download the pictures from a server. Communicating to an external server in this way can verify to the sender that your email address is valid, possibly making you the target of more junk mailings.</p>
 
                   <label class="opt-check" style="margin-top:10px;align-items:flex-start;">
-                    <input id="tc-dont-download-pics" type="checkbox" style="margin-top:2px;">
+                    <input id="tc-dont-download-pics" data-tc-opt="block_external_images" type="checkbox" style="margin-top:2px;">
                     <span>Don't download pictures automatically in standard HTML email messages, meetings or RSS items</span>
                   </label>
 
                   <div class="tc-sub-checks" id="tc-autodownload-subs">
                     <label class="opt-check" style="align-items:flex-start;">
-                      <input id="tc-permit-safe-senders" type="checkbox" style="margin-top:2px;">
+                      <input id="tc-permit-safe-senders" data-tc-opt="permit_safe_senders_download" type="checkbox" style="margin-top:2px;">
                       <span>Permit downloads in email messages and meetings from senders and to recipients defined in the Safe Senders and Safe Recipients Lists used by the Junk Email filter</span>
                     </label>
                     <label class="opt-check opt-disabled-check"><input type="checkbox" checked disabled> <span>Permit downloads from Web sites in this security zone: Trusted Zone</span></label>
@@ -1949,13 +1949,13 @@
                   </div>
 
                   <label class="opt-check" style="margin-top:12px;">
-                    <input id="tc-dont-download-signed" type="checkbox">
+                    <input id="tc-dont-download-signed" data-tc-opt="block_encrypted_images" type="checkbox">
                     <span>Don't download pictures in encrypted or signed HTML email messages</span>
                   </label>
 
                   <div class="opt-inline-row" style="margin-top:16px;">
                     <label for="tc-picture-memory">Memory for the pictures of one message:</label>
-                    <select id="tc-picture-memory" class="opt-select" style="min-width:290px;">
+                    <select id="tc-picture-memory" data-tc-opt="picture_memory_megapixels" data-opt-type="num" class="opt-select" style="min-width:290px;">
                       <option value="64">Standard (64 million pixels, about 256 MB)</option>
                       <option value="128">Large (128 million pixels, about 512 MB)</option>
                       <option value="256">Very large (256 million pixels, about 1 GB)</option>
@@ -1970,8 +1970,8 @@
                   <p class="tc-body-p">OpenOutlook's HTML sanitizer automatically removes scripts, active content, and tracking beacons before messages reach the reading pane.</p>
 
                   <div class="opt-group-grid" style="margin-top:10px;">
-                    <label class="opt-check"><input id="tc-filter-pixels" type="checkbox"> <span>Strip hidden 1×1 tracking pixels when loading remote images</span></label>
-                    <label class="opt-check"><input id="tc-filter-css-beacons" type="checkbox"> <span>Block CSS background URL tracking beacons</span></label>
+                    <label class="opt-check"><input id="tc-filter-pixels" data-tc-opt="filter_tracking_pixels" type="checkbox"> <span>Strip hidden 1×1 tracking pixels when loading remote images</span></label>
+                    <label class="opt-check"><input id="tc-filter-css-beacons" data-tc-opt="filter_css_beacons" type="checkbox"> <span>Block CSS background URL tracking beacons</span></label>
                   </div>
 
                   <div class="opt-section-title" style="margin-top:16px;">Trusted Senders for Automatic Picture Download</div>

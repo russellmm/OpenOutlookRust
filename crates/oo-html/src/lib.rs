@@ -1,4 +1,11 @@
+pub mod compose;
 pub mod image;
+
+pub use compose::{
+    ExtractedInlineImage, PreparedComposeBody, build_signature_html, build_table_html,
+    html_to_plain_text, mentions_missing_attachment, plain_text_to_compose_html,
+    prepare_outgoing_compose_html,
+};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -61,6 +68,15 @@ pub struct ResolvedImage {
     pub height: u32,
 }
 
+/// Slot in a progressively sanitized message's custom-scheme image table.
+#[derive(Debug, Clone)]
+pub enum ServedImageSlot {
+    /// Inline (`cid:` / `data:`) or pre-resolved image ready to serve immediately.
+    Ready(ResolvedImage),
+    /// Approved remote image URL to be fetched and validated asynchronously via `oo-img`.
+    PendingRemote { key: String, url: String },
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct SanitizeStats {
     pub total_images_found: usize,
@@ -83,6 +99,19 @@ pub struct SanitizedDocument {
     /// External image sources discovered (excluding hidden/tracking/print-only/unmatched CSS beacons).
     pub external_sources: Vec<HtmlImageSource>,
     pub stats: SanitizeStats,
+}
+
+#[derive(Debug)]
+pub struct ProgressiveSanitizedDocument {
+    pub html: String,
+    pub csp: String,
+    /// Ordered slots corresponding to `{image_url_prefix}{index}`.
+    pub slots: Vec<ServedImageSlot>,
+    /// External image sources discovered (excluding hidden/tracking/print-only/unmatched CSS beacons).
+    pub external_sources: Vec<HtmlImageSource>,
+    pub stats: SanitizeStats,
+    /// Pixel budget remaining after accounting for inline (`cid:` / `data:`) images.
+    pub remaining_pixel_budget: DecodedPixelBudget,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -785,12 +814,17 @@ fn sanitize_inline_style(
     kept.join(";")
 }
 
+enum RemoteImagePolicy<'a> {
+    Prefetched(&'a HashMap<String, Vec<u8>>),
+    Lazy { allow_remote: bool },
+}
+
 struct ImageTable<'a> {
     url_prefix: &'a str,
     cid_images: &'a HashMap<String, Vec<u8>>,
-    remote_images: &'a HashMap<String, Vec<u8>>,
+    remote_policy: RemoteImagePolicy<'a>,
     budget: DecodedPixelBudget,
-    served: Vec<ResolvedImage>,
+    slots: Vec<ServedImageSlot>,
     key_to_url: HashMap<String, String>,
     seen_sources: HashMap<String, HtmlImageSource>,
     stats: SanitizeStats,
@@ -800,14 +834,14 @@ impl<'a> ImageTable<'a> {
     fn new(
         url_prefix: &'a str,
         cid_images: &'a HashMap<String, Vec<u8>>,
-        remote_images: &'a HashMap<String, Vec<u8>>,
+        remote_policy: RemoteImagePolicy<'a>,
     ) -> Self {
         Self {
             url_prefix,
             cid_images,
-            remote_images,
+            remote_policy,
             budget: DecodedPixelBudget::new(MAXIMUM_MESSAGE_PIXELS),
-            served: Vec::new(),
+            slots: Vec::new(),
             key_to_url: HashMap::new(),
             seen_sources: HashMap::new(),
             stats: SanitizeStats {
@@ -836,36 +870,76 @@ impl<'a> ImageTable<'a> {
             self.seen_sources.insert(source.key.clone(), source.clone());
         }
 
-        let (bytes, info, is_remote) = match source.kind {
+        let (slot, is_remote) = match source.kind {
             ImageSourceKind::Cid => {
                 let cid_key = source.value.to_ascii_lowercase();
                 let bytes = self.cid_images.get(&cid_key)?.clone();
                 let info = validate_image(&bytes).ok()?;
-                (bytes, info, false)
+                if !self.budget.try_reserve(info.preview_pixels()) {
+                    return None;
+                }
+                (
+                    ServedImageSlot::Ready(ResolvedImage {
+                        key: source.key.clone(),
+                        mime_type: info.mime_type,
+                        bytes,
+                        width: info.width,
+                        height: info.height,
+                    }),
+                    false,
+                )
             }
             ImageSourceKind::Data => {
                 let (bytes, info) = decode_data_image(&source)?;
-                (bytes, info, false)
+                if !self.budget.try_reserve(info.preview_pixels()) {
+                    return None;
+                }
+                (
+                    ServedImageSlot::Ready(ResolvedImage {
+                        key: source.key.clone(),
+                        mime_type: info.mime_type,
+                        bytes,
+                        width: info.width,
+                        height: info.height,
+                    }),
+                    false,
+                )
             }
-            ImageSourceKind::Remote => {
-                let bytes = self.remote_images.get(&source.value)?;
-                let info = validate_image(bytes).ok()?;
-                (bytes.clone(), info, true)
-            }
+            ImageSourceKind::Remote => match self.remote_policy {
+                RemoteImagePolicy::Prefetched(remote_images) => {
+                    let bytes = remote_images.get(&source.value)?;
+                    let info = validate_image(bytes).ok()?;
+                    if !self.budget.try_reserve(info.preview_pixels()) {
+                        return None;
+                    }
+                    (
+                        ServedImageSlot::Ready(ResolvedImage {
+                            key: source.key.clone(),
+                            mime_type: info.mime_type,
+                            bytes: bytes.clone(),
+                            width: info.width,
+                            height: info.height,
+                        }),
+                        true,
+                    )
+                }
+                RemoteImagePolicy::Lazy { allow_remote } => {
+                    if !allow_remote {
+                        return None;
+                    }
+                    (
+                        ServedImageSlot::PendingRemote {
+                            key: source.key.clone(),
+                            url: source.value.clone(),
+                        },
+                        true,
+                    )
+                }
+            },
         };
 
-        if !self.budget.try_reserve(info.preview_pixels()) {
-            return None;
-        }
-
-        let idx = self.served.len();
-        self.served.push(ResolvedImage {
-            key: source.key.clone(),
-            mime_type: info.mime_type,
-            bytes,
-            width: info.width,
-            height: info.height,
-        });
+        let idx = self.slots.len();
+        self.slots.push(slot);
         let url = format!("{}{idx}", self.url_prefix);
         self.key_to_url.insert(source.key, url.clone());
         if is_remote {
@@ -891,12 +965,65 @@ pub fn sanitize_email_html(
     image_url_prefix: &str,
     csp_img_origin: &str,
 ) -> Result<SanitizedDocument, SanitizeError> {
+    let prog = sanitize_email_html_inner(
+        html,
+        cid_images,
+        RemoteImagePolicy::Prefetched(remote_images),
+        image_url_prefix,
+        csp_img_origin,
+    )?;
+    let served_images = prog
+        .slots
+        .into_iter()
+        .filter_map(|slot| match slot {
+            ServedImageSlot::Ready(img) => Some(img),
+            ServedImageSlot::PendingRemote { .. } => None,
+        })
+        .collect();
+    Ok(SanitizedDocument {
+        html: prog.html,
+        csp: prog.csp,
+        served_images,
+        external_sources: prog.external_sources,
+        stats: prog.stats,
+    })
+}
+
+/// Single-pass progressive email HTML sanitizer: resolves inline (`cid:` / `data:`) images
+/// immediately and, when `allow_remote_images` is `true`, assigns approved remote image URLs
+/// to `PendingRemote` custom-scheme slots so the reading pane paints immediately without
+/// blocking on network I/O.
+pub fn sanitize_email_html_progressive(
+    html: &str,
+    cid_images: &HashMap<String, Vec<u8>>,
+    allow_remote_images: bool,
+    image_url_prefix: &str,
+    csp_img_origin: &str,
+) -> Result<ProgressiveSanitizedDocument, SanitizeError> {
+    sanitize_email_html_inner(
+        html,
+        cid_images,
+        RemoteImagePolicy::Lazy {
+            allow_remote: allow_remote_images,
+        },
+        image_url_prefix,
+        csp_img_origin,
+    )
+}
+
+fn sanitize_email_html_inner(
+    html: &str,
+    cid_images: &HashMap<String, Vec<u8>>,
+    remote_policy: RemoteImagePolicy<'_>,
+    image_url_prefix: &str,
+    csp_img_origin: &str,
+) -> Result<ProgressiveSanitizedDocument, SanitizeError> {
     if html.len() > MAXIMUM_HTML_LENGTH {
         return Err(SanitizeError::TooLarge);
     }
 
     let doc = kuchikiki::parse_html().one(html);
-    let mut table = ImageTable::new(image_url_prefix, cid_images, remote_images);
+    let mut table = ImageTable::new(image_url_prefix, cid_images, remote_policy);
     // A <base> address silently completes relative links; senders use it to hide where links go.
     // (shown as its host, or as the cleaned-up text when it isn't a valid address, as in real phishing mail)
     let base_host = doc
@@ -1214,7 +1341,7 @@ pub fn sanitize_email_html(
         .collect();
     table.stats.remote_images_blocked = external_sources
         .iter()
-        .filter(|s| !remote_images.contains_key(&s.value))
+        .filter(|s| !table.key_to_url.contains_key(&s.key))
         .count();
 
     let mut out_bytes = Vec::new();
@@ -1238,12 +1365,13 @@ pub fn sanitize_email_html(
         })
     };
 
-    Ok(SanitizedDocument {
+    Ok(ProgressiveSanitizedDocument {
         html: final_html,
         csp,
-        served_images: table.served,
+        slots: table.slots,
         external_sources,
         stats: table.stats,
+        remaining_pixel_budget: table.budget,
     })
 }
 
@@ -1728,5 +1856,58 @@ mod tests {
         assert!(doc.html.contains("#111111"));
         assert!(doc.html.contains("max-width: 600px"));
         assert!(doc.html.contains("light only"));
+    }
+
+    #[test]
+    fn progressive_sanitize_creates_pending_remote_slots_only_when_allowed() {
+        let html = r#"<html><body>
+            <img src="https://cdn.example.com/hero.png" width="400" height="200">
+            <img src="https://tracker.example.com/px.gif" width="1" height="1">
+            <img src="cid:logo@openoutlook">
+        </body></html>"#;
+        let mut cids = HashMap::new();
+        cids.insert("logo@openoutlook".to_string(), PNG_1X1.to_vec());
+
+        // Blocked remote images
+        let blocked = sanitize_email_html_progressive(
+            html,
+            &cids,
+            false,
+            "http://oo-img.localhost/msg/tok/",
+            "http://oo-img.localhost",
+        )
+        .expect("progressive blocked");
+        assert_eq!(blocked.stats.inline_images_resolved, 1);
+        assert_eq!(blocked.stats.remote_images_blocked, 1);
+        assert_eq!(blocked.stats.remote_images_loaded, 0);
+        assert_eq!(blocked.stats.tracking_pixels_filtered, 1);
+        assert_eq!(blocked.slots.len(), 1);
+        assert!(matches!(blocked.slots[0], ServedImageSlot::Ready(_)));
+        assert!(blocked.html.contains("data-oo-blocked-img"));
+        assert!(!blocked.html.contains("https://cdn.example.com"));
+
+        // Allowed remote images (single-pass PendingRemote)
+        let allowed = sanitize_email_html_progressive(
+            html,
+            &cids,
+            true,
+            "http://oo-img.localhost/msg/tok/",
+            "http://oo-img.localhost",
+        )
+        .expect("progressive allowed");
+        assert_eq!(allowed.stats.inline_images_resolved, 1);
+        assert_eq!(allowed.stats.remote_images_blocked, 0);
+        assert_eq!(allowed.stats.remote_images_loaded, 1);
+        assert_eq!(allowed.stats.tracking_pixels_filtered, 1);
+        assert_eq!(allowed.slots.len(), 2);
+        assert!(matches!(
+            &allowed.slots[0],
+            ServedImageSlot::PendingRemote { url, .. } if url == "https://cdn.example.com/hero.png"
+        ));
+        assert!(matches!(&allowed.slots[1], ServedImageSlot::Ready(_)));
+        assert!(allowed.html.contains("http://oo-img.localhost/msg/tok/0"));
+        assert!(allowed.html.contains("http://oo-img.localhost/msg/tok/1"));
+        assert!(!allowed.html.contains("https://cdn.example.com"));
+        assert!(!allowed.html.contains("https://tracker.example.com"));
     }
 }

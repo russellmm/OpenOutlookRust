@@ -1,8 +1,11 @@
 const { invoke } = window.__TAURI__.core;
 
-if (localStorage.getItem("oo.theme") === "dark") {
-  document.documentElement.setAttribute("data-theme", "dark");
+function applyWindowTheme(theme) {
+  if (theme === "dark") document.documentElement.setAttribute("data-theme", "dark");
+  else document.documentElement.removeAttribute("data-theme");
 }
+invoke("get_ui_state").then((st) => applyWindowTheme(st?.theme)).catch(() => {});
+window.__TAURI__?.event?.listen?.("ui-state-updated", (ev) => applyWindowTheme(ev.payload?.theme));
 
 const elSubject = document.getElementById("rem-subject");
 const elWhen = document.getElementById("rem-when");
@@ -17,10 +20,6 @@ const btnSnooze = document.getElementById("btn-rem-snooze");
 let reminders = [];
 let selectedKeys = new Set();
 
-function itemKey(r) {
-  return `${r.account_id}|${r.event_id}|${r.event_start_unix}`;
-}
-
 function escapeHtml(s) {
   return String(s || "")
     .replaceAll("&", "&amp;")
@@ -28,46 +27,8 @@ function escapeHtml(s) {
     .replaceAll(">", "&gt;");
 }
 
-function formatDueIn(startUnix) {
-  const diffSec = startUnix - Math.floor(Date.now() / 1000);
-  const absMin = Math.round(Math.abs(diffSec) / 60);
-  if (absMin < 1) return "Now";
-  const formatDur = (m) => {
-    if (m < 60) return `${m} minute${m === 1 ? "" : "s"}`;
-    const hrs = Math.round(m / 60);
-    if (hrs < 48) return `${hrs} hour${hrs === 1 ? "" : "s"}`;
-    const days = Math.round(hrs / 24);
-    if (days < 14) return `${days} day${days === 1 ? "" : "s"}`;
-    const wks = Math.round(days / 7);
-    return `${wks} week${wks === 1 ? "" : "s"}`;
-  };
-  return diffSec < 0 ? `${formatDur(absMin)} overdue` : `In ${formatDur(absMin)}`;
-}
-
-function formatDateTimeRange(startIso, endIso) {
-  try {
-    const s = new Date(startIso);
-    const e = new Date(endIso);
-    if (Number.isNaN(s.getTime())) return startIso || "";
-    const datePart = s.toLocaleDateString(undefined, {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-    const startTime = s.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-    if (!Number.isNaN(e.getTime())) {
-      const endTime = e.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-      return `${datePart}  ${startTime} – ${endTime}`;
-    }
-    return `${datePart}  ${startTime}`;
-  } catch (_) {
-    return startIso || "";
-  }
-}
-
 function getSelectedItems() {
-  return reminders.filter((r) => selectedKeys.has(itemKey(r)));
+  return reminders.filter((r) => selectedKeys.has(r.key));
 }
 
 function updateSelectionHeader() {
@@ -86,7 +47,7 @@ function updateSelectionHeader() {
     elWhere.textContent = "";
   } else {
     elSubject.textContent = primary.subject || "(No subject)";
-    elWhen.textContent = `Start: ${formatDateTimeRange(primary.event_start_iso, primary.event_end_iso)}`;
+    elWhen.textContent = `Start: ${primary.date_range_text || primary.event_start_iso || ""}`;
     elWhere.textContent = primary.location ? `Location: ${primary.location}` : primary.account_email || "";
   }
 
@@ -98,12 +59,12 @@ function updateSelectionHeader() {
 }
 
 function renderList() {
-  const validKeys = new Set(reminders.map(itemKey));
+  const validKeys = new Set(reminders.map((r) => r.key));
   for (const k of Array.from(selectedKeys)) {
     if (!validKeys.has(k)) selectedKeys.delete(k);
   }
   if (selectedKeys.size === 0 && reminders.length > 0) {
-    selectedKeys.add(itemKey(reminders[0]));
+    selectedKeys.add(reminders[0].key);
   }
 
   elList.innerHTML = "";
@@ -114,13 +75,12 @@ function renderList() {
   }
 
   for (const r of reminders) {
-    const key = itemKey(r);
-    const overdue = r.event_start_unix < Math.floor(Date.now() / 1000);
+    const key = r.key;
     const row = document.createElement("div");
     row.className = `rem-row${selectedKeys.has(key) ? " selected" : ""}`;
     row.innerHTML = `
       <span class="rem-row-subj">📅 ${escapeHtml(r.subject || "(No subject)")}</span>
-      <span class="rem-row-due${overdue ? " overdue" : ""}">${escapeHtml(formatDueIn(r.event_start_unix))}</span>
+      <span class="rem-row-due${r.is_overdue ? " overdue" : ""}">${escapeHtml(r.due_in_text || "")}</span>
     `;
     row.addEventListener("click", (e) => {
       if (e.ctrlKey || e.metaKey) {
@@ -163,8 +123,8 @@ btnDismiss.addEventListener("click", async () => {
   if (chosen.length === 0) return;
   btnDismiss.disabled = true;
   try {
-    reminders = await invoke("dismiss_reminders", { targets: toTargets(chosen) });
-    renderList();
+    await invoke("dismiss_reminders", { targets: toTargets(chosen) });
+    await loadReminders();
   } catch (_) {
     updateSelectionHeader();
   }
@@ -180,8 +140,8 @@ btnDismissAll.addEventListener("click", async () => {
   }
   btnDismissAll.disabled = true;
   try {
-    reminders = await invoke("dismiss_reminders", { targets: toTargets(reminders) });
-    renderList();
+    await invoke("dismiss_reminders", { targets: toTargets(reminders) });
+    await loadReminders();
   } catch (_) {
     updateSelectionHeader();
   }
@@ -193,11 +153,11 @@ btnSnooze.addEventListener("click", async () => {
   const mins = Number(elSnoozeSelect.value || 15);
   btnSnooze.disabled = true;
   try {
-    reminders = await invoke("snooze_reminders", {
+    await invoke("snooze_reminders", {
       targets: toTargets(chosen),
       snoozeMinutes: mins,
     });
-    renderList();
+    await loadReminders();
   } catch (_) {
     updateSelectionHeader();
   }
@@ -205,7 +165,7 @@ btnSnooze.addEventListener("click", async () => {
 
 async function loadReminders() {
   try {
-    reminders = (await invoke("get_reminders")) || [];
+    reminders = (await invoke("get_reminders_view")) || [];
     renderList();
   } catch (_) {}
 }
@@ -215,17 +175,12 @@ async function loadReminders() {
   try {
     const listen = window.__TAURI__?.event?.listen;
     if (typeof listen === "function") {
-      await listen("reminders-updated", (ev) => {
-        if (Array.isArray(ev.payload)) {
-          reminders = ev.payload;
-          renderList();
-        } else {
-          loadReminders();
-        }
+      await listen("reminders-updated", () => {
+        loadReminders();
       });
     }
   } catch (_) {}
   setInterval(() => {
-    if (reminders.length > 0) renderList();
+    if (reminders.length > 0) loadReminders();
   }, 60_000);
 })();

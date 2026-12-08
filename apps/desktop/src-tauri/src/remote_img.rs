@@ -1,25 +1,32 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant as StdInstant};
 
 use oo_html::{MAXIMUM_IMAGE_BYTES, is_public_ip, parse_safe_remote_image_url, validate_image};
+use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::header::{ACCEPT, CONTENT_LENGTH, LOCATION, USER_AGENT};
 use reqwest::redirect::Policy;
 use tokio::net::lookup_host;
-use tokio::sync::Semaphore;
+use tokio::sync::{Notify, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout, timeout_at};
 use url::Url;
 
 const ACCEPTED_IMAGE_TYPES: &str = "image/webp,image/png,image/jpeg,image/gif;q=0.9,image/*;q=0.5";
-const MAX_CONCURRENT_FETCHES: usize = 8;
+const MAX_CONCURRENT_FETCHES: usize = 12;
 const PER_HOP_TIMEOUT: Duration = Duration::from_secs(6);
 const PER_URL_TIMEOUT: Duration = Duration::from_secs(12);
 const BATCH_TOTAL_TIMEOUT: Duration = Duration::from_secs(20);
-const MAXIMUM_MESSAGE_REMOTE_BYTES: usize = 32 * 1024 * 1024;
+pub const MAXIMUM_MESSAGE_REMOTE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 3;
+
+const DNS_CACHE_TTL: Duration = Duration::from_secs(60);
+const MAX_DNS_CACHE_HOSTS: usize = 256;
+const NEGATIVE_CACHE_TTL: Duration = Duration::from_secs(60);
+const MAX_REMOTE_CACHE_ENTRIES: usize = 512;
+const MAX_REMOTE_CACHE_BYTES: usize = 64 * 1024 * 1024;
 
 fn browser_user_agent() -> &'static str {
     #[cfg(target_os = "windows")]
@@ -36,13 +43,316 @@ fn browser_user_agent() -> &'static str {
     }
 }
 
-/// Fetches a single remote image safely:
-/// - Validates URL scheme/host/default port
-/// - Resolves DNS and rejects private/loopback/link-local/0.0.0.0 addresses (SSRF & AdGuard filter guard)
-/// - Pins the resolved public IP into `reqwest::ClientBuilder::resolve` so no DNS rebinding occurs
+/// Custom DNS resolver for the shared remote-image `reqwest::Client`.
+///
+/// Resolves via `tokio::net::lookup_host`, strips all private/loopback/link-local/0.0.0.0
+/// addresses (`is_public_ip`), and caches verified public IPs briefly (60s) so multi-image
+/// newsletters reuse both DNS results and HTTP/2 + TLS connections without any DNS rebinding.
+struct PublicOnlyDnsResolver {
+    cache: Mutex<HashMap<String, (Vec<SocketAddr>, StdInstant)>>,
+}
+
+impl PublicOnlyDnsResolver {
+    fn new() -> Self {
+        Self {
+            cache: Mutex::new(HashMap::new()),
+        }
+    }
+}
+
+impl Resolve for PublicOnlyDnsResolver {
+    fn resolve(&self, name: Name) -> Resolving {
+        let host = name.as_str().to_ascii_lowercase();
+        let now = StdInstant::now();
+        if let Ok(guard) = self.cache.lock() {
+            if let Some((addrs, exp)) = guard.get(&host) {
+                if *exp > now && !addrs.is_empty() {
+                    let iter: Addrs = Box::new(addrs.clone().into_iter());
+                    return Box::pin(std::future::ready(Ok(iter)));
+                }
+            }
+        }
+        Box::pin(async move {
+            let public_addrs: Vec<SocketAddr> = lookup_host((host.as_str(), 0))
+                .await?
+                .filter(|a| is_public_ip(a.ip()))
+                .collect();
+            if public_addrs.is_empty() {
+                return Err(Box::new(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "Blocked: host resolved only to non-public/filtered IP",
+                )) as Box<dyn std::error::Error + Send + Sync>);
+            }
+            if let Some(resolver) = SHARED_DNS.get() {
+                if let Ok(mut guard) = resolver.cache.lock() {
+                    if guard.len() >= MAX_DNS_CACHE_HOSTS {
+                        let now2 = StdInstant::now();
+                        guard.retain(|_, (_, exp)| *exp > now2);
+                        if guard.len() >= MAX_DNS_CACHE_HOSTS {
+                            guard.clear();
+                        }
+                    }
+                    guard.insert(host, (public_addrs.clone(), StdInstant::now() + DNS_CACHE_TTL));
+                }
+            }
+            let iter: Addrs = Box::new(public_addrs.into_iter());
+            Ok(iter)
+        })
+    }
+}
+
+static SHARED_DNS: OnceLock<Arc<PublicOnlyDnsResolver>> = OnceLock::new();
+static SHARED_HTTP_CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+
+fn shared_http_client() -> Result<&'static reqwest::Client, String> {
+    SHARED_HTTP_CLIENT
+        .get_or_init(|| {
+            let dns = Arc::clone(
+                SHARED_DNS.get_or_init(|| Arc::new(PublicOnlyDnsResolver::new())),
+            );
+            reqwest::Client::builder()
+                .redirect(Policy::none())
+                .no_proxy()
+                .dns_resolver(dns)
+                .connect_timeout(Duration::from_secs(4))
+                .pool_max_idle_per_host(8)
+                .pool_idle_timeout(Duration::from_secs(60))
+                .build()
+                .map_err(|e| format!("HTTP client build failed: {e}"))
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+#[derive(Debug, Clone)]
+pub struct ValidatedRemoteImage {
+    pub mime_type: &'static str,
+    pub bytes: Arc<Vec<u8>>,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl ValidatedRemoteImage {
+    pub fn preview_pixels(&self) -> i64 {
+        i64::from(self.width)
+            .saturating_mul(i64::from(self.height))
+            .max(1)
+    }
+}
+
+enum RemoteCacheEntry {
+    Ok(ValidatedRemoteImage),
+    Failed {
+        err: String,
+        expires_at: StdInstant,
+    },
+}
+
+#[derive(Default)]
+struct RemoteCacheInner {
+    lru: VecDeque<String>,
+    entries: HashMap<String, RemoteCacheEntry>,
+    total_bytes: usize,
+    in_flight: HashMap<String, Arc<Notify>>,
+}
+
+/// Cross-message LRU cache + in-flight deduplicator for validated remote email images.
+pub struct RemoteImageCache {
+    inner: Mutex<RemoteCacheInner>,
+    semaphore: Arc<Semaphore>,
+}
+
+impl Default for RemoteImageCache {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RemoteImageCache {
+    pub fn new() -> Self {
+        Self {
+            inner: Mutex::new(RemoteCacheInner::default()),
+            semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_FETCHES)),
+        }
+    }
+
+    pub fn clear(&self) {
+        let mut g = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        g.lru.clear();
+        g.entries.clear();
+        g.total_bytes = 0;
+    }
+
+    /// Fast synchronous lookup (returns `Some(Ok(..))` or `Some(Err(..))` on unexpired negative hit).
+    pub fn get_cached(&self, url: &str) -> Option<Result<ValidatedRemoteImage, String>> {
+        let mut g = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let res = match g.entries.get(url)? {
+            RemoteCacheEntry::Ok(img) => Some(Ok(img.clone())),
+            RemoteCacheEntry::Failed { err, expires_at } => {
+                if *expires_at > StdInstant::now() {
+                    Some(Err(err.clone()))
+                } else {
+                    None
+                }
+            }
+        };
+        if res.is_some() {
+            if g.lru.back().map(String::as_str) != Some(url) {
+                g.lru.retain(|k| k != url);
+                g.lru.push_back(url.to_string());
+            }
+            return res;
+        }
+        // Expired negative entry: remove it so caller can retry.
+        g.entries.remove(url);
+        g.lru.retain(|k| k != url);
+        None
+    }
+
+    fn insert_entry(&self, url: String, entry: RemoteCacheEntry) {
+        let mut g = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let entry_bytes = match &entry {
+            RemoteCacheEntry::Ok(img) => img.bytes.len(),
+            RemoteCacheEntry::Failed { .. } => 0,
+        };
+        if let Some(old) = g.entries.remove(&url) {
+            if let RemoteCacheEntry::Ok(old_img) = old {
+                g.total_bytes = g.total_bytes.saturating_sub(old_img.bytes.len());
+            }
+            g.lru.retain(|k| k != &url);
+        }
+        while g.lru.len() >= MAX_REMOTE_CACHE_ENTRIES
+            || (g.total_bytes.saturating_add(entry_bytes) > MAX_REMOTE_CACHE_BYTES
+                && !g.lru.is_empty())
+        {
+            if let Some(evicted_key) = g.lru.pop_front() {
+                if let Some(RemoteCacheEntry::Ok(evicted)) = g.entries.remove(&evicted_key) {
+                    g.total_bytes = g.total_bytes.saturating_sub(evicted.bytes.len());
+                }
+            }
+        }
+        g.total_bytes = g.total_bytes.saturating_add(entry_bytes);
+        g.lru.push_back(url.clone());
+        g.entries.insert(url, entry);
+    }
+
+    /// Returns a cached validated image or fetches it once (deduplicating concurrent requests).
+    pub async fn get_or_fetch(
+        &self,
+        url: &str,
+        max_bytes: usize,
+    ) -> Result<ValidatedRemoteImage, String> {
+        loop {
+            if let Some(hit) = self.get_cached(url) {
+                return hit;
+            }
+            let waiter = {
+                let mut g = self
+                    .inner
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if let Some(existing) = g.entries.get(url) {
+                    match existing {
+                        RemoteCacheEntry::Ok(img) => return Ok(img.clone()),
+                        RemoteCacheEntry::Failed { err, expires_at }
+                            if *expires_at > StdInstant::now() =>
+                        {
+                            return Err(err.clone());
+                        }
+                        _ => {
+                            g.entries.remove(url);
+                            g.lru.retain(|k| k != url);
+                        }
+                    }
+                }
+                if let Some(notify) = g.in_flight.get(url) {
+                    Some(Arc::clone(notify))
+                } else {
+                    g.in_flight.insert(url.to_string(), Arc::new(Notify::new()));
+                    None
+                }
+            };
+
+            if let Some(notify) = waiter {
+                notify.notified().await;
+                continue;
+            }
+
+            // Guard ensures `in_flight` is always cleaned up and waiters woken even on task abort.
+            struct InFlightGuard<'a> {
+                inner: &'a Mutex<RemoteCacheInner>,
+                url: String,
+            }
+            impl Drop for InFlightGuard<'_> {
+                fn drop(&mut self) {
+                    let notify = {
+                        let mut g = self
+                            .inner
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        g.in_flight.remove(&self.url)
+                    };
+                    if let Some(n) = notify {
+                        n.notify_waiters();
+                    }
+                }
+            }
+            let _guard = InFlightGuard {
+                inner: &self.inner,
+                url: url.to_string(),
+            };
+
+            let fetch_result = async {
+                let _permit = self
+                    .semaphore
+                    .acquire()
+                    .await
+                    .map_err(|_| "Remote image fetch queue closed".to_string())?;
+                fetch_one_validated(url, max_bytes).await
+            }
+            .await;
+
+            match &fetch_result {
+                Ok(img) => {
+                    self.insert_entry(url.to_string(), RemoteCacheEntry::Ok(img.clone()));
+                }
+                Err(err) => {
+                    self.insert_entry(
+                        url.to_string(),
+                        RemoteCacheEntry::Failed {
+                            err: err.clone(),
+                            expires_at: StdInstant::now() + NEGATIVE_CACHE_TTL,
+                        },
+                    );
+                }
+            }
+
+            drop(_guard);
+            return fetch_result;
+        }
+    }
+}
+
+/// Fetches a single remote image safely and returns validated bytes + metadata:
+/// - Validates URL scheme/host/default port before any network/DNS touch
+/// - Resolves DNS through [`PublicOnlyDnsResolver`] which rejects private/loopback/link-local/0.0.0.0
+///   addresses (SSRF & AdGuard filter guard) and pins the resolved IP inside reqwest
+/// - Reuses the shared pooled `reqwest::Client` (HTTP/2 + TLS keep-alive)
 /// - Manually validates up to 3 redirects under a shared per-URL deadline
 /// - Caps response size at 8 MB (and caller's remaining aggregate byte budget) and validates image magic bytes + dimensions
-pub async fn fetch_one_safe(raw_url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
+pub async fn fetch_one_validated(
+    raw_url: &str,
+    max_bytes: usize,
+) -> Result<ValidatedRemoteImage, String> {
     let cap = max_bytes.min(MAXIMUM_IMAGE_BYTES);
     if cap == 0 {
         return Err("Message remote image byte budget exhausted".to_string());
@@ -51,44 +361,19 @@ pub async fn fetch_one_safe(raw_url: &str, max_bytes: usize) -> Result<Vec<u8>, 
     let deadline = Instant::now() + PER_URL_TIMEOUT;
     let mut current: Url = parse_safe_remote_image_url(raw_url)
         .ok_or_else(|| "URL rejected by Trust Center policy".to_string())?;
+    let client = shared_http_client()?;
 
     for redirect_hop in 0..=MAX_REDIRECTS {
-        let host = current
-            .host_str()
-            .ok_or_else(|| "Missing host".to_string())?
-            .to_string();
-        let port = current
-            .port_or_known_default()
-            .ok_or_else(|| "Unknown port".to_string())?;
-
-        let addrs: Vec<SocketAddr> = timeout_at(deadline, lookup_host((host.as_str(), port)))
-            .await
-            .map_err(|_| "Timed out resolving host".to_string())?
-            .map_err(|e| format!("DNS resolution failed: {e}"))?
-            .collect();
-
-        let public_addr = addrs
-            .into_iter()
-            .find(|a| is_public_ip(a.ip()))
-            .ok_or_else(|| "Blocked: host resolved only to non-public/filtered IP".to_string())?;
-
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return Err("Remote image fetch timed out".to_string());
         }
 
-        let client = reqwest::Client::builder()
-            .redirect(Policy::none())
-            .no_proxy()
-            .timeout(PER_HOP_TIMEOUT.min(remaining))
-            .resolve(&host, public_addr)
-            .build()
-            .map_err(|e| format!("HTTP client build failed: {e}"))?;
-
         let resp = timeout_at(
             deadline,
             client
                 .get(current.clone())
+                .timeout(PER_HOP_TIMEOUT.min(remaining))
                 .header(USER_AGENT, browser_user_agent())
                 .header(ACCEPT, ACCEPTED_IMAGE_TYPES)
                 .send(),
@@ -115,17 +400,29 @@ pub async fn fetch_one_safe(raw_url: &str, max_bytes: usize) -> Result<Vec<u8>, 
             continue;
         }
 
-        return read_and_validate_response(resp, cap, deadline).await;
+        let (bytes, info) = read_and_validate_response(resp, cap, deadline).await?;
+        return Ok(ValidatedRemoteImage {
+            mime_type: info.mime_type,
+            bytes: Arc::new(bytes),
+            width: info.width,
+            height: info.height,
+        });
     }
 
     Err("Exceeded maximum redirects".to_string())
+}
+
+#[allow(dead_code)]
+pub async fn fetch_one_safe(raw_url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let img = fetch_one_validated(raw_url, max_bytes).await?;
+    Ok((*img.bytes).clone())
 }
 
 async fn read_and_validate_response(
     mut resp: reqwest::Response,
     cap: usize,
     deadline: Instant,
-) -> Result<Vec<u8>, String> {
+) -> Result<(Vec<u8>, oo_html::ImageInfo), String> {
     let status = resp.status();
     if !status.is_success() {
         return Err(format!("Remote server returned HTTP {}", status.as_u16()));
@@ -153,12 +450,13 @@ async fn read_and_validate_response(
         bytes.extend_from_slice(&chunk);
     }
 
-    validate_image(&bytes).map_err(|e| format!("Invalid image data: {e}"))?;
-    Ok(bytes)
+    let info = validate_image(&bytes).map_err(|e| format!("Invalid image data: {e}"))?;
+    Ok((bytes, info))
 }
 
 /// Concurrently fetches up to `MAX_CONCURRENT_FETCHES` remote images under a shared total
 /// deadline (`BATCH_TOTAL_TIMEOUT`) and aggregate byte cap (`MAXIMUM_MESSAGE_REMOTE_BYTES`).
+#[allow(dead_code)]
 pub async fn fetch_many_safe(urls: &[String]) -> (HashMap<String, Vec<u8>>, Vec<String>) {
     let mut loaded = HashMap::new();
     let mut errors = Vec::new();
@@ -283,9 +581,10 @@ mod tests {
 
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
         let resp = client.get(format!("http://{addr}/ok.png")).send().await.unwrap();
-        let bytes = read_and_validate_response(resp, 1024, Instant::now() + Duration::from_secs(5))
-            .await
-            .expect("valid png");
+        let (bytes, _info) =
+            read_and_validate_response(resp, 1024, Instant::now() + Duration::from_secs(5))
+                .await
+                .expect("valid png");
         assert_eq!(bytes, PNG_1X1);
 
         // 2. Non-image body rejected by validate_image

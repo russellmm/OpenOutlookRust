@@ -173,6 +173,25 @@ impl Pst {
         self.table_messages((folder & !NID_TYPE_MASK) | 0x0E)
     }
 
+    /// Fast unread message NID scan reading only `PidTagMessageFlags` (`0x0E07`) from the folder's
+    /// contents table without opening individual message nodes or allocating strings.
+    pub fn unread_nids(&self, folder: u32) -> Result<Vec<u32>> {
+        let mut out = Vec::new();
+        let Ok(n) = self.node_get((folder & !NID_TYPE_MASK) | 0x0E) else {
+            return Ok(out);
+        };
+        let tc = Tc::open(self, &n)?;
+        let c_flags = tc.col(0x0E07);
+        for i in 0..tc.nrows() {
+            let Some(row) = tc.row(i) else { continue };
+            let flags = tc.cell_i64(self, row, c_flags, 0) as u32;
+            if flags & MSGFLAG_READ == 0 {
+                out.push(tc.rowid[i]);
+            }
+        }
+        Ok(out)
+    }
+
     /// The folder's hidden associated ("FAI") messages: views, rules, the Junk E-mail Rule.
     pub fn assoc_messages(&self, folder: u32) -> Result<Vec<MsgRow>> {
         self.table_messages((folder & !NID_TYPE_MASK) | 0x0F)
