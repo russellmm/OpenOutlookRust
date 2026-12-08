@@ -1,6 +1,6 @@
 # OpenOutlookRust — Comprehensive Design Specification
 
-**Version:** `v0.1.18` (`Rev 41`)  
+**Version:** `v0.1.19` (`Rev 42`)  
 **Stack:** Rust (2021) · Pure-Rust PST engine `openpst-rs` · Tauri v2 (`WebKitGTK` on Linux / `WebView2` on Windows) · Vanilla HTML/CSS/ES2022 Frontend  
 **License:** MIT  
 
@@ -183,6 +183,7 @@ Implements an exact 19-rule inspection suite with separate rule configurations f
 - **Folder Pane:** Multi-store tree with independent click-to-select root name (enabling top-level **New Folder**) and click-chevron / double-click collapse, `+ PST` quick attach, right-click folder menus, child folder drag-to-reorder, and Pointer-Event message drag (left-drag = Move, `Ctrl`+left-drag = Copy, right-drag = **Move Here / Copy Here / Cancel** popup).
 - **Message List:** `All` / `Unread` tabs, Single-Line Grid & Compact 2-Line density modes, date grouping (`Today`, `Yesterday`, `This Week`, `Last Week`, `This Month`, `Last Month`, `Older`), sortable columns (`From`, `Subject`, `Received`, `Size`), bulk checkboxes, Inbox Spam Check infobar with hover tooltips, and **"Load 100 more"** pagination footer.
 - **Reading Pane & Popout Reader:** Utility bar (`Plain text`, `Open window`, `Edit draft`, `More ▾`), Respond buttons (`Reply`, `Reply All`, `Forward`), attachment chips (`Save As…`, `Open` blocking 29 risky executable extensions), phishing, Trust Center & Junk infobars, and standalone `reader.html` popout window on double-click.
+- **Fast selection:** at most one `read_message` runs at a time; selecting rows while it runs (e.g. holding ↓) skips the rows in between, so only the newest selection is read and shown, and replies for rows already left are dropped (`openMessage`: `readSeq` / `readInFlight`). "Mark as read when selection changes" applies only to messages that were shown.
 
 ### 6.3 Compose Window (`compose.html` / `compose.js`)
 - **4-Tab Classic Ribbon:** `Message`, `Insert` (Table, Pictures, Link, Horizontal Line, Date & Time, Signature), `Format Text` (HTML / Plain Text toggle, Font/Size/Color/Highlight, Alignment/Indent/Lists, Quick Styles, HTML Source), and `Options` (Bcc toggle, High/Low Importance).

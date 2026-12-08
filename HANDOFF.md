@@ -1,7 +1,7 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
-**Last Updated:** 2026-12-05  
-**Current Version:** `v0.1.18 (Rev 41)`  
+**Last Updated:** 2026-12-08  
+**Current Version:** `v0.1.19 (Rev 42)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
 **Built Linux Package:** `dist/openoutlook-rust_0.1.18_amd64.deb` (7.4 MB, gitignored)  
@@ -49,7 +49,7 @@ The Docker build runs:
 >
 > **PST engine checks** (run after any engine change; details in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing)): `cargo test -p openpst-rs`, `cargo test -p pstlab --features gui --bin pstlab -- --include-ignored`, `OO_TEST_PST=<copy> cargo test -p openoutlook-desktop real_pst -- --ignored`, ScanPST on a file written by the change (`crates/pstlab/scripts/run_scanpst.ps1`).
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `39`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `42`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -344,6 +344,11 @@ The Docker build runs:
 - User: every folder's subfolders were always shown, unlike Outlook Classic. Folders with subfolders now have an arrow (drawn in CSS, `.tree-arrow`, pointing down when open and right when collapsed; the mailbox arrow uses it too). Click the arrow or double-click the folder to collapse / expand; right-click a folder: Expand / Collapse Folder; right-click the mailbox: Expand All Folders / Collapse All Folders.
 - State is remembered across restarts in `localStorage` `oo.collapsedFolders` (`<storeId>|<nid>`), next to `oo.collapsedStores`. Default is expanded. `flattenFolders` now marks `hasChildren`; `renderFolderTree` skips rows below a collapsed folder.
 - Checked with the real frontend and a stubbed backend (a tree like the user's): arrow click, double-click, reload keeps the state, both mailbox menu items. Not clicked in the built app.
+
+**Reading pane keeps up when arrowing quickly through the list (`v0.1.19`, `Rev 42`, 2026-12-08):**
+- User: moving up/down quickly through the Inbox (both accounts), the reading pane showed every message passed, one after another, before reaching the highlighted one; the delay grew with each message passed. Cause: `openMessage` sent a `read_message` for every row passed and rendered every reply in order. The backend runs them one at a time (store lock, sanitizing, pictures for trusted senders), so the last one waited behind all the others.
+- Fix (`main.js openMessage`): each call takes a sequence number (`readSeq`); at most one `read_message` runs at a time (`readInFlight`), selections made meanwhile wait, and only the newest one is read when it ends; a reply for a message no longer selected is dropped. `clearReadingPane` bumps the sequence so a late reply can't repaint a cleared pane. "Mark item as read when selection changes" now applies to the message that was shown (`shownMsgNid`), not to rows skipped on the way.
+- Checked with the real frontend and a stubbed backend (one read at a time, 400 ms each), 10 Down-arrow presses 50 ms apart: before, 10 reads, the pane showed all 10 in turn and reached the highlighted one after 4.1 s; after, 3 reads (first, one in the middle, the last) and the highlighted one showed after 1.3 s. Not timed in the built app.
 
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).

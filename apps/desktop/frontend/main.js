@@ -160,6 +160,14 @@ function log(msg, level = "info") {
 // ==================== THEME, TEXT SIZE & ZOOM ====================
 let cachedAppSettings = null;
 let markReadTimer = null;
+// Reading-pane loads: each openMessage call gets a sequence number; only the
+// newest one is read and shown, and at most one read_message runs at a time,
+// so arrowing quickly through the list never queues up stale reads.
+let readSeq = 0;
+let readInFlight = null;
+// The message actually shown in the reading pane (not just highlighted).
+let shownMsgNid = null;
+let shownMsgStoreId = null;
 
 function applyTheme(theme) {
   uiTheme = theme === "dark" ? "dark" : "light";
@@ -2004,6 +2012,9 @@ function clearReadingPane() {
   activeMsgNid = null;
   activeMsgStoreId = null;
   activeRenderedMsg = null;
+  shownMsgNid = null;
+  shownMsgStoreId = null;
+  readSeq++; // a read still in flight must not repaint the cleared pane
   elReaderUtility.classList.add("hidden");
   elReaderHeader.classList.add("hidden");
   elReaderFrame.classList.add("hidden");
@@ -2028,8 +2039,10 @@ function updateReadingBodyMode() {
 
 async function openMessage(storeId, msgNid, loadExternal) {
   const sid = storeId || activeStoreId;
-  const prevSid = activeMsgStoreId;
-  const prevNid = activeMsgNid;
+  // "Previous" is the message that was shown, so rows skipped while arrowing
+  // quickly past them are not marked read on selection change.
+  const prevSid = shownMsgStoreId;
+  const prevNid = shownMsgNid;
   const rpOpts = cachedAppSettings?.options || {};
 
   // Cancel any pending mark-as-read timer from the previous message
@@ -2065,9 +2078,27 @@ async function openMessage(storeId, msgNid, loadExternal) {
     el.classList.toggle("active", Number(el.dataset.msgNid) === msgNid && el.dataset.storeId === (sid || ""));
   });
 
+  const seq = ++readSeq;
+  // Wait for a read already running; if the user selected another message in
+  // the meantime, this request is stale and is dropped without being read.
+  while (readInFlight) {
+    await readInFlight.catch(() => {});
+    if (seq !== readSeq) return;
+  }
+
   try {
-    const msg = await invoke("read_message", { storeId: sid, msgNid, loadExternal });
+    const pending = invoke("read_message", { storeId: sid, msgNid, loadExternal });
+    readInFlight = pending;
+    let msg;
+    try {
+      msg = await pending;
+    } finally {
+      if (readInFlight === pending) readInFlight = null;
+    }
+    if (seq !== readSeq) return; // superseded while reading: show the newer one
     activeRenderedMsg = msg;
+    shownMsgNid = msgNid;
+    shownMsgStoreId = sid;
 
     elReaderPlaceholder.classList.add("hidden");
     elReaderUtility.classList.remove("hidden");
@@ -2181,7 +2212,7 @@ async function openMessage(storeId, msgNid, loadExternal) {
       }
     }
   } catch (e) {
-    log(`Failed reading message: ${e}`, "err");
+    if (seq === readSeq) log(`Failed reading message: ${e}`, "err");
   }
 }
 
