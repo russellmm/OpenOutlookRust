@@ -7,6 +7,7 @@
 //!   and drag-to-reorder for folders and mounted stores.
 //! - `tree.rs`: Multi-account + pinned PST folder tree, collapse persistence, auto-spam check,
 //!   and folder CRUD operations.
+//! - `columns.rs`: Message-list column resize, drag-to-reorder and reset (saved in UI state).
 //! - `list.rs`: Grouped message list (Single-Line Grid & Compact 2-Line), column sort,
 //!   All/Unread/Flagged filter tabs, Ctrl/Shift multi-select, spam infobar, Load More, Search.
 //! - `reader.rs`: Sandboxed Reading Pane (`sandbox="allow-same-origin"`), attachment save/open,
@@ -17,6 +18,7 @@
 //!   and application boot sequence.
 
 pub mod actions;
+pub mod columns;
 pub mod drag;
 pub mod events;
 pub mod list;

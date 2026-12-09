@@ -1029,6 +1029,9 @@ pub fn wire_all_events(ctx: &ShellCtx) {
                     let col = btn.get_attribute("data-col-sort").unwrap_or_default();
                     let c = Rc::clone(ctx);
                     let cl = Closure::<dyn FnMut(MouseEvent)>::new(move |_| {
+                        if super::columns::header_click_suppressed(&c) {
+                            return; // the click ended a column resize or drag
+                        }
                         set_sort(&c, &col);
                     });
                     let _ = btn.add_event_listener_with_callback("click", cl.as_ref().unchecked_ref());
@@ -2630,6 +2633,8 @@ pub fn boot_app(ctx: &ShellCtx) {
             }
             g.saved_folders_width = ui.folders_width;
             g.saved_list_width = ui.list_width;
+            g.list_columns = ui.list_columns;
+            g.list_column_widths = ui.list_column_widths;
             g.collapsed_stores.clear();
             for s in ui.collapsed_stores {
                 g.collapsed_stores.insert(s);
@@ -2647,6 +2652,7 @@ pub fn boot_app(ctx: &ShellCtx) {
         apply_theme(&c, &theme, false);
         apply_reader_zoom(&c, zoom, false);
         init_resizable_panes(&c);
+        super::columns::init_column_header(&c);
         sync_sort_ui(&c);
         sync_filter_tabs_ui(&c);
 

@@ -68,7 +68,7 @@ window.addEventListener("load", () => {
         assert(T.text("bs-mailbox-storage-summary").includes("2 cloud mailbox(es)"), `Unexpected storage summary: ${T.text("bs-mailbox-storage-summary")}`);
 
         await openBackstage("officeaccount");
-        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.29") && T.text("bs-office-ver-line").includes("Rev 54"), 3000, "Version line");
+        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.30") && T.text("bs-office-ver-line").includes("Rev 55"), 3000, "Version line");
         const officeUsers = T.text("bs-office-users");
         assert(officeUsers.includes("alice.tester@outlook.com") && officeUsers.includes("alice.work@gmail.com"), "Missing signed-in users");
 
@@ -325,9 +325,27 @@ window.addEventListener("load", () => {
         await T.ribbon("help");
         $("rib-about").click();
         await waitFor(() => T.visible("about-modal"), 4000, "About modal open");
-        assert(T.text("about-version-line").includes("0.1.29"), "About modal missing v0.1.29");
+        assert(T.text("about-version-line") === "Version 0.1.30 (Rev 55)", `About header "${T.text("about-version-line")}"`);
+        // Every detail row is filled from get_env_info (null Linux fields must not blank them).
+        const about = { "about-ver": "0.1.30", "about-rev": "Rev 55", "about-time": "2026-12-09 01:45 UTC",
+          "about-openpst": "openpst-rs 0.1.30 (Rust engine)", "about-platform": "windows / x86_64", "about-session": "native" };
+        for (const [id, want] of Object.entries(about)) {
+          assert(T.text(id) === want, `About ${id}: "${T.text(id)}", expected "${want}"`);
+        }
         $("btn-about-ok").click();
         await waitFor(() => T.hidden("about-modal"), 2000, "About closed");
+
+        // Message Properties with a null sent time (as for a draft) still opens and fills in.
+        T.rows()[0].click();
+        await waitFor(() => T.visible("reader-frame"), 4000, "Message open for Properties");
+        $("btn-reader-more").click();
+        const propItem = [...document.querySelectorAll("#popup-menu .popup-menu-item")].find((b) => b.textContent.includes("Message Properties"));
+        assert(propItem, "More menu has Message Properties");
+        await T.expectIpc("get_message_properties", () => propItem.click());
+        await waitFor(() => T.visible("props-modal") && T.text("props-title") === "Message Properties", 4000, "Message Properties open");
+        assert(T.text("props-table").includes("carol@example.org"), `Properties rows missing (got "${T.text("props-table").slice(0, 120)}")`);
+        $("btn-props-ok").click();
+        await waitFor(() => T.hidden("props-modal"), 2000, "Properties closed");
 
         await T.ribbon("folder");
         await T.expectIpc("check_pst_health", () => $("rib-verify-pst").click());
@@ -335,6 +353,56 @@ window.addEventListener("load", () => {
         assert(T.text("props-headers").includes("opst_verify"), "PST Integrity modal missing opst_verify output");
         $("btn-props-ok").click();
         await waitFor(() => T.hidden("props-modal"), 2000, "Integrity modal closed");
+      },
+    ],
+    [
+      "Columns: drag a divider to resize, drag a header to reorder (rows follow), click still sorts, right-click resets",
+      async () => {
+        const hdr = (k) => document.querySelector(`#msg-col-header .msg-col-btn[data-col-sort="${k}"]`);
+        const box = (el) => el.getBoundingClientRect();
+        const ptr = (type, el, x) => el.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, cancelable: true, clientX: x, clientY: box(hdr("sender")).top + 8, button: 0, pointerId: 1, isPrimary: true,
+        }));
+        const drag = (el, x0, x1) => { ptr("pointerdown", el, x0); ptr("pointermove", document, (x0 + x1) / 2); ptr("pointermove", document, x1); ptr("pointerup", document, x1); };
+        const row = () => T.rows()[0];
+        await waitFor(() => T.visible("msg-col-header") && T.rows().length > 0, 4000, "Grid list with rows");
+
+        // Resize From by dragging its right-edge divider 60px.
+        const from = hdr("sender");
+        const w0 = box(from).width;
+        const handle = from.querySelector(".col-resizer");
+        assert(handle, "From header has a resize divider");
+        const hx = box(handle).left + 3;
+        const rs = await T.expectIpc("update_ui_state", () => drag(handle, hx, hx + 60), (a) => a.patch?.list_column_widths?.sender);
+        assert(Math.abs(box(from).width - (w0 + 60)) <= 2, `From width ${box(from).width}, expected ~${w0 + 60}`);
+        assert(Math.abs(rs.args.patch.list_column_widths.sender - (w0 + 60)) <= 2, "Saved width matches");
+        assert(Math.abs(box(row().querySelector(".col-from")).width - box(from).width) <= 2, "Row From cell follows the header width");
+        // The click that ends a resize must not sort.
+        await T.expectNoIpc("update_ui_state", () => from.click(), 200);
+
+        // Drag Size onto the left half of From: Size moves before From, in the header and in every row.
+        const size = hdr("size");
+        const sx = box(size).left + box(size).width / 2;
+        const fx = box(from).left + 6;
+        const ro = await T.expectIpc("update_ui_state", () => drag(size, sx, fx), (a) => Array.isArray(a.patch?.list_columns));
+        assert(ro.args.patch.list_columns.join() === "size,sender,subject,folder,date", `Saved order ${ro.args.patch.list_columns}`);
+        assert(box(size).right <= box(from).left + 1, "Size header now left of From");
+        assert(box(row().querySelector(".col-size")).right <= box(row().querySelector(".col-from")).left + 1, "Row Size cell now left of From");
+        assert(!document.querySelector(".msg-col-btn.col-dragging, .msg-col-btn.drop-before, .msg-col-btn.drop-after"), "Drag marks cleared");
+
+        // Once the drag's click window has passed, a plain click sorts again.
+        await new Promise((r) => setTimeout(r, 350)); // the 300 ms window after a drag, by design
+        await T.expectIpc("update_ui_state", () => hdr("subject").click(), (a) => a.patch?.sort_field === "subject");
+        await T.expectIpc("update_ui_state", () => hdr("date").click(), (a) => a.patch?.sort_field === "date" && a.patch?.sort_dir === "desc");
+
+        // Right-click the header: Reset Columns restores the default order and widths.
+        hdr("subject").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 300, clientY: 100 }));
+        const reset = [...document.querySelectorAll("#popup-menu .popup-menu-item")].find((b) => b.textContent === "Reset Columns");
+        assert(reset && !reset.disabled, "Header menu offers Reset Columns");
+        const rr = await T.expectIpc("update_ui_state", () => reset.click(), (a) => Array.isArray(a.patch?.list_columns));
+        assert(rr.args.patch.list_columns.length === 0 && Object.keys(rr.args.patch.list_column_widths).length === 0, "Reset saves empty order and widths");
+        assert(box(hdr("size")).left > box(hdr("sender")).left, "Size back on the right");
+        assert(Math.abs(box(hdr("sender")).width - w0) <= 2, `From width back to ${w0} (got ${box(hdr("sender")).width})`);
       },
     ],
     [

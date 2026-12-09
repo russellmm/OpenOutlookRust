@@ -258,7 +258,7 @@ pub struct EnvInfo {
     pub os: String,
     #[serde(default)]
     pub arch: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::tauri::null_as_default")]
     pub xdg_session_type: String,
     #[serde(default)]
     pub wayland_display: Option<String>,
@@ -296,6 +296,10 @@ pub struct UiStateDto {
     pub collapsed_stores: Vec<String>,
     #[serde(default)]
     pub collapsed_folders: Vec<String>,
+    #[serde(default)]
+    pub list_columns: Vec<String>,
+    #[serde(default)]
+    pub list_column_widths: BTreeMap<String, u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -347,6 +351,9 @@ pub struct AppShellState {
     pub reader_zoom: u32,
     pub saved_folders_width: Option<u32>,
     pub saved_list_width: Option<u32>,
+    pub list_columns: Vec<String>,
+    pub list_column_widths: BTreeMap<String, u32>,
+    pub suppress_col_click_until: f64,
     pub active_folder_junk_role: Option<String>,
 
     // Selection, Spam, Collapses
@@ -407,6 +414,9 @@ impl Default for AppShellState {
             reader_zoom: 100,
             saved_folders_width: None,
             saved_list_width: None,
+            list_columns: Vec::new(),
+            list_column_widths: BTreeMap::new(),
+            suppress_col_click_until: 0.0,
             active_folder_junk_role: None,
             checked_nids: BTreeSet::new(),
             spam_hit_nids: BTreeSet::new(),

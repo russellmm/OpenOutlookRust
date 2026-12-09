@@ -306,7 +306,7 @@ pub struct EnvInfoDto {
     pub os: String,
     #[serde(default)]
     pub arch: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::tauri::null_as_default")]
     pub xdg_session_type: String,
 }
 

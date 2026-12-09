@@ -3,6 +3,7 @@
 //! Stored atomically in `openoutlook-rust-ui-state.json` so all desktop windows
 //! (main, compose, reader, reminders) share one consistent source of truth.
 
+use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -12,6 +13,12 @@ use serde::{Deserialize, Serialize};
 use crate::paths::ensure_private_dir;
 
 const MAX_UI_STATE_BYTES: u64 = 1024 * 1024;
+
+/// Message-list columns that can be reordered and resized, in default order.
+pub const LIST_COLUMN_KEYS: [&str; 5] = ["sender", "subject", "folder", "date", "size"];
+/// Width limits (px) for a resized message-list column.
+pub const LIST_COLUMN_MIN_WIDTH: u32 = 40;
+pub const LIST_COLUMN_MAX_WIDTH: u32 = 1200;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -28,6 +35,10 @@ pub struct UiState {
     pub collapsed_folders: Vec<String>,
     pub calendar_mode: String,
     pub people_mode: String,
+    /// Message-list column order (keys from [`LIST_COLUMN_KEYS`]); empty = default.
+    pub list_columns: Vec<String>,
+    /// Message-list column widths in px, for columns the user resized.
+    pub list_column_widths: BTreeMap<String, u32>,
 }
 
 impl Default for UiState {
@@ -45,6 +56,8 @@ impl Default for UiState {
             collapsed_folders: Vec::new(),
             calendar_mode: "month".into(),
             people_mode: "people".into(),
+            list_columns: Vec::new(),
+            list_column_widths: BTreeMap::new(),
         }
     }
 }
@@ -65,6 +78,8 @@ pub struct UiStatePatch {
     pub collapsed_folders: Option<Vec<String>>,
     pub calendar_mode: Option<String>,
     pub people_mode: Option<String>,
+    pub list_columns: Option<Vec<String>>,
+    pub list_column_widths: Option<BTreeMap<String, u32>>,
 }
 
 impl UiState {
@@ -98,6 +113,13 @@ impl UiState {
             "list" => "list".into(),
             _ => "people".into(),
         };
+        self.list_columns = sanitize_list_columns(&self.list_columns);
+        self.list_column_widths = self
+            .list_column_widths
+            .into_iter()
+            .filter(|(k, _)| LIST_COLUMN_KEYS.contains(&k.as_str()))
+            .map(|(k, w)| (k, w.clamp(LIST_COLUMN_MIN_WIDTH, LIST_COLUMN_MAX_WIDTH)))
+            .collect();
         self
     }
 
@@ -137,6 +159,12 @@ impl UiState {
         }
         if let Some(v) = patch.people_mode {
             self.people_mode = v;
+        }
+        if let Some(v) = patch.list_columns {
+            self.list_columns = v;
+        }
+        if let Some(v) = patch.list_column_widths {
+            self.list_column_widths = v;
         }
         *self = self.clone().sanitized();
     }
@@ -190,6 +218,26 @@ impl UiState {
     }
 }
 
+/// Keep known column keys once each, then append any missing ones in default
+/// order. An empty list stays empty (meaning the default order).
+pub fn sanitize_list_columns(cols: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for c in cols {
+        if LIST_COLUMN_KEYS.contains(&c.as_str()) && !out.contains(c) {
+            out.push(c.clone());
+        }
+    }
+    if out.is_empty() {
+        return out;
+    }
+    for k in LIST_COLUMN_KEYS {
+        if !out.iter().any(|c| c == k) {
+            out.push(k.to_string());
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,5 +275,50 @@ mod tests {
         let loaded = UiState::load_or_default(&path);
         assert_eq!(loaded, st);
         let _ = fs::remove_file(&path);
+    }
+}
+
+#[cfg(test)]
+mod list_column_tests {
+    use super::*;
+
+    #[test]
+    fn column_order_is_cleaned_and_completed() {
+        let got = sanitize_list_columns(&[
+            "date".into(),
+            "bogus".into(),
+            "sender".into(),
+            "date".into(),
+        ]);
+        assert_eq!(got, ["date", "sender", "subject", "folder", "size"]);
+        assert!(sanitize_list_columns(&[]).is_empty());
+        assert!(sanitize_list_columns(&["bogus".into()]).is_empty());
+    }
+
+    #[test]
+    fn column_patch_round_trips_and_clamps_widths() {
+        let mut st = UiState::default();
+        let patch: UiStatePatch = serde_json::from_value(serde_json::json!({
+            "list_columns": ["size", "sender"],
+            "list_column_widths": { "subject": 5, "date": 300, "nope": 99 }
+        }))
+        .unwrap();
+        st.apply_patch(patch);
+        assert_eq!(st.list_columns, ["size", "sender", "subject", "folder", "date"]);
+        assert_eq!(st.list_column_widths.get("subject"), Some(&LIST_COLUMN_MIN_WIDTH));
+        assert_eq!(st.list_column_widths.get("date"), Some(&300));
+        assert!(!st.list_column_widths.contains_key("nope"));
+
+        // Older state files without the fields still load.
+        let old: UiState = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert!(old.list_columns.is_empty() && old.list_column_widths.is_empty());
+
+        // Reset: empty order and widths.
+        let reset: UiStatePatch = serde_json::from_value(serde_json::json!({
+            "list_columns": [], "list_column_widths": {}
+        }))
+        .unwrap();
+        st.apply_patch(reset);
+        assert!(st.list_columns.is_empty() && st.list_column_widths.is_empty());
     }
 }

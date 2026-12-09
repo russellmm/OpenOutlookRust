@@ -183,6 +183,7 @@ There are also a few misleading or no-op checks:
 - **Fixed in v0.1.29 (Rev 54):** after a Junk folder scan, the flagged messages stay checked when you click another message, so any action (ribbon or key: Not Junk, Delete, Move) also applies to those flagged messages. Example: clicking a legitimate message in Junk Email and choosing Not Junk also moved the two flagged spam messages to the Inbox. This comes from `list.rs` plain-click keeping `spam_hit_nids` checked, together with `get_effective_target_nids` preferring the checked set. A plain click now clears the ticks; the spam bar buttons fall back to the flagged set, and both suites assert it.
 - Keys are still synthetic `KeyboardEvent`s dispatched on `document` (step 5 below, real CDP input, is still open).
 - **Still untested keys:** `Ctrl+A`, `↑` / `↓`, `Shift+↑` / `Shift+↓` range, `Space` paging. Multi-select by mouse (Ctrl/Shift+click) is also still untested.
+- **v0.1.30 (Rev 55):** the mock's `get_env_info` sent a string where the backend sends `null`, so a broken About dialog passed. This is the step-3 contract-drift risk in practice; the mock now matches for `get_env_info`, `get_message_properties` and `preview_clean_junk`, but other commands are still unchecked until the contract replay (step 3) exists.
 - **Status of section 6:** steps 1–2 done; the keyboard part of step 5 is done with synthetic events. Steps 3, 4, 6, 7 and 8 are still open.
 
 ## 6. Suggested order of work

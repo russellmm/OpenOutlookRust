@@ -105,9 +105,9 @@ struct MessagePropsDto {
     to: String,
     #[serde(default)]
     cc: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::tauri::null_as_default")]
     received_iso: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::tauri::null_as_default")]
     sent_iso: String,
     #[serde(default)]
     size: u64,

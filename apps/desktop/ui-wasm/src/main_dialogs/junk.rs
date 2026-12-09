@@ -106,7 +106,7 @@ struct CleanJunkItem {
     subject: String,
     #[serde(default)]
     reason: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::tauri::null_as_default")]
     received_iso: String,
 }
 

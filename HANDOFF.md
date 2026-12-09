@@ -1,7 +1,7 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-09  
-**Current Version:** `v0.1.29 (Rev 54)`  
+**Current Version:** `v0.1.30 (Rev 55)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
 **JS-to-Rust Migration Log:** [rustmigration.md](rustmigration.md)  
@@ -48,7 +48,7 @@ The Docker build runs:
 >
 > **PST engine checks** (run after any engine change; details in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing)): `cargo test -p openpst-rs`, `cargo test -p pstlab --features gui --bin pstlab -- --include-ignored`, `OO_TEST_PST=<copy> cargo test -p openoutlook-desktop real_pst -- --ignored`, ScanPST on a file written by the change (`crates/pstlab/scripts/run_scanpst.ps1`).
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `54`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `55`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -72,7 +72,7 @@ The Docker build runs:
 
 ---
 
-## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 54`)
+## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 55`)
 
 ### Foundation & Spike (`v0.1.0 – v0.1.1`, `Rev 1 – 3`)
 - Statically linked C `openpst` (replaced by `openpst-rs` in `v0.1.9`) + pure-Rust TLS + Tauri v2 multi-window desktop shell. The spike's platform findings now live in DESIGN_SPEC §10; `SPIKE_STATUS.md` was removed in `v0.1.16`.
@@ -440,6 +440,12 @@ The Docker build runs:
 - Flagged messages stay highlighted, and the spam bar's buttons (Not Junk / Move to Junk, Delete, Block & Delete) still act on all of them when nothing is ticked. The bar's text says "highlighted" instead of "ticked" in that case.
 - Junk / Not Junk now forgets only the messages it moved, so the rest stay flagged.
 - **Tests:** `suite-shortcuts.js` checks that Not Junk sends only the clicked message and the two spam messages stay; `suite-main.js` checks that a click unticks the flagged rows and the bar's Delete still removes both.
+
+**About / version details and column layout (`v0.1.30`, `Rev 55`, 2026-12-09):**
+- **Fix:** Help → About showed `Version 0.1.1 (Rev 1)` with every row blank, and File → Office Account had no version line. On Windows `get_env_info` sends `xdg_session_type: null`; the UI DTOs declared it as `#[serde(default)] String`, which rejects `null`, so the whole reply failed to parse. New `tauri::null_as_default` helper on those fields.
+- **Same bug class fixed:** Message Properties failed for a message with no sent time (drafts), and Clean Junk Now failed when any junk message had no received time (`sent_iso` / `received_iso` are `Option<String>` in the backend).
+- **New: message-list columns** can be resized (drag the divider at a header's right edge; double-click it for the default width) and reordered (drag a header). Right-click the header for Reset Columns / Widths / Order. Saved in `openoutlook-rust-ui-state.json` (`list_columns`, `list_column_widths`). The JS UI never had this; columns were fixed CSS widths before.
+- **Tests:** the mock's `get_env_info`, `get_message_properties` and `preview_clean_junk` now send the backend's real `null`s; the About test checks every row; new Message Properties and column tests (resize, reorder with rows following, click still sorts, reset). Run against the previous UI build these tests fail on About, Office Account, Clean Junk Now and the columns. Layer 2: `37/37`.
 
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).

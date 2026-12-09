@@ -1041,6 +1041,52 @@ body.resizing-panes iframe {
   font-weight: 600;
 }
 
+/* Column resize handles and drag-to-reorder (mail_shell/columns.rs) */
+.msg-col-header > .msg-col-btn {
+  position: relative;
+  justify-self: stretch;
+  min-width: 0;
+  touch-action: none;
+}
+
+.col-resizer {
+  position: absolute;
+  top: 2px;
+  right: -3px;
+  bottom: 2px;
+  width: 7px;
+  cursor: col-resize;
+  z-index: 1;
+}
+
+.col-resizer::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 3px;
+  width: 1px;
+  background: var(--border);
+}
+
+.col-resizer:hover::after {
+  background: var(--accent);
+  width: 2px;
+}
+
+.msg-col-btn.col-dragging {
+  opacity: 0.55;
+  cursor: grabbing;
+}
+
+.msg-col-btn.drop-before {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.msg-col-btn.drop-after {
+  box-shadow: inset -2px 0 0 var(--accent);
+}
+
 .message-list {
   flex: 1;
   overflow-y: auto;

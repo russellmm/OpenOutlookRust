@@ -571,14 +571,20 @@
 
     switch (cmd) {
       case "get_env_info":
+        // Exactly what the Windows backend sends (commands/settings.rs): the
+        // revision is a string and the Linux-only fields are null.
         return {
-          app_version: "0.1.29",
-          build_revision: 54,
+          app_version: "0.1.30",
+          build_revision: "55",
           build_timestamp: "2026-12-09 01:45 UTC",
-          openpst_version: "0.1.29",
           os: "windows",
           arch: "x86_64",
-          xdg_session_type: "win32",
+          openpst_version: "0.1.30",
+          image_scheme_origin: "http://oo-img.localhost",
+          xdg_session_type: null,
+          wayland_display: null,
+          webkit_disable_dmabuf: null,
+          second_instance_count: 0,
         };
       case "get_ui_state":
         return { ...state.uiState };
@@ -702,7 +708,7 @@
           to: "alice.tester@outlook.com",
           cc: "",
           received_iso: "2026-12-09T07:30:00Z",
-          sent_iso: "2026-12-09T07:29:00Z",
+          sent_iso: null, // Option<String> in MessagePropertiesDto: drafts have no sent time
           size: 48200,
           importance: 1,
           message_class: "IPM.Note",
@@ -1013,7 +1019,7 @@
           scanned: 2,
           items: [
             { nid: 1401, sender: "win@bad-promo.xyz", subject: "URGENT: Claim Prize Now", reason: "Blocked TLD (.xyz)", received_iso: "2026-12-09T04:00:00Z" },
-            { nid: 1402, sender: "alert@phish-domain.top", subject: "Fake Bank Alert", reason: "Blocked TLD (.top)", received_iso: "2026-12-09T02:10:00Z" },
+            { nid: 1402, sender: "alert@phish-domain.top", subject: "Fake Bank Alert", reason: "Blocked TLD (.top)", received_iso: null },
           ],
         };
       case "execute_clean_junk":

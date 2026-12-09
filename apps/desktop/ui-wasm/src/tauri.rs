@@ -632,3 +632,15 @@ pub fn to_json_js<T: Serialize>(v: &T) -> JsValue {
     v.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
         .unwrap_or(JsValue::NULL)
 }
+
+/// Serde helper: treat a JSON `null` as the type's default. The backend sends
+/// `Option<String>` fields (for example `xdg_session_type` on Windows) as
+/// `null`, which a plain `#[serde(default)] String` field rejects, failing the
+/// whole struct.
+pub fn null_as_default<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + serde::Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
