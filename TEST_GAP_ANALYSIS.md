@@ -85,7 +85,7 @@ There are also a few misleading or no-op checks:
 ### Mail list and reading pane
 | Interaction | Status |
 |---|---|
-| Keyboard: **Delete**, **Ctrl+R** reply, **Ctrl+Shift+R**, **Ctrl+F** forward, **Ctrl+N** new, **Ctrl+Q / Ctrl+U** read/unread, **Ctrl+A** select all, **↑/↓**, **Shift+↑/↓** range, **Home/End**, **Ctrl+Shift+V** (only the API path is tested), **Enter** to open | ❌ only F9 and Escape tested |
+| Keyboard: **Delete**, **Ctrl+R** reply, **Ctrl+Shift+R**, **Ctrl+F** forward, **Ctrl+N** new, **Ctrl+Q / Ctrl+U** read/unread, **Ctrl+A** select all, **↑/↓**, **Shift+↑/↓** range, **Home/End**, **Ctrl+Shift+V** (only the API path is tested), **Enter** to open | ❌ only F9 and Escape tested → ✅ all now tested (`suite-shortcuts.js`, `suite-main.js`), except `Ctrl+A`, `↑/↓` and Shift range (see 5b) |
 | Multi-select: Ctrl+click, Shift+click, Shift+drag range (`begin_shift_range_drag`) | ❌ |
 | **Drag messages onto a folder** to move, **Ctrl+drag** to copy, drag across stores (`begin_message_pointer_drag`) | ❌ |
 | Message context menu: Open in New Window, Reply, Reply All, Forward | ❌ |
@@ -182,6 +182,8 @@ There are also a few misleading or no-op checks:
 - **App bugs found and fixed:** `Ctrl+Shift+R` did a plain Reply; list keys (`Delete`, arrows, `Ctrl+R`…) acted on the hidden mail selection while Calendar or People was shown.
 - **Fixed in v0.1.29 (Rev 54):** after a Junk folder scan, the flagged messages stay checked when you click another message, so any action (ribbon or key: Not Junk, Delete, Move) also applies to those flagged messages. Example: clicking a legitimate message in Junk Email and choosing Not Junk also moved the two flagged spam messages to the Inbox. This comes from `list.rs` plain-click keeping `spam_hit_nids` checked, together with `get_effective_target_nids` preferring the checked set. A plain click now clears the ticks; the spam bar buttons fall back to the flagged set, and both suites assert it.
 - Keys are still synthetic `KeyboardEvent`s dispatched on `document` (step 5 below, real CDP input, is still open).
+- **Still untested keys:** `Ctrl+A`, `↑` / `↓`, `Shift+↑` / `Shift+↓` range, `Space` paging. Multi-select by mouse (Ctrl/Shift+click) is also still untested.
+- **Status of section 6:** steps 1–2 done; the keyboard part of step 5 is done with synthetic events. Steps 3, 4, 6, 7 and 8 are still open.
 
 ## 6. Suggested order of work
 

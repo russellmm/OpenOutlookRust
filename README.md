@@ -34,7 +34,7 @@
 
 ### Security, Privacy & Junk Cleaner
 - **Instant Sandboxed HTML Reading Pane:** script-free `<iframe sandbox="allow-same-origin" referrerpolicy="no-referrer">` with strict CSP, single-pass progressive sanitization (`sanitize_email_html_progressive`), asynchronous `oo-img` URI scheme streaming approved remote images per-image without blocking email text, shared HTTP/2 + TLS keep-alive `PublicOnlyDnsResolver` SSRF proxy with 64 MB LRU cache, epoch-invalidated rendered-message cache, links opened by the app, phishing warning for hidden or mismatched link destinations, tracking-pixel & CSS-beacon stripping, and dark-mode email CSS neutralization (`color-scheme: light only`).
-- **19-Rule Junk Cleaner & Inbox Cleaner (`oo-junk`):** Safe Senders/Recipients, Blocked Senders/Domains/TLDs, brand impersonation detection, From-line keywords, Outlook `.txt` import/export, read-only `.ost` junk-list import, and tick-box Inbox Spam Check.
+- **19-Rule Junk Cleaner & Inbox Cleaner (`oo-junk`):** Safe Senders/Recipients, Blocked Senders/Domains/TLDs, brand impersonation detection, From-line keywords, Outlook `.txt` import/export, read-only `.ost` junk-list import, and tick-box Inbox Spam Check. Flagged messages are ticked and highlighted after a scan; clicking any message selects only that message (ribbon and keyboard actions never pick up the flagged ones), while the spam bar's buttons still act on every flagged message.
 - **OS Credential Vault:** OAuth 2.0 PKCE tokens stored strictly in Linux Secret Service (`oo7`) or Windows Credential Manager (`advapi32` with chunking).
 
 ### WYSIWYG Compose, Calendar, Reminders & People
@@ -92,6 +92,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-daily-driver.ps1
 cargo run -p openoutlook-desktop
 ```
+
+`test-daily-driver.ps1` runs Layer 1 (`daily_driver_e2e.rs`, 6 Rust scenarios on real PSTs with mock Graph/Gmail servers) and Layer 2 (`scripts/test-frontend-headless.ps1`, 36 headless Edge tests across 6 suites: `main`, `shortcuts`, `compose`, `compose-forward`, `reader`, `reminders`). Run one suite with `-Only <name>`; the `shortcuts` suite presses every key in the table above and checks the result.
 
 ---
 
