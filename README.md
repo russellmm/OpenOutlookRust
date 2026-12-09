@@ -8,7 +8,7 @@
 
 ---
 
-## Highlights (`v0.1.24 / Rev 48`)
+## Highlights (`v0.1.25 / Rev 50`)
 
 ### Mail, Tray/Dock Notifications & Multi-Store Management
 - **Microsoft 365 / Outlook.com / Hotmail (Graph API)** and **Google Gmail (REST API)** offline mirrors (`<email>.pst` + SQLite WAL `.sync`) that replicate the online mailbox within a chosen window (**Mail to keep offline**: 1–24 months or All, default 12; Graph delta per folder, Gmail history with one copy per label like Outlook), mounted simultaneously alongside read-only-by-default `.pst`/`.ost` archives (with opt-in editing for Unicode-512 `.pst` files).
@@ -42,7 +42,7 @@
 - `crates/oo-mirror/` — Offline PST + SQLite WAL mirror engine.
 - `crates/oo-html/` — HTML5 sanitizer, Trust Center validator, dark-mode CSS filter, CSP generator, and compose HTML/plain-text/CID extraction (`compose.rs`).
 - `crates/oo-junk/` — 19-rule Hotmail Junk Cleaner & Inbox Cleaner engine, Safe/Blocked list mutators.
-- `apps/desktop/` — Modular Tauri v2 desktop host (`src-tauri/src/commands/*`), shared Leptos 0.7 Rust-WASM UI crate (`ui-wasm/` powering Reminders, Popout Reader, People, Calendar, and Compose), and thin zero-bundler frontend (`frontend/`).
+- `apps/desktop/` — Modular Tauri v2 desktop host (`src-tauri/src/commands/*`), shared Leptos 0.7 Rust-WASM UI crate (`ui-wasm/` powering Reminders, Popout Reader, People, Calendar, Compose, and all Main Window Dialogs & Backstage pages), and thin zero-bundler frontend (`frontend/`).
 
 ---
 

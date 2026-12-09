@@ -51,7 +51,7 @@ const elBadgeEnv = document.getElementById("badge-env");
 const elBadgeSingle = document.getElementById("badge-single");
 
 // ==================== APPLICATION STATE ====================
-let mountedStores = []; // Vec<MountedStoreTree> — all open accounts & PSTs simultaneously!
+let mountedStores = []; // Vec<MountedStoreTree> â€” all open accounts & PSTs simultaneously!
 let connectedAccounts = [];
 let activeStoreId = null;
 let activeFolderNid = null;
@@ -536,14 +536,14 @@ const SORT_LABELS = {
 
 function syncSortUI() {
   document.getElementById("sort-menu-label").textContent = SORT_LABELS[sortField] || "By date";
-  document.getElementById("sort-menu-arrow").textContent = sortDir === "asc" ? "↑" : "↓";
+  document.getElementById("sort-menu-arrow").textContent = sortDir === "asc" ? "â†‘" : "â†“";
 
   document.querySelectorAll(".msg-col-btn[data-col-sort]").forEach((btn) => {
     const field = btn.dataset.colSort;
     const isSorted = field === sortField;
     btn.classList.toggle("sorted", isSorted);
     const ind = btn.querySelector(".col-sort-ind");
-    if (ind) ind.textContent = isSorted ? (sortDir === "asc" ? "↑" : "↓") : "";
+    if (ind) ind.textContent = isSorted ? (sortDir === "asc" ? "â†‘" : "â†“") : "";
   });
 
   document.getElementById("rib-group-date").classList.toggle("active-toggle", groupByDate);
@@ -597,7 +597,7 @@ async function executeMessageTransfer(srcStoreId, destStoreId, nids, destFolderN
   const removedActive = !isCopy && nids.includes(activeMsgNid) && srcStoreId === activeMsgStoreId;
   const neighbor = removedActive ? await computeNeighborAfterRemoval(nids, srcStoreId) : null;
   const verb = isCopy ? "Copying" : "Moving";
-  setStatus(`${verb} ${nids.length} message${nids.length === 1 ? "" : "s"} to ${destName || "folder"}…`);
+  setStatus(`${verb} ${nids.length} message${nids.length === 1 ? "" : "s"} to ${destName || "folder"}â€¦`);
 
   try {
     const res = await invoke("transfer_messages", {
@@ -748,7 +748,7 @@ function syncSelectionVisuals() {
   elChkSelectAll.indeterminate = checkedVisible > 0 && checkedVisible < rowEls.length;
   elStatusItems.textContent =
     checkedNids.size > 1
-      ? `Items: ${rowEls.length} · ${checkedNids.size} selected`
+      ? `Items: ${rowEls.length} Â· ${checkedNids.size} selected`
       : `Items: ${rowEls.length}`;
 }
 
@@ -1244,7 +1244,7 @@ function renderFolderTree() {
         <p>No mailbox loaded yet.</p>
         <div style="display:flex;flex-direction:column;gap:6px;margin-top:8px;">
           <button id="btn-empty-sample-dyn" class="btn btn-primary">Open Sample Mailbox</button>
-          <button id="btn-empty-file-dyn" class="btn">Add Account / Open PST…</button>
+          <button id="btn-empty-file-dyn" class="btn">Add Account / Open PSTâ€¦</button>
         </div>
       </div>`;
     document.getElementById("btn-empty-sample-dyn")?.addEventListener("click", openSamplePst);
@@ -1263,7 +1263,7 @@ function renderFolderTree() {
       (isActiveStore ? " active-store" : "") +
       (isRootSelected ? " selected-root" : "");
     rootRow.dataset.storeId = store.store_id;
-    rootRow.title = `${store.display_name} — click to select; click arrow to expand/collapse`;
+    rootRow.title = `${store.display_name} â€” click to select; click arrow to expand/collapse`;
 
     const toggleCollapseStore = () => {
       if (collapsedStores.has(store.store_id)) {
@@ -1306,7 +1306,7 @@ function renderFolderTree() {
       btnClose.type = "button";
       btnClose.className = "store-detach-btn";
       btnClose.title = `Close '${store.display_name}' from folder tree (file kept on disk)`;
-      btnClose.textContent = "✕";
+      btnClose.textContent = "âœ•";
       btnClose.addEventListener("click", async (e) => {
         e.stopPropagation();
         try {
@@ -1346,8 +1346,8 @@ function renderFolderTree() {
       if (elFolderTitle) elFolderTitle.textContent = store.display_name;
       setStatus(
         store.writable
-          ? `Selected "${store.display_name}" — click Folder → New Folder (or right-click) to create a top-level folder.`
-          : `Selected "${store.display_name}" (read-only — enable editing in Account Settings → Data Files to create folders).`
+          ? `Selected "${store.display_name}" â€” click Folder â†’ New Folder (or right-click) to create a top-level folder.`
+          : `Selected "${store.display_name}" (read-only â€” enable editing in Account Settings â†’ Data Files to create folders).`
       );
     });
     rootRow.addEventListener("dblclick", (e) => {
@@ -1388,7 +1388,7 @@ function renderFolderTree() {
       }
       if (store.writable) {
         items.push({
-          label: "New Top-Level Folder…",
+          label: "New Top-Level Folderâ€¦",
           onClick: () => promptCreateFolder(store.store_id, null),
         });
       }
@@ -1445,7 +1445,7 @@ function renderFolderTree() {
         row.dataset.folderName = f.name;
         row.dataset.parentKey = f.parentKey;
         row.dataset.childKey = f.childKey;
-        row.title = `${f.name} — drag to reorder sibling folders, or drop messages here`;
+        row.title = `${f.name} â€” drag to reorder sibling folders, or drop messages here`;
 
         // Expand / collapse arrow for folders with subfolders (a blank of the same width keeps names aligned).
         const fchev = document.createElement("span");
@@ -1502,12 +1502,12 @@ function renderFolderTree() {
           }
           items.push(
             {
-              label: "New Subfolder…",
+              label: "New Subfolderâ€¦",
               disabled: !store.writable,
               onClick: () => promptCreateFolder(store.store_id, f.nid),
             },
             {
-              label: "Rename Folder…",
+              label: "Rename Folderâ€¦",
               disabled: !store.writable,
               onClick: () => promptRenameFolder(store.store_id, f.nid, f.name),
             },
@@ -1526,7 +1526,7 @@ function renderFolderTree() {
           );
           if (isTrash) {
             items.push({
-              label: `Empty "${f.name}"…`,
+              label: `Empty "${f.name}"â€¦`,
               disabled: !store.writable,
               danger: true,
               onClick: () => confirmEmptyDeletedItems(store.store_id, f.nid, f.name),
@@ -1534,7 +1534,7 @@ function renderFolderTree() {
           }
           items.push({ sep: true });
           items.push({
-            label: "Properties…",
+            label: "Propertiesâ€¦",
             onClick: () => showFolderProperties(store.store_id, f.nid),
           });
           openContextMenuAt(e.clientX, e.clientY, items);
@@ -1717,7 +1717,7 @@ async function renderMessageList(preArranged = null) {
   const checkedInRows = rows.filter((r) => checkedNids.has(r.nid)).length;
   elStatusItems.textContent =
     checkedNids.size > 1
-      ? `Items: ${rows.length} · ${checkedNids.size} selected`
+      ? `Items: ${rows.length} Â· ${checkedNids.size} selected`
       : `Items: ${rows.length}`;
   elChkSelectAll.checked = rows.length > 0 && checkedInRows === rows.length;
   elChkSelectAll.indeterminate = checkedInRows > 0 && checkedInRows < rows.length;
@@ -1740,7 +1740,7 @@ async function renderMessageList(preArranged = null) {
       const isCollapsed = collapsedGroups.has(bucket);
       const hdr = document.createElement("div");
       hdr.className = "date-group-hdr";
-      hdr.innerHTML = `<span class="date-group-chevron">${isCollapsed ? "›" : "⌄"}</span><span>${bucket}</span><span class="date-group-count">(${items.length})</span>`;
+      hdr.innerHTML = `<span class="date-group-chevron">${isCollapsed ? "â€º" : "âŒ„"}</span><span>${bucket}</span><span class="date-group-count">(${items.length})</span>`;
       hdr.addEventListener("click", () => {
         if (collapsedGroups.has(bucket)) collapsedGroups.delete(bucket);
         else collapsedGroups.add(bucket);
@@ -1796,7 +1796,7 @@ function buildMessageRowElement(row) {
       ${searchLoc ? '<div class="compact-folder"></div>' : ""}
     `;
     el.querySelector(".compact-sender").textContent =
-      (row.has_attachments ? "📎 " : "") + (isFlagged ? "⚑ " : "") + (row.sender || "(Unknown)");
+      (row.has_attachments ? "ðŸ“Ž " : "") + (isFlagged ? "âš‘ " : "") + (row.sender || "(Unknown)");
     el.querySelector(".compact-date").textContent = dateText;
     el.querySelector(".compact-sub").textContent = row.subject || "(No subject)";
     if (searchLoc) {
@@ -1842,7 +1842,7 @@ function buildMessageRowElement(row) {
 
     const colIcons = document.createElement("div");
     colIcons.className = "col-icons";
-    colIcons.textContent = `${row.has_attachments ? "📎" : ""}${isFlagged ? "⚑" : ""}`;
+    colIcons.textContent = `${row.has_attachments ? "ðŸ“Ž" : ""}${isFlagged ? "âš‘" : ""}`;
     if (isFlagged) colIcons.style.color = "var(--danger)";
 
     const colFrom = document.createElement("div");
@@ -1941,12 +1941,12 @@ function buildMessageRowElement(row) {
         onClick: () => archiveMessagesFor(rowStoreId, targetNids),
       },
       {
-        label: multi ? `Move (${targetNids.length}) to Folder…` : "Move to Folder…",
+        label: multi ? `Move (${targetNids.length}) to Folderâ€¦` : "Move to Folderâ€¦",
         disabled: !writable,
         onClick: () => openMoveCopyModal({ srcStoreId: rowStoreId, nids: targetNids, isCopy: false }),
       },
       {
-        label: multi ? `Copy (${targetNids.length}) to Folder…` : "Copy to Folder…",
+        label: multi ? `Copy (${targetNids.length}) to Folderâ€¦` : "Copy to Folderâ€¦",
         onClick: () => openMoveCopyModal({ srcStoreId: rowStoreId, nids: targetNids, isCopy: true }),
       },
       {
@@ -1975,22 +1975,22 @@ function buildMessageRowElement(row) {
         onClick: () => performJunkAction(rowStoreId, targetNids, "never_block_list"),
       },
       {
-        label: "Junk: Not Junk (Move to Inbox)…",
+        label: "Junk: Not Junk (Move to Inbox)â€¦",
         disabled: !writable,
         onClick: () => performNotJunkAction(rowStoreId, targetNids),
       },
       {
-        label: "Junk: Junk E-mail Options…",
+        label: "Junk: Junk E-mail Optionsâ€¦",
         onClick: () => openJunkOptionsModal(),
       },
       { sep: true },
       {
-        label: "Export as EML…",
+        label: "Export as EMLâ€¦",
         disabled: multi,
         onClick: () => exportMessageAsEml(rowStoreId, row.nid, row.subject),
       },
       {
-        label: "Message Properties…",
+        label: "Message Propertiesâ€¦",
         disabled: multi,
         onClick: () => showMessageProperties(rowStoreId, row.nid),
       },
@@ -2121,12 +2121,12 @@ async function openMessage(storeId, msgNid, loadExternal) {
         const chip = document.createElement("button");
         chip.type = "button";
         chip.className = "att-chip";
-        chip.title = `${att.filename} — click to Save As or Open`;
-        chip.textContent = `📎 ${att.filename}${sizeTxt} ▾`;
+        chip.title = `${att.filename} â€” click to Save As or Open`;
+        chip.textContent = `ðŸ“Ž ${att.filename}${sizeTxt} â–¾`;
         chip.addEventListener("click", (e) => {
           e.stopPropagation();
           openPopupMenu(chip, [
-            { label: "Save As…", onClick: () => saveAttachmentAs(sid, msgNid, att) },
+            { label: "Save Asâ€¦", onClick: () => saveAttachmentAs(sid, msgNid, att) },
             { label: "Open with Default App", onClick: () => openAttachmentFile(sid, msgNid, att) },
           ]);
         });
@@ -2239,7 +2239,7 @@ async function openMessagePopout(storeId, msgNid) {
 async function saveAttachmentAs(storeId, msgNid, att) {
   try {
     const dest = await dialog.save({
-      title: `Save Attachment — ${att.filename}`,
+      title: `Save Attachment â€” ${att.filename}`,
       defaultPath: att.filename || "attachment.bin",
     });
     if (!dest) return;
@@ -2313,7 +2313,7 @@ function renderPropsRows(rows) {
     const td1 = document.createElement("td");
     td1.textContent = label;
     const td2 = document.createElement("td");
-    td2.textContent = value || "—";
+    td2.textContent = value || "â€”";
     tr.appendChild(td1);
     tr.appendChild(td2);
     elPropsTableBody.appendChild(tr);
@@ -2340,14 +2340,14 @@ async function showMessageProperties(storeId, msgNid) {
           ? `${p.sender_name} <${p.sender_email}>`
           : p.sender_email || p.sender_name || "(Unknown)",
       ],
-      ["To", p.to || "—"],
-      ["Cc", p.cc || "—"],
-      ["Received", p.received_iso ? formatReaderDate(p.received_iso) : "—"],
-      ["Sent", p.sent_iso ? formatReaderDate(p.sent_iso) : "—"],
+      ["To", p.to || "â€”"],
+      ["Cc", p.cc || "â€”"],
+      ["Received", p.received_iso ? formatReaderDate(p.received_iso) : "â€”"],
+      ["Sent", p.sent_iso ? formatReaderDate(p.sent_iso) : "â€”"],
       ["Size", formatBytes(p.size) || `${p.size} B`],
       ["Importance", impMap[p.importance] || "Normal"],
       ["Message Class", p.message_class || "IPM.Note"],
-      ["Internet ID", p.internet_message_id || "—"],
+      ["Internet ID", p.internet_message_id || "â€”"],
       ["Attachments", attNames || "None"],
       ["PST Node ID", `0x${p.nid.toString(16).toUpperCase()}`],
     ]);
@@ -2365,7 +2365,7 @@ async function showMessageProperties(storeId, msgNid) {
 async function showFolderProperties(storeId, folderNid) {
   try {
     const p = await invoke("get_folder_properties", { storeId, folderNid });
-    elPropsTitle.textContent = `Folder Properties — ${p.name}`;
+    elPropsTitle.textContent = `Folder Properties â€” ${p.name}`;
     renderPropsRows([
       ["Folder Name", p.name],
       ["Mailbox", p.store_name],
@@ -2451,7 +2451,7 @@ async function archiveMessagesFor(sid, nids) {
       msgNids: nids,
       destFolderNid: archiveFolder.nid,
     });
-    log(`${res.message} → Archive`, res.ok ? "ok" : "warn");
+    log(`${res.message} â†’ Archive`, res.ok ? "ok" : "warn");
     if (res.ok) {
       checkedNids.clear();
       await refreshStoresAndMessages();
@@ -2561,7 +2561,7 @@ async function performNotJunkAction(sid, nids) {
 
 async function runJunkScan() {
   if (!activeStoreId || activeFolderNid === null) return;
-  setStatus("Scanning folder with 19-rule Hotmail Junk Cleaner…");
+  setStatus("Scanning folder with 19-rule Hotmail Junk Cleanerâ€¦");
   try {
     const res = await invoke("scan_folder_junk", {
       storeId: activeStoreId,
@@ -2650,16 +2650,16 @@ function updateStoreMetadata() {
   const active = getActiveStore();
   if (!active) {
     elBadgeStore.textContent = "No mailbox open";
-    elStatusSync.textContent = "✓ Ready";
+    elStatusSync.textContent = "âœ“ Ready";
     return;
   }
   const mode = active.writable ? "Writable" : "Read-Only";
-  elBadgeStore.textContent = `${mountedStores.length} open · Active: ${active.display_name} (${mode})`;
+  elBadgeStore.textContent = `${mountedStores.length} open Â· Active: ${active.display_name} (${mode})`;
   const av = document.getElementById("btn-avatar-accounts");
   if (av) {
     const acct = connectedAccounts.find((a) => a.id === active.account_id) || connectedAccounts[0];
     av.textContent = acct ? initialsFrom(acct.display_name, acct.email) : "O";
-    av.title = acct ? `${acct.email} — Click for Account Settings` : "Account Settings & Backstage";
+    av.title = acct ? `${acct.email} â€” Click for Account Settings` : "Account Settings & Backstage";
   }
 }
 
@@ -2683,7 +2683,7 @@ async function openReadOnlyPst() {
   try {
     const picked = await dialog.open({
       multiple: false,
-      title: "Add Outlook Data File (.pst / .ost) to Folder Tree — Read-Only",
+      title: "Add Outlook Data File (.pst / .ost) to Folder Tree â€” Read-Only",
       filters: [{ name: "Outlook Data Files", extensions: ["pst", "ost"] }],
     });
     if (!picked) return;
@@ -2706,7 +2706,7 @@ async function triggerAccountSync(accountId) {
     ? connectedAccounts.filter((a) => a.id === accountId)
     : connectedAccounts;
   if (targets.length === 0) {
-    log("No cloud account connected yet. Sign in via File → Account Information.", "warn");
+    log("No cloud account connected yet. Sign in via File â†’ Account Information.", "warn");
     return;
   }
 
@@ -2716,8 +2716,8 @@ async function triggerAccountSync(accountId) {
 
   for (let i = 0; i < targets.length; i++) {
     const acct = targets[i];
-    elStatusSync.textContent = `⟳ Syncing ${acct.email}…`;
-    setStatus(`Syncing (${i + 1}/${targets.length}) ${acct.email}…`);
+    elStatusSync.textContent = `âŸ³ Syncing ${acct.email}â€¦`;
+    setStatus(`Syncing (${i + 1}/${targets.length}) ${acct.email}â€¦`);
     try {
       const summary = await invoke("sync_account", { accountId: acct.id });
       totalNew += summary.imported || 0;
@@ -2731,13 +2731,13 @@ async function triggerAccountSync(accountId) {
   }
 
   const nowTime = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  elStatusSync.textContent = hadErr ? `⚠ Sync finished with warning · ${nowTime}` : `✓ Up to date · ${nowTime}`;
+  elStatusSync.textContent = hadErr ? `âš  Sync finished with warning Â· ${nowTime}` : `âœ“ Up to date Â· ${nowTime}`;
   setStatus(`Send/Receive complete (${targets.length} account(s): +${totalNew} new, ${totalUpdated} updated).`);
 }
 
 async function startOAuthSignIn(provider) {
   const hint = document.getElementById("signin-email-hint")?.value.trim() || null;
-  setStatus(`Opening browser for ${provider} sign-in…`);
+  setStatus(`Opening browser for ${provider} sign-inâ€¦`);
   try {
     const acct = await invoke("start_oauth_signin", { provider, emailHint: hint });
     log(`Signed in as ${acct.email} (${acct.provider}).`, "ok");
@@ -2772,7 +2772,7 @@ async function refreshAccountsView() {
     const msReady = Boolean(oauthStatus.microsoft_client_id);
     const ggReady = Boolean(oauthStatus.google_client_id);
     document.getElementById("oauth-config-status-text").textContent =
-      `Microsoft OAuth: ${msReady ? "Configured ✓" : "Not set"} · Google OAuth: ${ggReady ? "Configured ✓" : "Not set"} (Override path: ${oauthStatus.config_path})`;
+      `Microsoft OAuth: ${msReady ? "Configured âœ“" : "Not set"} Â· Google OAuth: ${ggReady ? "Configured âœ“" : "Not set"} (Override path: ${oauthStatus.config_path})`;
     document.getElementById("oauth-ms-client").value = oauthStatus.microsoft_client_id || "";
     document.getElementById("oauth-ms-tenant").value = oauthStatus.microsoft_tenant || "consumers";
     document.getElementById("oauth-google-client").value = oauthStatus.google_client_id || "";
@@ -2861,7 +2861,7 @@ function updateRemindersBadge(list) {
   const btn = document.getElementById("status-reminders-btn");
   if (btn) {
     btn.classList.toggle("hidden", count === 0);
-    btn.textContent = `🔔 ${count} Reminder${count === 1 ? "" : "s"}`;
+    btn.textContent = `ðŸ”” ${count} Reminder${count === 1 ? "" : "s"}`;
   }
   const ribLbl = document.getElementById("rib-cal-rem-label");
   if (ribLbl) {
@@ -2879,7 +2879,46 @@ window.OO = {
   log,
   setStatus,
   getConnectedAccounts: () => connectedAccounts,
+  setConnectedAccounts: (accts) => {
+    connectedAccounts = accts || [];
+  },
   getAppSettings: () => cachedAppSettings,
+  setCachedAppSettings: (settings) => {
+    cachedAppSettings = settings;
+  },
+  getDialogSnapshot: () => ({
+    active_store_id: activeStoreId,
+    active_folder_nid: activeFolderNid,
+    active_folder_name: activeFolderName || "",
+    active_msg_store_id: activeMsgStoreId,
+    active_msg_nid: activeMsgNid,
+    active_rendered_msg: activeRenderedMsg
+      ? {
+          subject: activeRenderedMsg.subject || "",
+          attachments: (activeRenderedMsg.attachments || []).map((a) => ({
+            index: a.index,
+            filename: a.filename || "",
+            size: a.size || 0,
+            hidden: Boolean(a.hidden),
+          })),
+        }
+      : null,
+    connected_accounts: connectedAccounts || [],
+    mounted_stores: mountedStores || [],
+    ui_theme: uiTheme || "light",
+    cached_env_info: cachedEnvInfo
+      ? {
+          app_version: String(cachedEnvInfo.app_version || ""),
+          build_revision: String(cachedEnvInfo.build_revision || ""),
+          build_timestamp: String(cachedEnvInfo.build_timestamp || ""),
+          openpst_version: String(cachedEnvInfo.openpst_version || ""),
+          os: String(cachedEnvInfo.os || ""),
+          arch: String(cachedEnvInfo.arch || ""),
+          xdg_session_type: String(cachedEnvInfo.xdg_session_type || ""),
+        }
+      : null,
+    cached_app_settings: cachedAppSettings || null,
+  }),
   openComposeTo: (email, accountId = null) =>
     openCompose({
       storeId: accountId ? `acct:${accountId}` : null,
@@ -2892,6 +2931,39 @@ window.OO = {
     if (elStatusItems) elStatusItems.textContent = txt;
   },
   openRemindersWindow: () => invoke("open_reminders_window"),
+  openPopupMenu,
+  executeMessageTransfer,
+  refreshMountedStores,
+  refreshStoresAndMessages,
+  refreshAccountsView,
+  maybeRunAutoSpamCheck,
+  closeBackstage,
+  openBackstage,
+  switchBackstageSection,
+  triggerAccountSync,
+  startOAuthSignIn,
+  openReadOnlyPst,
+  uncollapseStore: (storeId) => {
+    collapsedStores.delete(storeId);
+    saveCollapsedStores();
+  },
+  clearActiveStoreIfMatches: (storeId) => {
+    if (activeStoreId === storeId) {
+      activeStoreId = null;
+      activeFolderNid = null;
+      activeMessages = [];
+      clearReadingPane();
+    }
+  },
+  runVerifyPst,
+  saveAttachmentAs,
+  openAttachmentFile,
+  exportMessageAsEml,
+  openMessagePopout,
+  applyTheme,
+  openAboutModal,
+  applyRuntimeOptions,
+  openMessage,
 };
 
 // ==================== EVENT WIRING ====================
@@ -2941,9 +3013,9 @@ document.getElementById("rib-new-items").addEventListener("click", (e) => {
   e.stopPropagation();
   openPopupMenu(e.currentTarget, [
     { label: "New Email Message", right: "Ctrl+N", onClick: () => openCompose() },
-    { label: "New Folder…", onClick: () => promptCreateFolder(activeStoreId, null) },
+    { label: "New Folderâ€¦", onClick: () => promptCreateFolder(activeStoreId, null) },
     { sep: true },
-    { label: "Add PST / OST File to Tree (Read-Only)…", onClick: openReadOnlyPst },
+    { label: "Add PST / OST File to Tree (Read-Only)â€¦", onClick: openReadOnlyPst },
     { label: "Add Sample Test PST", onClick: openSamplePst },
   ]);
 });
@@ -2976,21 +3048,21 @@ document.getElementById("rib-junk-menu")?.addEventListener("click", (e) => {
       onClick: () => performJunkAction(sid, nids, "never_block_list"),
     },
     {
-      label: "Not Junk (Move to Inbox)…",
+      label: "Not Junk (Move to Inbox)â€¦",
       disabled: !hasMsg,
       onClick: () => performNotJunkAction(sid, nids),
     },
     { sep: true },
     {
-      label: "Clean Junk Folder Now…",
+      label: "Clean Junk Folder Nowâ€¦",
       onClick: () => openCleanJunkModal(activeStoreId),
     },
     {
-      label: "Junk E-mail Options…",
+      label: "Junk E-mail Optionsâ€¦",
       onClick: () => openJunkOptionsModal(),
     },
     {
-      label: "Junk Cleaner & 19 Rules Settings…",
+      label: "Junk Cleaner & 19 Rules Settingsâ€¦",
       onClick: () => openAccountSettingsModal("junk"),
     },
   ]);
@@ -3020,13 +3092,13 @@ document.getElementById("rib-move").addEventListener("click", (e) => {
   const srcStore = getStoreById(srcSid);
   const items = [
     {
-      label: "Other Folder… (Move Items)",
+      label: "Other Folderâ€¦ (Move Items)",
       right: "Ctrl+Shift+V",
       disabled: !srcStore?.writable,
       onClick: () => openMoveCopyModal({ srcStoreId: srcSid, nids, isCopy: false }),
     },
     {
-      label: "Copy to Folder…",
+      label: "Copy to Folderâ€¦",
       onClick: () => openMoveCopyModal({ srcStoreId: srcSid, nids, isCopy: true }),
     },
   ];
@@ -3100,7 +3172,7 @@ async function promptCreateFolder(storeId = null, parentNid = null) {
   const store = getStoreById(sid);
   if (store && !store.writable) {
     log(
-      `"${store.display_name}" is read-only. Enable editing in Account Settings → Data Files → Settings first.`,
+      `"${store.display_name}" is read-only. Enable editing in Account Settings â†’ Data Files â†’ Settings first.`,
       "warn"
     );
     return;
@@ -3204,7 +3276,7 @@ async function confirmEmptyDeletedItems(storeId, folderNid, folderName) {
   ) {
     return;
   }
-  setStatus(`Emptying "${folderName}"…`);
+  setStatus(`Emptying "${folderName}"â€¦`);
   try {
     const res = await invoke("empty_deleted_items", {
       storeId,
@@ -3231,7 +3303,7 @@ document.getElementById("rib-sample-pst").addEventListener("click", openSamplePs
 async function runVerifyPst(storeId = null) {
   const sid = storeId || activeStoreId;
   const store = getStoreById(sid);
-  setStatus(`Verifying PST integrity for ${store?.display_name || "active store"}…`);
+  setStatus(`Verifying PST integrity for ${store?.display_name || "active store"}â€¦`);
   try {
     const rep = await invoke("check_pst_health", { storeId: sid });
     const chk = rep.check || {};
@@ -3250,10 +3322,10 @@ async function runVerifyPst(storeId = null) {
     );
 
     if (elPropsModal) {
-      elPropsTitle.textContent = `PST Integrity Report — ${store?.display_name || "PST"}`;
+      elPropsTitle.textContent = `PST Integrity Report â€” ${store?.display_name || "PST"}`;
       renderPropsRows([
-        ["Status", ok ? "✓ Healthy (0 problems found)" : `⚠ ${checkProblems + verifyCrc + verifyProblems} issue(s) detected${fmapNote}`],
-        ["File", store?.path || "—"],
+        ["Status", ok ? "âœ“ Healthy (0 problems found)" : `âš  ${checkProblems + verifyCrc + verifyProblems} issue(s) detected${fmapNote}`],
+        ["File", store?.path || "â€”"],
         ["Structure Check Problems", fmapMatch ? `${checkProblems}${fmapNote}, minor; Repair rewrites them` : String(checkProblems)],
         ["Verify Blocks Scanned", String(verifyBlocks)],
         ["Verify CRC Errors", String(verifyCrc)],
@@ -3330,7 +3402,7 @@ document.getElementById("rib-toggle-reader").addEventListener("click", (e) => {
   const isShown = !pane.classList.contains("hidden");
   openPopupMenu(e.currentTarget, [
     {
-      label: isShown ? "✓ Right (Show)" : "Right (Show)",
+      label: isShown ? "âœ“ Right (Show)" : "Right (Show)",
       onClick: () => {
         pane.classList.remove("hidden");
         spl.classList.remove("hidden");
@@ -3338,7 +3410,7 @@ document.getElementById("rib-toggle-reader").addEventListener("click", (e) => {
       },
     },
     {
-      label: !isShown ? "✓ Off (Hide)" : "Off (Hide)",
+      label: !isShown ? "âœ“ Off (Hide)" : "Off (Hide)",
       onClick: () => {
         pane.classList.add("hidden");
         spl.classList.add("hidden");
@@ -3347,7 +3419,7 @@ document.getElementById("rib-toggle-reader").addEventListener("click", (e) => {
     },
     { sep: true },
     {
-      label: "Options…",
+      label: "Optionsâ€¦",
       onClick: () => openReadingPaneOptionsModal(true),
     },
   ]);
@@ -3361,7 +3433,7 @@ function openAboutModal() {
     document.getElementById("about-version-line").textContent = `Version ${env.app_version} (Rev ${env.build_revision})`;
     document.getElementById("about-ver").textContent = env.app_version;
     document.getElementById("about-rev").textContent = `Rev ${env.build_revision}`;
-    document.getElementById("about-time").textContent = env.build_timestamp || "—";
+    document.getElementById("about-time").textContent = env.build_timestamp || "â€”";
     document.getElementById("about-openpst").textContent = `openpst-rs ${env.openpst_version} (Rust engine)`;
     document.getElementById("about-platform").textContent = `${env.os} / ${env.arch}`;
     document.getElementById("about-session").textContent = env.xdg_session_type
@@ -3421,12 +3493,12 @@ document.getElementById("btn-sort-menu").addEventListener("click", (e) => {
   const items = Object.entries(SORT_LABELS).map(([k, label]) => ({
     label,
     active: sortField === k,
-    right: sortField === k ? (sortDir === "asc" ? "↑" : "↓") : "",
+    right: sortField === k ? (sortDir === "asc" ? "â†‘" : "â†“") : "",
     onClick: () => setSort(k),
   }));
   items.push({ sep: true });
   items.push({
-    label: groupByDate ? "✓ Show in Date Groups" : "Show in Date Groups",
+    label: groupByDate ? "âœ“ Show in Date Groups" : "Show in Date Groups",
     onClick: () => {
       groupByDate = !groupByDate;
       persistUiState({ group_by_date: groupByDate });
@@ -3495,11 +3567,11 @@ document.getElementById("btn-spam-menu")?.addEventListener("click", (e) => {
     },
     { sep: true },
     {
-      label: role === "junk" ? "Clean Junk Folder Now…" : "Junk & Inbox Cleaner Rules…",
+      label: role === "junk" ? "Clean Junk Folder Nowâ€¦" : "Junk & Inbox Cleaner Rulesâ€¦",
       onClick: () => (role === "junk" ? openCleanJunkModal(activeStoreId) : openBackstage("security")),
     },
     {
-      label: "Junk E-mail Options…",
+      label: "Junk E-mail Optionsâ€¦",
       onClick: () => openJunkOptionsModal(),
     },
     { sep: true },
@@ -3515,7 +3587,7 @@ document.getElementById("btn-spam-menu")?.addEventListener("click", (e) => {
           spamHitReasons.clear();
           updateSpamInfoBar();
           renderMessageList();
-          log("Turned off automatic Inbox Spam Check (re-enable anytime under File → Junk & Security).", "warn");
+          log("Turned off automatic Inbox Spam Check (re-enable anytime under File â†’ Junk & Security).", "warn");
         } catch (err) {
           log(`Failed updating cleaner settings: ${err}`, "err");
         }
@@ -3546,8 +3618,8 @@ elBtnLoadMore?.addEventListener("click", async () => {
   if (!activeStoreId || activeFolderNid === null) return;
   elBtnLoadMore.disabled = true;
   const orig = elBtnLoadMore.textContent;
-  elBtnLoadMore.textContent = "Loading…";
-  setStatus("Fetching older messages from server…");
+  elBtnLoadMore.textContent = "Loadingâ€¦";
+  setStatus("Fetching older messages from serverâ€¦");
   try {
     const res = await invoke("load_more_folder_messages", {
       storeId: activeStoreId,
@@ -3596,8 +3668,8 @@ document.getElementById("btn-reader-more").addEventListener("click", (e) => {
   if (activeMsgNid === null) return;
   openPopupMenu(e.currentTarget, [
     { label: "Open in New Window", onClick: () => openMessagePopout(activeMsgStoreId, activeMsgNid) },
-    { label: "Export as EML…", onClick: () => exportMessageAsEml(activeMsgStoreId, activeMsgNid, activeRenderedMsg?.subject) },
-    { label: "Message Properties…", onClick: () => showMessageProperties(activeMsgStoreId, activeMsgNid) },
+    { label: "Export as EMLâ€¦", onClick: () => exportMessageAsEml(activeMsgStoreId, activeMsgNid, activeRenderedMsg?.subject) },
+    { label: "Message Propertiesâ€¦", onClick: () => showMessageProperties(activeMsgStoreId, activeMsgNid) },
     { sep: true },
     { label: "Mark as Unread", onClick: toggleUnreadSelected },
     { label: "Flag for Follow Up", onClick: () => setFlagSelected(2) },
@@ -3702,35 +3774,39 @@ document.addEventListener("keydown", (e) => {
       window.OOPeople.closeEditor();
       return;
     }
-    if (elSignaturesModal && !elSignaturesModal.classList.contains("hidden")) {
+    const isModalOpen = (id) => {
+      const m = document.getElementById(id);
+      return Boolean(m && !m.classList.contains("hidden"));
+    };
+    if (isModalOpen("signatures-modal")) {
       closeSignaturesModal();
       return;
     }
-    if (elEditorOptionsModal && !elEditorOptionsModal.classList.contains("hidden")) {
+    if (isModalOpen("editor-options-modal")) {
       closeEditorOptionsModal();
       return;
     }
-    if (elReadingPaneModal && !elReadingPaneModal.classList.contains("hidden")) {
+    if (isModalOpen("reading-pane-options-modal")) {
       closeReadingPaneOptionsModal();
       return;
     }
-    if (elOutlookOptionsModal && !elOutlookOptionsModal.classList.contains("hidden")) {
+    if (isModalOpen("outlook-options-modal")) {
       closeOutlookOptionsModal();
       return;
     }
-    if (elDataFileSettingsModal && !elDataFileSettingsModal.classList.contains("hidden")) {
+    if (isModalOpen("datafile-settings-modal")) {
       closeDataFileSettingsModal();
       return;
     }
-    if (elAccountSettingsModal && !elAccountSettingsModal.classList.contains("hidden")) {
+    if (isModalOpen("account-settings-modal")) {
       closeAccountSettingsModal();
       return;
     }
-    if (elJunkOptionsModal && !elJunkOptionsModal.classList.contains("hidden")) {
+    if (isModalOpen("junk-options-modal")) {
       closeJunkOptionsModal();
       return;
     }
-    if (elCleanJunkModal && !elCleanJunkModal.classList.contains("hidden")) {
+    if (isModalOpen("clean-junk-modal")) {
       closeCleanJunkModal();
       return;
     }
@@ -3738,7 +3814,7 @@ document.addEventListener("keydown", (e) => {
       closePropsModal();
       return;
     }
-    if (elMoveCopyModal && !elMoveCopyModal.classList.contains("hidden")) {
+    if (isModalOpen("move-copy-modal")) {
       closeMoveCopyModal();
       return;
     }
@@ -3863,9 +3939,9 @@ async function setupListeners() {
     await listen("sync-status", (event) => {
       const txt = String(event.payload || "");
       if (!txt) return;
-      if (txt.startsWith("✓")) {
+      if (txt.startsWith("âœ“")) {
         const nowTime = new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-        elStatusSync.textContent = `${txt} · ${nowTime}`;
+        elStatusSync.textContent = `${txt} Â· ${nowTime}`;
       } else {
         elStatusSync.textContent = txt;
       }
@@ -3945,7 +4021,7 @@ async function bootApp() {
   try {
     const env = await invoke("get_env_info");
     cachedEnvInfo = env;
-    elBadgeEnv.textContent = `v${env.app_version} (Rev ${env.build_revision}) · ${env.os}/${env.arch} · openpst-rs ${env.openpst_version} · ${env.xdg_session_type || "native"}`;
+    elBadgeEnv.textContent = `v${env.app_version} (Rev ${env.build_revision}) Â· ${env.os}/${env.arch} Â· openpst-rs ${env.openpst_version} Â· ${env.xdg_session_type || "native"}`;
   } catch (_) {}
 
   await setupListeners();
@@ -3975,2311 +4051,26 @@ async function bootApp() {
   }
 }
 
-// ==================== DRAGGABLE MODAL POPUPS ====================
-function resetModalPosition(backdropEl) {
-  const card = backdropEl?.querySelector(".modal-card");
-  if (!card) return;
-  card.dataset.dragX = "0";
-  card.dataset.dragY = "0";
-  card.style.transform = "";
-}
+// ==================== DIALOGS & BACKSTAGE (DELEGATED TO RUST-WASM oo-ui-wasm) ====================
+function resetModalPosition(backdropEl) { window.OOMainDialogs?.resetModalPosition(backdropEl); }
+function openJunkOptionsModal(initialTab = "options") { window.OOMainDialogs?.openJunkOptionsModal(initialTab); }
+function closeJunkOptionsModal() { window.OOMainDialogs?.closeJunkOptionsModal(); }
+function openCleanJunkModal(storeId = null) { window.OOMainDialogs?.openCleanJunkModal(storeId); }
+function closeCleanJunkModal() { window.OOMainDialogs?.closeCleanJunkModal(); }
+function refreshJunkSecurityView() { window.OOMainDialogs?.refreshJunkSecurityView(); }
+function refreshBackstageInfoHeader() { window.OOMainDialogs?.refreshBackstageInfoHeader(); }
+function refreshBackstageMessagePages() { window.OOMainDialogs?.refreshBackstageMessagePages(); }
+function refreshOfficeAccountPage() { window.OOMainDialogs?.refreshOfficeAccountPage(); }
+function openAccountSettingsModal(initialTab = "email") { window.OOMainDialogs?.openAccountSettingsModal(initialTab); }
+function closeAccountSettingsModal() { window.OOMainDialogs?.closeAccountSettingsModal(); }
+function closeDataFileSettingsModal() { window.OOMainDialogs?.closeDataFileSettingsModal(); }
+function openOutlookOptionsModal(initialCategory = "general") { window.OOMainDialogs?.openOutlookOptionsModal(initialCategory); }
+function closeOutlookOptionsModal() { window.OOMainDialogs?.closeOutlookOptionsModal(); }
+function openReadingPaneOptionsModal(standalone = false) { window.OOMainDialogs?.openReadingPaneOptionsModal(Boolean(standalone)); }
+function closeReadingPaneOptionsModal() { window.OOMainDialogs?.closeReadingPaneOptionsModal(); }
+function closeEditorOptionsModal() { window.OOMainDialogs?.closeEditorOptionsModal(); }
+function closeSignaturesModal() { window.OOMainDialogs?.closeSignaturesModal(); }
+function openMoveCopyModal(opts) { window.OOMainDialogs?.openMoveCopyModal(opts); }
+function closeMoveCopyModal() { window.OOMainDialogs?.closeMoveCopyModal(); }
 
-function initDraggableModals() {
-  document.querySelectorAll(".modal-backdrop .modal-card").forEach((card) => {
-    const header = card.querySelector(".modal-header");
-    if (!header) return;
-    header.title = "Drag to move window";
-    header.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
-      if (e.target && e.target.closest("button, input, select, a")) return;
-      e.preventDefault();
-      const startX = e.clientX;
-      const startY = e.clientY;
-      const baseX = Number(card.dataset.dragX || 0);
-      const baseY = Number(card.dataset.dragY || 0);
-      const rect = card.getBoundingClientRect();
-      // Clamp bounds so the title bar stays reachable inside the viewport
-      const minDx = -(rect.left - 24);
-      const maxDx = window.innerWidth - rect.right - 24;
-      const minDy = -(rect.top - 12);
-      const maxDy = window.innerHeight - rect.top - 52;
-
-      const onMove = (ev) => {
-        const dx = Math.max(minDx, Math.min(maxDx, ev.clientX - startX));
-        const dy = Math.max(minDy, Math.min(maxDy, ev.clientY - startY));
-        const nx = Math.round(baseX + dx);
-        const ny = Math.round(baseY + dy);
-        card.dataset.dragX = String(nx);
-        card.dataset.dragY = String(ny);
-        card.style.transform = `translate(${nx}px, ${ny}px)`;
-      };
-      const onEnd = () => {
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", onEnd);
-        window.removeEventListener("pointercancel", onEnd);
-      };
-      window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerup", onEnd);
-      window.addEventListener("pointercancel", onEnd);
-    });
-  });
-}
-
-// ==================== PHASE B: JUNK CLEANER, 5-TAB JUNK OPTIONS & CLEAN JUNK NOW ====================
-const elJunkOptionsModal = document.getElementById("junk-options-modal");
-const elCleanJunkModal = document.getElementById("clean-junk-modal");
-
-let cachedJunkBundle = null;
-let joWorkingLists = null;
-let joActiveTab = "options";
-let jkWorkingKeywords = null;
-let cjPreviewStoreId = null;
-let cjPreviewItems = [];
-const cjSelectedNids = new Set();
-
-const JO_TAB_META = {
-  safe_senders: {
-    desc: "E-mail from addresses or @domains on your Safe Senders List is never treated as junk.",
-    placeholder: "Enter email address or @domain (e.g. friend@example.com or @trusted.org):",
-  },
-  safe_recipients: {
-    desc: "E-mail sent to mailing lists or group addresses on your Safe Recipients List is never treated as junk.",
-    placeholder: "Enter mailing list or recipient address (e.g. list@rust-lang.org):",
-  },
-  blocked_senders: {
-    desc: "E-mail from addresses or @domains on your Blocked Senders List is always treated as junk.",
-    placeholder: "Enter email address or @domain to block (e.g. spam@bad.xyz or @bad.xyz):",
-  },
-  blocked_tlds: {
-    desc: "E-mail from sender domains ending in any of these Top-Level Domains is automatically treated as junk.",
-    placeholder: "Enter Top-Level Domain (e.g. .xyz, .top, .ru, .cn):",
-  },
-};
-
-async function renderJoTab() {
-  document.querySelectorAll(".jo-tab").forEach((t) => {
-    t.classList.toggle("active", t.dataset.joTab === joActiveTab);
-  });
-  const isOptions = joActiveTab === "options";
-  document.getElementById("jo-pane-options")?.classList.toggle("hidden", !isOptions);
-  document.getElementById("jo-pane-list")?.classList.toggle("hidden", isOptions);
-  if (isOptions || !joWorkingLists) return;
-
-  const meta = JO_TAB_META[joActiveTab];
-  document.getElementById("jo-list-desc").textContent = meta?.desc || "";
-  const needle = (document.getElementById("jo-list-search")?.value || "").trim().toLowerCase();
-  const res = await invoke("mutate_junk_options_list", {
-    req: { lists: joWorkingLists, tab: joActiveTab, action: "get" },
-  });
-  const all = res?.entries || [];
-  const filtered = needle ? all.filter((e) => e.toLowerCase().includes(needle)) : all;
-
-  const sel = document.getElementById("jo-list-select");
-  sel.innerHTML = "";
-  for (const entry of filtered) {
-    const opt = document.createElement("option");
-    opt.value = entry;
-    opt.textContent = entry;
-    sel.appendChild(opt);
-  }
-  document.getElementById("jo-list-count").textContent =
-    needle ? `Showing ${filtered.length} of ${all.length} entries` : `${all.length} entry(ies)`;
-}
-
-async function openJunkOptionsModal(initialTab = "options") {
-  try {
-    const bundle = await invoke("get_junk_options");
-    cachedJunkBundle = bundle;
-    joWorkingLists = JSON.parse(JSON.stringify(bundle.lists));
-    joActiveTab = initialTab;
-
-    const lvl = joWorkingLists.protection_level || "low";
-    document.querySelectorAll("input[name='jo-level']").forEach((r) => {
-      r.checked = r.value === lvl;
-    });
-    document.getElementById("jo-trust-contacts").checked = joWorkingLists.trust_contacts !== false;
-    document.getElementById("jo-auto-add-emailed").checked = Boolean(joWorkingLists.auto_add_emailed_to_safe);
-    document.getElementById("jo-perm-delete").checked = Boolean(joWorkingLists.permanently_delete_junk);
-    document.getElementById("jo-list-search").value = "";
-
-    renderJoTab();
-    resetModalPosition(elJunkOptionsModal);
-    elJunkOptionsModal.classList.remove("hidden");
-  } catch (e) {
-    log(`Failed opening Junk E-mail Options: ${e}`, "err");
-  }
-}
-
-function closeJunkOptionsModal() {
-  elJunkOptionsModal?.classList.add("hidden");
-}
-
-document.querySelectorAll(".jo-tab").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    joActiveTab = btn.dataset.joTab;
-    document.getElementById("jo-list-search").value = "";
-    renderJoTab();
-  });
-});
-document.getElementById("jo-list-search")?.addEventListener("input", () => renderJoTab());
-document.getElementById("btn-jo-add")?.addEventListener("click", async () => {
-  const meta = JO_TAB_META[joActiveTab];
-  const val = window.prompt(meta?.placeholder || "Enter value:");
-  if (!val || !val.trim() || !joWorkingLists) return;
-  const res = await invoke("mutate_junk_options_list", {
-    req: { lists: joWorkingLists, tab: joActiveTab, action: "add", value: val },
-  });
-  joWorkingLists = res.lists;
-  renderJoTab();
-});
-document.getElementById("btn-jo-remove")?.addEventListener("click", async () => {
-  const sel = document.getElementById("jo-list-select");
-  const chosen = Array.from(sel.selectedOptions).map((o) => o.value);
-  if (chosen.length === 0 || !joWorkingLists) return;
-  const res = await invoke("mutate_junk_options_list", {
-    req: { lists: joWorkingLists, tab: joActiveTab, action: "remove", values: chosen },
-  });
-  joWorkingLists = res.lists;
-  renderJoTab();
-});
-document.getElementById("btn-jo-import")?.addEventListener("click", async () => {
-  try {
-    const picked = await dialog.open({
-      multiple: false,
-      title: `Import Outlook .txt List (${joActiveTab})`,
-      filters: [{ name: "Text Files (*.txt)", extensions: ["txt"] }],
-    });
-    if (!picked) return;
-    const msg = await invoke("import_junk_list_txt", {
-      listKind: joActiveTab,
-      path: String(picked),
-    });
-    log(msg, "ok");
-    const bundle = await invoke("get_junk_options");
-    joWorkingLists = JSON.parse(JSON.stringify(bundle.lists));
-    renderJoTab();
-  } catch (e) {
-    log(`Import list failed: ${e}`, "err");
-  }
-});
-document.getElementById("btn-jo-export")?.addEventListener("click", async () => {
-  try {
-    const dest = await dialog.save({
-      title: `Export Outlook .txt List (${joActiveTab})`,
-      defaultPath: `${joActiveTab}.txt`,
-      filters: [{ name: "Text Files (*.txt)", extensions: ["txt"] }],
-    });
-    if (!dest) return;
-    // Save current edits first so exported file matches what the user sees
-    await saveWorkingJunkOptions(false);
-    const msg = await invoke("export_junk_list_txt", {
-      listKind: joActiveTab,
-      destPath: String(dest),
-    });
-    log(msg, "ok");
-  } catch (e) {
-    log(`Export list failed: ${e}`, "err");
-  }
-});
-
-async function saveWorkingJunkOptions(closeAfter = true) {
-  if (!joWorkingLists) return;
-  const checkedLevel = document.querySelector("input[name='jo-level']:checked")?.value || "low";
-  joWorkingLists.protection_level = checkedLevel;
-  joWorkingLists.trust_contacts = document.getElementById("jo-trust-contacts").checked;
-  joWorkingLists.auto_add_emailed_to_safe = document.getElementById("jo-auto-add-emailed").checked;
-  joWorkingLists.permanently_delete_junk = document.getElementById("jo-perm-delete").checked;
-  try {
-    const msg = await invoke("save_junk_options", { lists: joWorkingLists });
-    log(msg, "ok");
-    if (closeAfter) closeJunkOptionsModal();
-    await refreshAccountsView();
-    if (!document.getElementById("bs-security").classList.contains("hidden")) {
-      await refreshJunkSecurityView();
-    }
-    if (activeStoreId && activeFolderNid !== null) {
-      await maybeRunAutoSpamCheck(activeStoreId, activeFolderNid, activeFolderName, true);
-    }
-  } catch (e) {
-    log(`Failed saving Junk E-mail Options: ${e}`, "err");
-  }
-}
-
-document.getElementById("btn-jo-save")?.addEventListener("click", () => saveWorkingJunkOptions(true));
-document.getElementById("btn-jo-cancel")?.addEventListener("click", closeJunkOptionsModal);
-document.getElementById("btn-jo-x")?.addEventListener("click", closeJunkOptionsModal);
-elJunkOptionsModal?.addEventListener("click", (e) => {
-  if (e.target === elJunkOptionsModal) closeJunkOptionsModal();
-});
-
-// ---- CLEAN JUNK NOW PREVIEW MODAL ----
-function renderCleanJunkList() {
-  const box = document.getElementById("cj-list");
-  box.innerHTML = "";
-  document.getElementById("cj-selected-count").textContent =
-    `${cjSelectedNids.size} of ${cjPreviewItems.length} selected`;
-  document.getElementById("btn-cj-run").disabled = cjSelectedNids.size === 0;
-  if (cjPreviewItems.length === 0) {
-    box.innerHTML = `<div class="empty-state" style="padding:18px;">No messages in Junk Email matched the Junk Cleaner rules.</div>`;
-    return;
-  }
-  for (const item of cjPreviewItems) {
-    const row = document.createElement("label");
-    row.className = "cj-row";
-    const cb = document.createElement("input");
-    cb.type = "checkbox";
-    cb.checked = cjSelectedNids.has(item.nid);
-    cb.addEventListener("change", () => {
-      if (cb.checked) cjSelectedNids.add(item.nid);
-      else cjSelectedNids.delete(item.nid);
-      document.getElementById("cj-selected-count").textContent =
-        `${cjSelectedNids.size} of ${cjPreviewItems.length} selected`;
-      document.getElementById("btn-cj-run").disabled = cjSelectedNids.size === 0;
-    });
-    const meta = document.createElement("div");
-    meta.style.flex = "1";
-    meta.style.minWidth = "0";
-    const top = document.createElement("div");
-    top.style.fontWeight = "600";
-    top.textContent = `${item.sender || "(Unknown)"} — ${item.subject || "(No subject)"}`;
-    const sub = document.createElement("div");
-    sub.style.fontSize = "11.5px";
-    sub.style.color = "var(--text-muted)";
-    sub.textContent = `${item.reason}${item.received_iso ? ` · ${formatReaderDate(item.received_iso)}` : ""}`;
-    meta.appendChild(top);
-    meta.appendChild(sub);
-    row.appendChild(cb);
-    row.appendChild(meta);
-    box.appendChild(row);
-  }
-}
-
-async function openCleanJunkModal(storeId = null) {
-  const sid = storeId || activeStoreId;
-  if (!sid) {
-    log("Open or sign in to a mailbox first.", "warn");
-    return;
-  }
-  cjPreviewStoreId = sid;
-  cjPreviewItems = [];
-  cjSelectedNids.clear();
-  document.getElementById("cj-title").textContent = "Clean Junk Now";
-  document.getElementById("cj-subtitle").textContent = "Scanning Junk Email folder…";
-  document.getElementById("cj-list").innerHTML = `<div class="empty-state" style="padding:18px;">Scanning…</div>`;
-  document.getElementById("btn-cj-run").disabled = true;
-  resetModalPosition(elCleanJunkModal);
-  elCleanJunkModal.classList.remove("hidden");
-
-  try {
-    const res = await invoke("preview_clean_junk", { storeId: sid });
-    cjPreviewStoreId = res.store_id;
-    cjPreviewItems = res.items || [];
-    for (const it of cjPreviewItems) cjSelectedNids.add(it.nid);
-    document.getElementById("cj-title").textContent = `Clean Junk Now — ${res.store_name}`;
-    document.getElementById("cj-subtitle").textContent =
-      `Scanned ${res.scanned} item(s) in Junk Email; ${cjPreviewItems.length} matched Junk Cleaner rules.`;
-    renderCleanJunkList();
-  } catch (e) {
-    document.getElementById("cj-subtitle").textContent = String(e);
-    document.getElementById("cj-list").innerHTML = `<div class="empty-state" style="padding:18px;">${String(e)}</div>`;
-  }
-}
-
-function closeCleanJunkModal() {
-  elCleanJunkModal?.classList.add("hidden");
-}
-
-document.getElementById("btn-cj-all")?.addEventListener("click", () => {
-  for (const it of cjPreviewItems) cjSelectedNids.add(it.nid);
-  renderCleanJunkList();
-});
-document.getElementById("btn-cj-none")?.addEventListener("click", () => {
-  cjSelectedNids.clear();
-  renderCleanJunkList();
-});
-document.getElementById("btn-cj-cancel")?.addEventListener("click", closeCleanJunkModal);
-document.getElementById("btn-cj-x")?.addEventListener("click", closeCleanJunkModal);
-elCleanJunkModal?.addEventListener("click", (e) => {
-  if (e.target === elCleanJunkModal) closeCleanJunkModal();
-});
-document.getElementById("btn-cj-run")?.addEventListener("click", async () => {
-  const nids = Array.from(cjSelectedNids);
-  if (!cjPreviewStoreId || nids.length === 0) return;
-  try {
-    const res = await invoke("execute_clean_junk", {
-      storeId: cjPreviewStoreId,
-      msgNids: nids,
-    });
-    log(res.message, res.ok ? "ok" : "warn");
-    closeCleanJunkModal();
-    await refreshStoresAndMessages();
-    if (!document.getElementById("bs-security").classList.contains("hidden")) {
-      await refreshJunkCleanerLog();
-    }
-  } catch (e) {
-    log(`Clean Junk failed: ${e}`, "err");
-  }
-});
-
-// ---- BACKSTAGE: JUNK CLEANER, 19 RULES (JUNK vs INBOX), KEYWORDS & LOG ----
-const RULE_ID_TO_FIELD = {
-  HighImportance: "delete_high_importance",
-  MissingTo: "delete_missing_to",
-  OnBehalfOf: "delete_on_behalf_of",
-  Flagged: "delete_flagged",
-  WithBcc: "delete_with_bcc",
-  NotToMe: "delete_not_to_me",
-  Unauthenticated: "delete_unauthenticated",
-  FakeSenderAddress: "delete_fake_sender_address",
-  Impersonation: "delete_impersonation",
-  HiddenText: "delete_hidden_text",
-  Invitations: "delete_invitations",
-  Crowd: "delete_crowd",
-  ForeignScript: "delete_foreign_script",
-  UsernameInSubject: "delete_username_in_subject",
-  EmojiSubject: "delete_emoji_subject",
-  Bulk: "delete_bulk",
-  FreeMail: "delete_free_mail",
-  RandomCode: "delete_random_code",
-  RandomMailer: "delete_random_mailer",
-};
-
-let jcRulesTab = "junk"; // "junk" | "inbox"
-let jcWorkingCleaner = null;
-
-function renderRulesGridForCurrentTab() {
-  const rulesBox = document.getElementById("jc-rules-grid");
-  if (!rulesBox || !cachedJunkBundle || !jcWorkingCleaner) return;
-  const activeSet = jcRulesTab === "inbox" ? jcWorkingCleaner.inbox_rules : jcWorkingCleaner.junk_rules;
-  document.getElementById("btn-rules-tab-junk")?.classList.toggle("btn-primary", jcRulesTab === "junk");
-  document.getElementById("btn-rules-tab-inbox")?.classList.toggle("btn-primary", jcRulesTab === "inbox");
-  const descEl = document.getElementById("jc-rules-tab-desc");
-  if (descEl) {
-    descEl.textContent =
-      jcRulesTab === "inbox"
-        ? "Rules applied to your Inbox (Automatic Inbox Spam Check). Separate from Junk Cleaner so rules like Flagged or Not addressed to you suit Junk Email without cluttering your Inbox."
-        : "Rules applied to your Junk Email folder (Clean Junk Now, Junk Email marks, and automatic cleaning). Any checked rule matches immediately.";
-  }
-  document.getElementById("jc-crowd-size").value = String(activeSet.crowd_size || 10);
-  document.getElementById("jc-bulk-level").value = String(activeSet.bulk_level || 5);
-
-  rulesBox.innerHTML = "";
-  for (const r of cachedJunkBundle.rule_catalog || []) {
-    const field = RULE_ID_TO_FIELD[r.id];
-    const lbl = document.createElement("label");
-    lbl.className = "jc-rule-item";
-    const cb = document.createElement("input");
-    cb.type = "checkbox";
-    cb.dataset.ruleId = r.id;
-    cb.checked = Boolean(field && activeSet[field]);
-    cb.addEventListener("change", () => {
-      if (field) activeSet[field] = cb.checked;
-    });
-    const meta = document.createElement("div");
-    meta.className = "jc-rule-meta";
-    const title = document.createElement("div");
-    title.className = "jc-rule-title";
-    title.textContent = `${r.name}`;
-    const desc = document.createElement("div");
-    desc.className = "jc-rule-desc";
-    desc.textContent = `[${r.category}] ${r.description}`;
-    meta.appendChild(title);
-    meta.appendChild(desc);
-    lbl.appendChild(cb);
-    lbl.appendChild(meta);
-    rulesBox.appendChild(lbl);
-  }
-}
-
-function captureCurrentRuleNumericInputs() {
-  if (!jcWorkingCleaner) return;
-  const activeSet = jcRulesTab === "inbox" ? jcWorkingCleaner.inbox_rules : jcWorkingCleaner.junk_rules;
-  activeSet.crowd_size = Math.max(2, Math.min(100, Number(document.getElementById("jc-crowd-size")?.value) || 10));
-  activeSet.bulk_level = Math.max(1, Math.min(9, Number(document.getElementById("jc-bulk-level")?.value) || 5));
-}
-
-function renderKeywordsEditor() {
-  const listEl = document.getElementById("jk-list");
-  const commaEl = document.getElementById("jk-comma-input");
-  if (!listEl || !jkWorkingKeywords) return;
-  const kws = jkWorkingKeywords.keywords || [];
-  if (commaEl) {
-    commaEl.value = kws.map((k) => k.phrase).join(", ");
-  }
-  listEl.innerHTML = "";
-  if (kws.length === 0) {
-    listEl.innerHTML = `<div class="empty-state" style="padding:12px;">No From-line junk keywords configured yet. Type comma-separated keywords above or click <strong>Import Original OpenOutlook Rules &amp; Keywords</strong>.</div>`;
-    return;
-  }
-  kws.forEach((kw, idx) => {
-    const row = document.createElement("div");
-    row.className = "jk-row";
-    const phrase = document.createElement("span");
-    phrase.textContent = kw.phrase;
-    const btnDel = document.createElement("button");
-    btnDel.type = "button";
-    btnDel.className = "btn btn-small";
-    btnDel.textContent = "Remove";
-    btnDel.addEventListener("click", () => {
-      jkWorkingKeywords.keywords.splice(idx, 1);
-      renderKeywordsEditor();
-    });
-    row.appendChild(phrase);
-    row.appendChild(btnDel);
-    listEl.appendChild(row);
-  });
-}
-
-async function refreshJunkCleanerLog() {
-  const box = document.getElementById("jc-log-box");
-  if (!box) return;
-  try {
-    const lines = await invoke("get_junk_cleaner_log");
-    box.innerHTML = "";
-    if (!lines || lines.length === 0) {
-      box.innerHTML = `<div class="log-line info">No Junk Cleaner actions logged yet.</div>`;
-      return;
-    }
-    for (const line of lines) {
-      const div = document.createElement("div");
-      div.className = "log-line info";
-      div.textContent = line;
-      box.appendChild(div);
-    }
-  } catch (_) {}
-}
-
-async function refreshJunkSecurityView() {
-  try {
-    const bundle = await invoke("get_junk_options");
-    cachedJunkBundle = bundle;
-    jkWorkingKeywords = JSON.parse(JSON.stringify(bundle.keywords));
-    jcWorkingCleaner = JSON.parse(JSON.stringify(bundle.cleaner));
-    const cfg = jcWorkingCleaner;
-
-    document.getElementById("jc-enabled").checked = Boolean(cfg.enabled);
-    document.getElementById("jc-inbox-check").checked = Boolean(cfg.inbox_spam_check_enabled);
-    document.getElementById("jc-inbox-use-kw").checked = cfg.inbox_use_keywords !== false;
-    document.getElementById("jc-auto-enforce").checked = Boolean(cfg.auto_enforce_lists_enabled);
-    document.getElementById("jc-auto-clean").checked = Boolean(cfg.auto_clean_junk_enabled);
-    document.getElementById("jc-interval-mins").value = String(cfg.auto_clean_interval_mins || 15);
-    document.getElementById("jk-path-label").textContent = `File: ${bundle.keywords_path}`;
-
-    // Per-account toggles
-    const acctsBox = document.getElementById("jc-accounts-list");
-    acctsBox.innerHTML = "";
-    const disabledAccts = new Set(cfg.disabled_account_ids || []);
-    if (connectedAccounts.length === 0) {
-      acctsBox.innerHTML = `<span style="font-size:12px;color:var(--text-muted);">No cloud accounts connected yet.</span>`;
-    } else {
-      for (const acct of connectedAccounts) {
-        const lbl = document.createElement("label");
-        lbl.className = "jc-check";
-        lbl.style.marginRight = "14px";
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.dataset.jcAcctId = acct.id;
-        cb.checked = !disabledAccts.has(acct.id);
-        lbl.appendChild(cb);
-        lbl.appendChild(document.createTextNode(acct.email));
-        acctsBox.appendChild(lbl);
-      }
-    }
-
-    renderRulesGridForCurrentTab();
-    renderKeywordsEditor();
-    await refreshJunkCleanerLog();
-  } catch (e) {
-    log(`Failed loading Junk Cleaner settings: ${e}`, "err");
-  }
-}
-
-async function saveCleanerAndRulesFromUi() {
-  if (!jcWorkingCleaner) return;
-  captureCurrentRuleNumericInputs();
-  const disabledAccts = [];
-  document.querySelectorAll("#jc-accounts-list input[data-jc-acct-id]").forEach((cb) => {
-    if (!cb.checked) disabledAccts.push(cb.dataset.jcAcctId);
-  });
-  const config = {
-    ...jcWorkingCleaner,
-    enabled: document.getElementById("jc-enabled").checked,
-    inbox_spam_check_enabled: document.getElementById("jc-inbox-check").checked,
-    inbox_use_keywords: document.getElementById("jc-inbox-use-kw").checked,
-    auto_enforce_lists_enabled: document.getElementById("jc-auto-enforce").checked,
-    auto_clean_junk_enabled: document.getElementById("jc-auto-clean").checked,
-    auto_clean_interval_mins: Number(document.getElementById("jc-interval-mins").value) || 15,
-    disabled_account_ids: disabledAccts,
-  };
-  try {
-    const saved = await invoke("save_junk_cleaner_config", { config });
-    jcWorkingCleaner = JSON.parse(JSON.stringify(saved));
-    if (cachedJunkBundle) cachedJunkBundle.cleaner = saved;
-    log("Saved Junk Cleaner & 19-rule settings.", "ok");
-  } catch (e) {
-    log(`Save cleaner settings failed: ${e}`, "err");
-  }
-}
-
-document.getElementById("btn-rules-tab-junk")?.addEventListener("click", () => {
-  captureCurrentRuleNumericInputs();
-  jcRulesTab = "junk";
-  renderRulesGridForCurrentTab();
-});
-document.getElementById("btn-rules-tab-inbox")?.addEventListener("click", () => {
-  captureCurrentRuleNumericInputs();
-  jcRulesTab = "inbox";
-  renderRulesGridForCurrentTab();
-});
-document.getElementById("btn-clean-junk-now")?.addEventListener("click", () => {
-  closeBackstage();
-  openCleanJunkModal(activeStoreId);
-});
-document.getElementById("btn-open-junk-options")?.addEventListener("click", () => openJunkOptionsModal("options"));
-document.getElementById("btn-import-orig-oo")?.addEventListener("click", async () => {
-  try {
-    const msg = await invoke("import_original_openoutlook_junk");
-    log(msg, "ok");
-    await refreshJunkSecurityView();
-    await refreshAccountsView();
-  } catch (e) {
-    log(`Original OpenOutlook import failed: ${e}`, "err");
-  }
-});
-document.getElementById("btn-save-cleaner-cfg")?.addEventListener("click", saveCleanerAndRulesFromUi);
-document.getElementById("btn-save-rules")?.addEventListener("click", saveCleanerAndRulesFromUi);
-document.getElementById("btn-rules-all-on")?.addEventListener("click", () => {
-  if (!jcWorkingCleaner) return;
-  const activeSet = jcRulesTab === "inbox" ? jcWorkingCleaner.inbox_rules : jcWorkingCleaner.junk_rules;
-  for (const field of Object.values(RULE_ID_TO_FIELD)) {
-    activeSet[field] = true;
-  }
-  renderRulesGridForCurrentTab();
-});
-document.getElementById("btn-rules-defaults")?.addEventListener("click", () => {
-  if (!jcWorkingCleaner || !cachedJunkBundle) return;
-  const activeSet = jcRulesTab === "inbox" ? jcWorkingCleaner.inbox_rules : jcWorkingCleaner.junk_rules;
-  for (const r of cachedJunkBundle.rule_catalog || []) {
-    const field = RULE_ID_TO_FIELD[r.id];
-    if (field) activeSet[field] = jcRulesTab === "inbox" ? Boolean(r.default_inbox_on) : Boolean(r.default_junk_on);
-  }
-  activeSet.crowd_size = 10;
-  activeSet.bulk_level = 5;
-  renderRulesGridForCurrentTab();
-});
-document.getElementById("btn-jk-add")?.addEventListener("click", () => {
-  const phrase = document.getElementById("jk-new-phrase").value.trim().toLowerCase();
-  if (!phrase || !jkWorkingKeywords) return;
-  const existing = (jkWorkingKeywords.keywords || []).find((k) => k.phrase.toLowerCase() === phrase);
-  if (!existing) jkWorkingKeywords.keywords.push({ phrase, weight: 100 });
-  document.getElementById("jk-new-phrase").value = "";
-  renderKeywordsEditor();
-});
-document.getElementById("btn-jk-save")?.addEventListener("click", async () => {
-  if (!jkWorkingKeywords) return;
-  const commaText = document.getElementById("jk-comma-input")?.value || "";
-  const seen = new Set();
-  const parsed = [];
-  for (const rawPart of commaText.split(/[,\n\r;]+/)) {
-    const p = rawPart.trim().toLowerCase();
-    if (p && !seen.has(p)) {
-      seen.add(p);
-      parsed.push({ phrase: p, weight: 100 });
-    }
-  }
-  jkWorkingKeywords.keywords = parsed;
-  try {
-    const msg = await invoke("save_junk_keywords", { keywords: jkWorkingKeywords });
-    log(msg, "ok");
-    renderKeywordsEditor();
-    await refreshAccountsView();
-  } catch (e) {
-    log(`Save keywords failed: ${e}`, "err");
-  }
-});
-document.getElementById("btn-jk-reload")?.addEventListener("click", refreshJunkSecurityView);
-document.getElementById("btn-jk-open-file")?.addEventListener("click", async () => {
-  try {
-    const msg = await invoke("open_junk_keywords_file");
-    log(msg, "ok");
-  } catch (e) {
-    log(`Open keywords file failed: ${e}`, "err");
-  }
-});
-document.getElementById("btn-jk-import-legacy")?.addEventListener("click", async () => {
-  try {
-    const picked = await dialog.open({
-      multiple: false,
-      title: "Import OutlookJunkCleaner config.json / junk-keywords.json / junk-cleaner.json",
-      filters: [{ name: "JSON Config (*.json)", extensions: ["json"] }],
-    });
-    if (!picked) return;
-    const msg = await invoke("import_legacy_cleaner_config", { path: String(picked) });
-    log(msg, "ok");
-    await refreshJunkSecurityView();
-    await refreshAccountsView();
-  } catch (e) {
-    log(`Legacy import failed: ${e}`, "err");
-  }
-});
-document.getElementById("btn-jc-refresh-log")?.addEventListener("click", refreshJunkCleanerLog);
-
-// ==================== CLASSIC OUTLOOK BACKSTAGE CONTROLLERS ====================
-function getSelectedBackstageAccount() {
-  const sel = document.getElementById("bs-account-select");
-  const chosenId = sel?.value;
-  return (
-    connectedAccounts.find((a) => a.id === chosenId) ||
-    connectedAccounts.find((a) => a.id === getActiveStore()?.account_id) ||
-    connectedAccounts[0] ||
-    null
-  );
-}
-
-function updateBackstageSelectedAccountDisplay() {
-  const acct = getSelectedBackstageAccount();
-  const initialsEl = document.getElementById("bs-profile-initials");
-  const labelEl = document.getElementById("bs-profile-label");
-  const webBtn = document.getElementById("bs-weblink-btn");
-  if (acct) {
-    if (initialsEl) {
-      initialsEl.textContent = initialsFrom(acct.display_name, acct.email);
-      initialsEl.style.background = avatarColor(acct.email);
-    }
-    if (labelEl) labelEl.textContent = acct.display_name || acct.email;
-    if (webBtn) {
-      const isGoogle = String(acct.provider || "").toLowerCase() === "google";
-      webBtn.textContent = isGoogle ? "https://mail.google.com/" : "https://outlook.live.com/owa/";
-    }
-  } else {
-    if (initialsEl) initialsEl.textContent = "O";
-    if (labelEl) labelEl.textContent = "No account connected";
-    if (webBtn) webBtn.textContent = "https://outlook.live.com/owa/";
-  }
-}
-
-function refreshBackstageInfoHeader() {
-  const sel = document.getElementById("bs-account-select");
-  if (sel) {
-    const prev = sel.value;
-    sel.innerHTML = "";
-    if (connectedAccounts.length === 0) {
-      const opt = document.createElement("option");
-      opt.value = "";
-      opt.textContent = "No cloud account signed in — click + Add Account";
-      sel.appendChild(opt);
-    } else {
-      for (const acct of connectedAccounts) {
-        const opt = document.createElement("option");
-        opt.value = acct.id;
-        const kind =
-          String(acct.provider || "").toLowerCase() === "google"
-            ? "Gmail / Google"
-            : "Microsoft Exchange / Outlook.com";
-        opt.textContent = `${acct.email}  (${kind})`;
-        sel.appendChild(opt);
-      }
-      if (prev && connectedAccounts.some((a) => a.id === prev)) {
-        sel.value = prev;
-      } else if (getActiveStore()?.account_id) {
-        sel.value = getActiveStore().account_id;
-      }
-    }
-  }
-  updateBackstageSelectedAccountDisplay();
-
-  const summaryEl = document.getElementById("bs-mailbox-storage-summary");
-  if (summaryEl) {
-    const acctCount = mountedStores.filter((s) => s.kind === "account").length;
-    const pstCount = mountedStores.filter((s) => s.kind === "pst").length;
-    summaryEl.textContent =
-      `Mounted stores: ${acctCount} cloud mailbox(es) and ${pstCount} local PST archive(s). Manage data files or open read-only PST/OST files.`;
-  }
-
-  // If no accounts are signed in yet, show the Add Account drawer automatically
-  const drawer = document.getElementById("bs-manage-accounts-drawer");
-  if (drawer && connectedAccounts.length === 0) {
-    drawer.classList.remove("hidden");
-  }
-}
-
-function refreshBackstageMessagePages() {
-  const hasMsg = activeMsgNid !== null && Boolean(activeRenderedMsg);
-  const subj = activeRenderedMsg?.subject || "(No subject)";
-
-  // Save As
-  const saveSummary = document.getElementById("bs-saveas-summary");
-  const btnSaveEml = document.getElementById("bs-btn-save-eml");
-  if (saveSummary) {
-    saveSummary.textContent = hasMsg
-      ? `Selected message: "${subj}". Export it as a standard RFC 2822 .eml file.`
-      : "Select a message in Mail first to export it as an .eml file.";
-  }
-  if (btnSaveEml) btnSaveEml.disabled = !hasMsg;
-
-  // Save Attachments
-  const attSummary = document.getElementById("bs-atts-summary");
-  const attList = document.getElementById("bs-atts-list");
-  if (attList) {
-    attList.innerHTML = "";
-    const visibleAtts = hasMsg ? (activeRenderedMsg.attachments || []).filter((a) => !a.hidden) : [];
-    if (!hasMsg) {
-      if (attSummary) attSummary.textContent = "Select a message in Mail first to view and save its attachments.";
-    } else if (visibleAtts.length === 0) {
-      if (attSummary) attSummary.textContent = `"${subj}" has no file attachments.`;
-    } else {
-      if (attSummary) attSummary.textContent = `${visibleAtts.length} attachment(s) on "${subj}":`;
-      for (const att of visibleAtts) {
-        const row = document.createElement("div");
-        row.className = "bs-row";
-        row.style.marginBottom = "0";
-        const bSave = document.createElement("button");
-        bSave.type = "button";
-        bSave.className = "bs-action-btn";
-        bSave.textContent = `📎 Save "${att.filename}" (${formatBytes(att.size) || "file"})…`;
-        bSave.addEventListener("click", () => saveAttachmentAs(activeMsgStoreId, activeMsgNid, att));
-        const bOpen = document.createElement("button");
-        bOpen.type = "button";
-        bOpen.className = "btn btn-small";
-        bOpen.textContent = "Open";
-        bOpen.addEventListener("click", () => openAttachmentFile(activeMsgStoreId, activeMsgNid, att));
-        row.appendChild(bSave);
-        row.appendChild(bOpen);
-        attList.appendChild(row);
-      }
-    }
-  }
-
-  // Print
-  const printSummary = document.getElementById("bs-print-summary");
-  const btnPopout = document.getElementById("bs-btn-print-popout");
-  if (printSummary) {
-    printSummary.textContent = hasMsg
-      ? `Selected message: "${subj}". Open in a standalone window or print.`
-      : "Select a message in Mail first to open or print it.";
-  }
-  if (btnPopout) btnPopout.disabled = !hasMsg;
-}
-
-function refreshOfficeAccountPage() {
-  const usersEl = document.getElementById("bs-office-users");
-  if (usersEl) {
-    usersEl.innerHTML = "";
-    if (connectedAccounts.length === 0) {
-      usersEl.innerHTML = `<div style="font-size:12.5px;color:var(--text-muted);">No cloud accounts signed in.</div>`;
-    } else {
-      for (const acct of connectedAccounts) {
-        const div = document.createElement("div");
-        div.style.display = "flex";
-        div.style.alignItems = "center";
-        div.style.gap = "10px";
-        div.style.marginBottom = "8px";
-        const av = document.createElement("div");
-        av.className = "sender-avatar";
-        av.style.width = "30px";
-        av.style.height = "30px";
-        av.style.fontSize = "12px";
-        av.style.background = avatarColor(acct.email);
-        av.textContent = initialsFrom(acct.display_name, acct.email);
-        const info = document.createElement("div");
-        const nm = document.createElement("div");
-        nm.style.fontWeight = "600";
-        nm.style.fontSize = "13px";
-        nm.textContent = acct.display_name || acct.email;
-        const em = document.createElement("div");
-        em.style.fontSize = "12px";
-        em.style.color = "var(--text-secondary)";
-        em.textContent = `${acct.email} (${acct.provider})`;
-        info.appendChild(nm);
-        info.appendChild(em);
-        div.appendChild(av);
-        div.appendChild(info);
-        usersEl.appendChild(div);
-      }
-    }
-  }
-
-  const themeSel = document.getElementById("bs-theme-select");
-  if (themeSel) themeSel.value = uiTheme;
-
-  if (cachedEnvInfo) {
-    const verEl = document.getElementById("bs-office-ver-line");
-    const detEl = document.getElementById("bs-office-details");
-    if (verEl) {
-      verEl.textContent = `Version ${cachedEnvInfo.app_version} (Rev ${cachedEnvInfo.build_revision})`;
-    }
-    if (detEl) {
-      detEl.textContent =
-        `Built ${cachedEnvInfo.build_timestamp || "—"} · openpst-rs ${cachedEnvInfo.openpst_version} (Rust engine) · ${cachedEnvInfo.os}/${cachedEnvInfo.arch} (${cachedEnvInfo.xdg_session_type || "native"})`;
-    }
-  }
-}
-
-document.getElementById("bs-account-select")?.addEventListener("change", updateBackstageSelectedAccountDisplay);
-document.getElementById("bs-btn-add-account-toggle")?.addEventListener("click", () => {
-  const drawer = document.getElementById("bs-manage-accounts-drawer");
-  if (drawer) drawer.classList.toggle("hidden");
-});
-document.getElementById("bs-btn-info-datafiles")?.addEventListener("click", () => {
-  closeBackstage();
-  openAccountSettingsModal("datafiles");
-});
-document.getElementById("bs-tile-account-settings")?.addEventListener("click", (e) => {
-  e.stopPropagation();
-  const acct = getSelectedBackstageAccount();
-  openPopupMenu(e.currentTarget, [
-    {
-      label: "Account Settings… (Email, Data Files, Junk & Inbox Cleaner)",
-      onClick: () => {
-        closeBackstage();
-        openAccountSettingsModal("email");
-      },
-    },
-    {
-      label: "Data Files…",
-      onClick: () => {
-        closeBackstage();
-        openAccountSettingsModal("datafiles");
-      },
-    },
-    {
-      label: acct ? `Sync ${acct.email} Now` : "Sync All Accounts",
-      onClick: () => {
-        closeBackstage();
-        triggerAccountSync(acct ? acct.id : null);
-      },
-    },
-    { sep: true },
-    {
-      label: "Manage OAuth Credentials & Sign In…",
-      onClick: () => document.getElementById("bs-manage-accounts-drawer")?.classList.remove("hidden"),
-    },
-  ]);
-});
-document.getElementById("bs-weblink-btn")?.addEventListener("click", () => {
-  const url = document.getElementById("bs-weblink-btn")?.textContent?.trim();
-  if (url) invoke("open_external_url", { url }).catch((e) => log(`Open link failed: ${e}`, "err"));
-});
-document.getElementById("bs-tile-junk-rules")?.addEventListener("click", () => switchBackstageSection("security"));
-document.getElementById("bs-info-clean-junk")?.addEventListener("click", () => {
-  closeBackstage();
-  openCleanJunkModal(activeStoreId);
-});
-document.getElementById("bs-info-junk-opts")?.addEventListener("click", () => openJunkOptionsModal("options"));
-document.getElementById("bs-tile-tools")?.addEventListener("click", () => switchBackstageSection("open"));
-document.getElementById("bs-tile-check-repair")?.addEventListener("click", () => {
-  closeBackstage();
-  runVerifyPst(activeStoreId);
-});
-document.getElementById("bs-open-btn-import-oo")?.addEventListener("click", async () => {
-  try {
-    const msg = await invoke("import_original_openoutlook_junk");
-    log(msg, "ok");
-    await refreshAccountsView();
-  } catch (e) {
-    log(`Import failed: ${e}`, "err");
-  }
-});
-document.getElementById("bs-btn-save-eml")?.addEventListener("click", () => {
-  exportMessageAsEml(activeMsgStoreId, activeMsgNid, activeRenderedMsg?.subject);
-});
-document.getElementById("bs-btn-print-popout")?.addEventListener("click", () => {
-  closeBackstage();
-  if (activeMsgNid !== null) openMessagePopout(activeMsgStoreId, activeMsgNid);
-});
-document.getElementById("bs-btn-print-now")?.addEventListener("click", () => {
-  closeBackstage();
-  window.print();
-});
-document.getElementById("bs-theme-select")?.addEventListener("change", (e) => {
-  applyTheme(e.target.value);
-});
-document.getElementById("bs-office-about-btn")?.addEventListener("click", () => {
-  closeBackstage();
-  openAboutModal();
-});
-document.getElementById("bs-office-diag-btn")?.addEventListener("click", () => switchBackstageSection("diagnostics"));
-
-// ==================== 4-TAB ACCOUNT SETTINGS & DATA FILES MODAL ====================
-const elAccountSettingsModal = document.getElementById("account-settings-modal");
-const elDataFileSettingsModal = document.getElementById("datafile-settings-modal");
-
-let asActiveTab = "email"; // "email" | "datafiles" | "junk" | "inbox"
-let asSelectedAccountId = null;
-let asSelectedStoreId = null;
-let asDefaultAccountId = null;
-let asDataFiles = [];
-let asCleanerDraft = null;
-let dfsCurrentRow = null;
-
-function accountTypeDisplay(provider) {
-  const p = String(provider || "").toLowerCase();
-  if (p === "google") return "Gmail (send and receive)";
-  if (p === "microsoft") return "Outlook.com / Hotmail (mail and calendar)";
-  return "Local Outlook Data File (.pst)";
-}
-
-function updateAsEmailToolbar() {
-  const idx = connectedAccounts.findIndex((a) => a.id === asSelectedAccountId);
-  const hasSel = idx >= 0;
-  const isDefault = hasSel && asSelectedAccountId === asDefaultAccountId;
-  document.getElementById("as-email-repair").disabled = !hasSel;
-  document.getElementById("as-email-change").disabled = !hasSel;
-  document.getElementById("as-email-default").disabled = !hasSel || isDefault;
-  document.getElementById("as-email-remove").disabled = !hasSel;
-  document.getElementById("as-email-up").disabled = !hasSel || idx <= 0;
-  document.getElementById("as-email-down").disabled = !hasSel || idx >= connectedAccounts.length - 1;
-}
-
-function renderAsEmailTable() {
-  const tbody = document.querySelector("#as-email-table tbody");
-  if (!tbody) return;
-  tbody.innerHTML = "";
-  if (connectedAccounts.length === 0) {
-    const tr = document.createElement("tr");
-    const td = document.createElement("td");
-    td.colSpan = 3;
-    td.style.color = "var(--text-muted)";
-    td.style.textAlign = "center";
-    td.style.padding = "26px";
-    td.textContent = "No email accounts connected yet. Click New… above to sign in with Microsoft or Google.";
-    tr.appendChild(td);
-    tbody.appendChild(tr);
-    asSelectedAccountId = null;
-    updateAsEmailToolbar();
-    return;
-  }
-  if (!asSelectedAccountId || !connectedAccounts.some((a) => a.id === asSelectedAccountId)) {
-    asSelectedAccountId = connectedAccounts[0].id;
-  }
-  for (const acct of connectedAccounts) {
-    const tr = document.createElement("tr");
-    const isDef = acct.id === asDefaultAccountId;
-    if (acct.id === asSelectedAccountId) tr.classList.add("selected");
-    const tdName = document.createElement("td");
-    const wrap = document.createElement("div");
-    wrap.className = "as-name-cell";
-    const chk = document.createElement("span");
-    chk.className = "as-default-check";
-    chk.textContent = isDef ? "✓" : "";
-    const nm = document.createElement("span");
-    nm.textContent = acct.email;
-    if (isDef) nm.style.fontWeight = "600";
-    wrap.appendChild(chk);
-    wrap.appendChild(nm);
-    tdName.appendChild(wrap);
-
-    const tdType = document.createElement("td");
-    tdType.style.color = "var(--text-secondary)";
-    tdType.textContent = accountTypeDisplay(acct.provider);
-
-    const tdWin = document.createElement("td");
-    const sel = document.createElement("select");
-    sel.className = "as-window-select";
-    sel.title = "How much mail this computer keeps a copy of";
-    const cur = Number(acct.sync_months ?? 12);
-    const opts = [[1, "1 month"], [3, "3 months"], [6, "6 months"], [12, "12 months"], [24, "24 months"], [0, "All"]];
-    if (!opts.some(([m]) => m === cur)) opts.push([cur, `${cur} months`]);
-    for (const [m, label] of opts) {
-      const o = document.createElement("option");
-      o.value = String(m);
-      o.textContent = label;
-      o.selected = m === cur;
-      sel.appendChild(o);
-    }
-    sel.addEventListener("click", (e) => e.stopPropagation());
-    sel.addEventListener("change", async () => {
-      const months = Number(sel.value);
-      const shrinks = months !== 0 && (cur === 0 || months < cur);
-      if (shrinks) {
-        if (!window.confirm(`Keep only the last ${months} month(s) of '${acct.email}' on this computer? Older messages are removed from this computer (they stay in the online mailbox).`)) {
-          sel.value = String(cur);
-          return;
-        }
-      }
-      try {
-        const msg = await invoke("set_account_sync_window", { accountId: acct.id, months });
-        log(msg, "ok");
-        await refreshAccountSettingsModalData();
-        triggerAccountSync(acct.id);
-      } catch (e) {
-        log(`Changing the offline window failed: ${e}`, "err");
-        sel.value = String(cur);
-      }
-    });
-    tdWin.appendChild(sel);
-
-    tr.appendChild(tdName);
-    tr.appendChild(tdType);
-    tr.appendChild(tdWin);
-    tr.addEventListener("click", () => {
-      asSelectedAccountId = acct.id;
-      renderAsEmailTable();
-    });
-    tbody.appendChild(tr);
-  }
-  updateAsEmailToolbar();
-}
-
-function updateAsDataFilesToolbar() {
-  const row = asDataFiles.find((r) => r.store_id === asSelectedStoreId) || null;
-  const hasSel = Boolean(row);
-  document.getElementById("as-df-settings").disabled = !hasSel;
-  document.getElementById("as-df-default").disabled =
-    !hasSel || row.kind !== "account" || row.is_default;
-  document.getElementById("as-df-remove").disabled =
-    !hasSel || (row.kind !== "pst" && row.kind !== "sample");
-  document.getElementById("as-df-open-loc").disabled = !hasSel;
-}
-
-function renderAsDataFilesTable() {
-  const tbody = document.querySelector("#as-df-table tbody");
-  if (!tbody) return;
-  tbody.innerHTML = "";
-  if (asDataFiles.length === 0) {
-    const tr = document.createElement("tr");
-    const td = document.createElement("td");
-    td.colSpan = 4;
-    td.style.color = "var(--text-muted)";
-    td.style.textAlign = "center";
-    td.style.padding = "26px";
-    td.textContent = "No data files mounted yet. Click New… or Add… above.";
-    tr.appendChild(td);
-    tbody.appendChild(tr);
-    asSelectedStoreId = null;
-    updateAsDataFilesToolbar();
-    return;
-  }
-  if (!asSelectedStoreId || !asDataFiles.some((r) => r.store_id === asSelectedStoreId)) {
-    asSelectedStoreId = asDataFiles[0].store_id;
-  }
-  for (const row of asDataFiles) {
-    const tr = document.createElement("tr");
-    if (row.store_id === asSelectedStoreId) tr.classList.add("selected");
-
-    const tdName = document.createElement("td");
-    const wrap = document.createElement("div");
-    wrap.className = "as-name-cell";
-    const ic = document.createElement("span");
-    ic.style.fontSize = "14px";
-    ic.style.opacity = "0.75";
-    ic.textContent = row.kind === "account" ? "✉" : "📁";
-    const nm = document.createElement("span");
-    nm.textContent = row.name;
-    if (row.kind === "account") nm.style.fontWeight = "600";
-    wrap.appendChild(ic);
-    wrap.appendChild(nm);
-    tdName.appendChild(wrap);
-    tdName.title = row.name;
-
-    const tdLoc = document.createElement("td");
-    tdLoc.style.color = "var(--text-secondary)";
-    tdLoc.textContent = row.location;
-    tdLoc.title = row.location;
-
-    const tdSize = document.createElement("td");
-    tdSize.style.color = "var(--text-secondary)";
-    tdSize.textContent = formatBytes(row.size_bytes) || "—";
-
-    const tdStatus = document.createElement("td");
-    tdStatus.style.color = "var(--text-secondary)";
-    const dot = document.createElement("span");
-    dot.className = "as-status-dot " + (row.writable ? "ok" : "ro");
-    tdStatus.appendChild(dot);
-    tdStatus.appendChild(document.createTextNode(row.status));
-
-    tr.appendChild(tdName);
-    tr.appendChild(tdLoc);
-    tr.appendChild(tdSize);
-    tr.appendChild(tdStatus);
-    tr.addEventListener("click", () => {
-      asSelectedStoreId = row.store_id;
-      renderAsDataFilesTable();
-    });
-    tr.addEventListener("dblclick", () => {
-      asSelectedStoreId = row.store_id;
-      openDataFileSettingsModal(row);
-    });
-    tbody.appendChild(tr);
-  }
-  updateAsDataFilesToolbar();
-}
-
-function renderAsRulesGrid(containerId, ruleSet) {
-  const box = document.getElementById(containerId);
-  if (!box || !cachedJunkBundle || !ruleSet) return;
-  box.innerHTML = "";
-  for (const r of cachedJunkBundle.rule_catalog || []) {
-    const field = RULE_ID_TO_FIELD[r.id];
-    const lbl = document.createElement("label");
-    lbl.className = "jc-rule-item";
-    const cb = document.createElement("input");
-    cb.type = "checkbox";
-    cb.checked = Boolean(field && ruleSet[field]);
-    cb.addEventListener("change", () => {
-      if (field) ruleSet[field] = cb.checked;
-    });
-    const meta = document.createElement("div");
-    meta.className = "jc-rule-meta";
-    const title = document.createElement("div");
-    title.className = "jc-rule-title";
-    title.textContent = r.name;
-    const desc = document.createElement("div");
-    desc.className = "jc-rule-desc";
-    desc.textContent = `[${r.category}] ${r.description}`;
-    meta.appendChild(title);
-    meta.appendChild(desc);
-    lbl.appendChild(cb);
-    lbl.appendChild(meta);
-    box.appendChild(lbl);
-  }
-}
-
-function switchAsTab(tab) {
-  asActiveTab = tab;
-  document.querySelectorAll(".as-tab").forEach((t) => {
-    t.classList.toggle("active", t.dataset.asTab === tab);
-  });
-  document.querySelectorAll(".as-pane").forEach((p) => {
-    p.classList.toggle("hidden", p.id !== `as-pane-${tab}`);
-  });
-}
-
-async function refreshAccountSettingsModalData() {
-  try {
-    const [accounts, settings, dataFiles, junkBundle] = await Promise.all([
-      invoke("list_accounts"),
-      invoke("get_settings"),
-      invoke("list_data_files"),
-      invoke("get_junk_options"),
-    ]);
-    connectedAccounts = accounts || [];
-    asDefaultAccountId = settings.default_account_id || connectedAccounts[0]?.id || null;
-    asDataFiles = dataFiles || [];
-    cachedJunkBundle = junkBundle;
-    asCleanerDraft = JSON.parse(JSON.stringify(junkBundle.cleaner));
-
-    renderAsEmailTable();
-    renderAsDataFilesTable();
-    renderAsRulesGrid("as-junk-rules-grid", asCleanerDraft.junk_rules);
-    renderAsRulesGrid("as-inbox-rules-grid", asCleanerDraft.inbox_rules);
-    const elInboxEn = document.getElementById("as-inbox-enabled");
-    const elInboxKw = document.getElementById("as-inbox-use-kw");
-    if (elInboxEn) elInboxEn.checked = Boolean(asCleanerDraft.inbox_spam_check_enabled);
-    if (elInboxKw) elInboxKw.checked = asCleanerDraft.inbox_use_keywords !== false;
-  } catch (e) {
-    log(`Failed loading Account Settings: ${e}`, "err");
-  }
-}
-
-async function openAccountSettingsModal(initialTab = "email") {
-  switchAsTab(initialTab);
-  resetModalPosition(elAccountSettingsModal);
-  elAccountSettingsModal.classList.remove("hidden");
-  await refreshAccountSettingsModalData();
-}
-
-function closeAccountSettingsModal() {
-  elAccountSettingsModal?.classList.add("hidden");
-}
-
-// ---- DATA FILE SETTINGS & CHECK/REPAIR SUB-MODAL ----
-function openDataFileSettingsModal(row) {
-  if (!row) return;
-  dfsCurrentRow = row;
-  document.getElementById("dfs-title").textContent = `Data File Settings — ${row.name}`;
-  const tbody = document.querySelector("#dfs-table tbody");
-  tbody.innerHTML = "";
-  const infoRows = [
-    ["Display Name", row.name],
-    ["File Path", row.location],
-    ["Size on Disk", formatBytes(row.size_bytes) || "0 B"],
-    ["Type", row.kind === "account" ? "Local Offline Account Mirror (.pst)" : "Outlook Data File (.pst / .ost)"],
-    ["Access Status", row.status],
-  ];
-  for (const [k, v] of infoRows) {
-    const tr = document.createElement("tr");
-    const td1 = document.createElement("td");
-    td1.textContent = k;
-    const td2 = document.createElement("td");
-    td2.textContent = v;
-    td2.style.wordBreak = "break-all";
-    tr.appendChild(td1);
-    tr.appendChild(td2);
-    tbody.appendChild(tr);
-  }
-
-  const editBox = document.getElementById("dfs-edit-box");
-  if (row.can_enable_editing) {
-    editBox.classList.remove("hidden");
-    document.getElementById("dfs-allow-editing").checked = Boolean(row.writable);
-    document.getElementById("dfs-create-bak").checked = true;
-  } else {
-    editBox.classList.add("hidden");
-  }
-
-  document.getElementById("btn-dfs-repair").disabled = !row.writable;
-  const logEl = document.getElementById("dfs-repair-log");
-  logEl.classList.add("hidden");
-  logEl.textContent = "";
-
-  resetModalPosition(elDataFileSettingsModal);
-  elDataFileSettingsModal.classList.remove("hidden");
-}
-
-function closeDataFileSettingsModal() {
-  elDataFileSettingsModal?.classList.add("hidden");
-}
-
-// Wire Account Settings tabs & close buttons
-document.querySelectorAll(".as-tab").forEach((btn) => {
-  btn.addEventListener("click", () => switchAsTab(btn.dataset.asTab));
-});
-document.getElementById("btn-as-close")?.addEventListener("click", closeAccountSettingsModal);
-document.getElementById("btn-as-x")?.addEventListener("click", closeAccountSettingsModal);
-elAccountSettingsModal?.addEventListener("click", (e) => {
-  if (e.target === elAccountSettingsModal) closeAccountSettingsModal();
-});
-
-// Tab 1 (Email) toolbar buttons
-document.getElementById("as-email-new")?.addEventListener("click", (e) => {
-  e.stopPropagation();
-  openPopupMenu(e.currentTarget, [
-    {
-      label: "Sign In with Microsoft (Hotmail / Outlook.com)…",
-      onClick: () => {
-        closeAccountSettingsModal();
-        startOAuthSignIn("microsoft");
-      },
-    },
-    {
-      label: "Sign In with Google (Gmail)…",
-      onClick: () => {
-        closeAccountSettingsModal();
-        startOAuthSignIn("google");
-      },
-    },
-  ]);
-});
-document.getElementById("as-email-repair")?.addEventListener("click", () => {
-  const acct = connectedAccounts.find((a) => a.id === asSelectedAccountId);
-  if (!acct) return;
-  closeAccountSettingsModal();
-  const hint = document.getElementById("signin-email-hint");
-  if (hint) hint.value = acct.email;
-  startOAuthSignIn(String(acct.provider || "microsoft").toLowerCase());
-});
-document.getElementById("as-email-change")?.addEventListener("click", () => {
-  if (!asSelectedAccountId) return;
-  closeAccountSettingsModal();
-  triggerAccountSync(asSelectedAccountId);
-});
-document.getElementById("as-email-default")?.addEventListener("click", async () => {
-  if (!asSelectedAccountId) return;
-  try {
-    const msg = await invoke("set_default_account", { accountId: asSelectedAccountId });
-    log(msg, "ok");
-    await refreshAccountSettingsModalData();
-  } catch (e) {
-    log(`Set default failed: ${e}`, "err");
-  }
-});
-document.getElementById("as-email-remove")?.addEventListener("click", async () => {
-  const acct = connectedAccounts.find((a) => a.id === asSelectedAccountId);
-  if (!acct) return;
-  if (!window.confirm(`Sign out and remove '${acct.email}' from OpenOutlook?`)) return;
-  try {
-    const msg = await invoke("remove_account", { accountId: acct.id });
-    log(msg, "warn");
-    await refreshMountedStores(true);
-    await refreshAccountSettingsModalData();
-  } catch (e) {
-    log(`Remove account failed: ${e}`, "err");
-  }
-});
-async function moveSelectedAccount(delta) {
-  const idx = connectedAccounts.findIndex((a) => a.id === asSelectedAccountId);
-  const target = idx + delta;
-  if (idx < 0 || target < 0 || target >= connectedAccounts.length) return;
-  const ids = connectedAccounts.map((a) => a.id);
-  const [moved] = ids.splice(idx, 1);
-  ids.splice(target, 0, moved);
-  try {
-    connectedAccounts = await invoke("reorder_accounts", { accountIds: ids });
-    renderAsEmailTable();
-  } catch (e) {
-    log(`Reorder accounts failed: ${e}`, "err");
-  }
-}
-document.getElementById("as-email-up")?.addEventListener("click", () => moveSelectedAccount(-1));
-document.getElementById("as-email-down")?.addEventListener("click", () => moveSelectedAccount(1));
-
-// Tab 2 (Data Files) toolbar buttons
-document.getElementById("as-df-new")?.addEventListener("click", async () => {
-  try {
-    const dest = await dialog.save({
-      title: "Create New Empty Outlook Data File (.pst)",
-      defaultPath: "Archive.pst",
-      filters: [{ name: "Outlook Data File (*.pst)", extensions: ["pst"] }],
-    });
-    if (!dest) return;
-    const summary = await invoke("create_new_pst", { destPath: String(dest), displayName: null });
-    log(`Created new Unicode-512 PST: ${summary.display_name} (${summary.path})`, "ok");
-    await refreshMountedStores(false);
-    await refreshAccountSettingsModalData();
-  } catch (e) {
-    log(`Create PST failed: ${e}`, "err");
-  }
-});
-document.getElementById("as-df-add")?.addEventListener("click", async () => {
-  await openReadOnlyPst();
-  await refreshAccountSettingsModalData();
-});
-document.getElementById("as-df-add-path")?.addEventListener("click", async () => {
-  const path = window.prompt("Enter full path to an Outlook Data File (.pst or .ost):");
-  if (!path || !path.trim()) return;
-  try {
-    const summary = await invoke("open_pst_by_path", { path: path.trim() });
-    collapsedStores.delete(summary.store_id);
-    saveCollapsedStores();
-    await refreshMountedStores(false);
-    await refreshAccountSettingsModalData();
-    log(`Mounted PST (Read-Only): ${summary.display_name}`, "ok");
-  } catch (e) {
-    log(`Add by path failed: ${e}`, "err");
-  }
-});
-document.getElementById("as-df-settings")?.addEventListener("click", () => {
-  const row = asDataFiles.find((r) => r.store_id === asSelectedStoreId);
-  if (row) openDataFileSettingsModal(row);
-});
-document.getElementById("as-df-default")?.addEventListener("click", async () => {
-  const row = asDataFiles.find((r) => r.store_id === asSelectedStoreId);
-  if (!row || !row.account_id) return;
-  try {
-    const msg = await invoke("set_default_account", { accountId: row.account_id });
-    log(msg, "ok");
-    await refreshAccountSettingsModalData();
-  } catch (e) {
-    log(`Set default failed: ${e}`, "err");
-  }
-});
-document.getElementById("as-df-remove")?.addEventListener("click", async () => {
-  const row = asDataFiles.find((r) => r.store_id === asSelectedStoreId);
-  if (!row) return;
-  if (!window.confirm(`Close '${row.name}' from OpenOutlook?\n\nThe file on disk will NOT be deleted.`)) return;
-  try {
-    const msg = await invoke("detach_store", { storeId: row.store_id });
-    log(msg, "ok");
-    if (activeStoreId === row.store_id) {
-      activeStoreId = null;
-      activeFolderNid = null;
-      activeMessages = [];
-      clearReadingPane();
-    }
-    await refreshMountedStores(true);
-    await refreshAccountSettingsModalData();
-  } catch (e) {
-    log(`Remove data file failed: ${e}`, "err");
-  }
-});
-document.getElementById("as-df-open-loc")?.addEventListener("click", async () => {
-  const row = asDataFiles.find((r) => r.store_id === asSelectedStoreId);
-  if (!row) return;
-  try {
-    const msg = await invoke("open_file_location", { path: row.location });
-    log(msg, "ok");
-  } catch (e) {
-    log(`Open File Location failed: ${e}`, "err");
-  }
-});
-
-// Tab 3 & 4 (Junk Cleaner / Inbox Cleaner inside Account Settings)
-document.getElementById("as-junk-clean-now")?.addEventListener("click", () => {
-  closeAccountSettingsModal();
-  openCleanJunkModal(activeStoreId);
-});
-document.getElementById("as-junk-options-btn")?.addEventListener("click", () => openJunkOptionsModal("options"));
-document.getElementById("as-junk-import-oo")?.addEventListener("click", async () => {
-  try {
-    const msg = await invoke("import_original_openoutlook_junk");
-    log(msg, "ok");
-    await refreshAccountSettingsModalData();
-  } catch (e) {
-    log(`Import failed: ${e}`, "err");
-  }
-});
-document.getElementById("as-junk-full-settings")?.addEventListener("click", () => {
-  closeAccountSettingsModal();
-  openBackstage("security");
-});
-async function saveAsCleanerDraft() {
-  if (!asCleanerDraft) return;
-  asCleanerDraft.inbox_spam_check_enabled = document.getElementById("as-inbox-enabled").checked;
-  asCleanerDraft.inbox_use_keywords = document.getElementById("as-inbox-use-kw").checked;
-  try {
-    const saved = await invoke("save_junk_cleaner_config", { config: asCleanerDraft });
-    asCleanerDraft = JSON.parse(JSON.stringify(saved));
-    if (cachedJunkBundle) cachedJunkBundle.cleaner = saved;
-    log("Saved Cleaner rules.", "ok");
-  } catch (e) {
-    log(`Save Cleaner rules failed: ${e}`, "err");
-  }
-}
-document.getElementById("as-junk-save-rules")?.addEventListener("click", saveAsCleanerDraft);
-document.getElementById("as-inbox-save-rules")?.addEventListener("click", saveAsCleanerDraft);
-
-// Data File Settings & Check/Repair sub-modal buttons
-document.getElementById("btn-dfs-close")?.addEventListener("click", closeDataFileSettingsModal);
-document.getElementById("btn-dfs-x")?.addEventListener("click", closeDataFileSettingsModal);
-elDataFileSettingsModal?.addEventListener("click", (e) => {
-  if (e.target === elDataFileSettingsModal) closeDataFileSettingsModal();
-});
-document.getElementById("btn-dfs-apply-edit")?.addEventListener("click", async () => {
-  if (!dfsCurrentRow) return;
-  const allowEditing = document.getElementById("dfs-allow-editing").checked;
-  const createBackup = document.getElementById("dfs-create-bak").checked;
-  try {
-    const msg = await invoke("set_pst_editable_mode", {
-      storeId: dfsCurrentRow.store_id,
-      allowEditing,
-      createBackup,
-    });
-    log(msg, "ok");
-    await refreshMountedStores(false);
-    await refreshAccountSettingsModalData();
-    const updated = asDataFiles.find((r) => r.store_id === dfsCurrentRow.store_id);
-    if (updated) openDataFileSettingsModal(updated);
-  } catch (e) {
-    log(`Toggle edit mode failed: ${e}`, "err");
-  }
-});
-async function runDfsRepair(apply) {
-  if (!dfsCurrentRow) return;
-  if (
-    apply &&
-    !window.confirm(
-      `Run opst_fix repair on '${dfsCurrentRow.name}'?\n\nThis writes structural repairs (R1–R13) directly to the file.`
-    )
-  ) {
-    return;
-  }
-  const logEl = document.getElementById("dfs-repair-log");
-  logEl.classList.remove("hidden");
-  logEl.textContent = apply ? "Running opst_fix + check + verify…" : "Scanning PST integrity…";
-  try {
-    const rep = await invoke("repair_pst_store", { storeId: dfsCurrentRow.store_id, apply });
-    const chkP = rep.check?.problems ?? 0;
-    const verB = rep.verify?.blocks ?? 0;
-    const verCrc = rep.verify?.crc_errors ?? 0;
-    const verP = rep.verify?.problems ?? 0;
-    const lines = [
-      `${apply ? "REPAIR COMPLETE" : "SCAN COMPLETE"} — ${rep.store_name}`,
-      `Check problems: ${chkP} | Verify blocks: ${verB}, CRC errors: ${verCrc}, structural problems: ${verP}`,
-    ];
-    if (rep.fix) {
-      lines.push(`Fix summary: ${JSON.stringify(rep.fix)}`);
-    }
-    if (rep.check_text?.trim()) {
-      lines.push("", "=== opst_check ===", rep.check_text.trim());
-    }
-    if (rep.verify_text?.trim()) {
-      lines.push("", "=== opst_verify ===", rep.verify_text.trim());
-    }
-    logEl.textContent = lines.join("\n");
-    log(
-      `${apply ? "PST Repair" : "PST Scan"} (${rep.store_name}): check=${chkP}, blocks=${verB}, crc=${verCrc}`,
-      chkP === 0 && verCrc === 0 && verP === 0 ? "ok" : "warn"
-    );
-  } catch (e) {
-    logEl.textContent = `Error: ${e}`;
-    log(`PST scan/repair failed: ${e}`, "err");
-  }
-}
-document.getElementById("btn-dfs-scan")?.addEventListener("click", () => runDfsRepair(false));
-document.getElementById("btn-dfs-repair")?.addEventListener("click", () => runDfsRepair(true));
-document.getElementById("btn-dfs-open-loc")?.addEventListener("click", async () => {
-  if (!dfsCurrentRow) return;
-  try {
-    const msg = await invoke("open_file_location", { path: dfsCurrentRow.location });
-    log(msg, "ok");
-  } catch (e) {
-    log(`Open File Location failed: ${e}`, "err");
-  }
-});
-
-// ==================== CLASSIC OUTLOOK FILE -> OPTIONS DIALOG ====================
-const elOutlookOptionsModal = document.getElementById("outlook-options-modal");
-const elReadingPaneModal = document.getElementById("reading-pane-options-modal");
-const elEditorOptionsModal = document.getElementById("editor-options-modal");
-const elSignaturesModal = document.getElementById("signatures-modal");
-
-let optWorkingSettings = null;
-let rpStandaloneMode = false;
-
-const OPT_PLACEHOLDER_LABELS = {
-  groups: ["Groups", "Microsoft 365 Groups settings are planned for a future update."],
-  people: ["People", "People & contact card preferences are planned for Phase E alongside the full People module."],
-  tasks: ["Tasks", "To Do / Tasks preferences are planned for a future update."],
-  language: ["Language", "OpenOutlook currently uses your system display language. Multi-language proofing packs are planned for a future update."],
-  accessibility: ["Accessibility", "High-contrast theme and interface text scaling are available today under the General category."],
-  ribbon: ["Customize Ribbon", "Ribbon layout customization is planned for a future update."],
-  qat: ["Quick Access Toolbar", "The Quick Access Toolbar currently provides Send/Receive All Folders (F9), New Email (Ctrl+N), and Delete (Del). Customization is planned for a future update."],
-  addins: ["Add-ins", "OpenOutlook uses native compiled Rust crates (including the openpst-rs PST engine) instead of COM/VSTO add-ins."],
-};
-
-function setOptFeedback(msg) {
-  const el = document.getElementById("opt-feedback");
-  if (el) el.textContent = msg || "";
-}
-
-function selectOptionsCategory(cat) {
-  document.querySelectorAll(".opt-cat-btn[data-opt-cat]").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.optCat === cat);
-  });
-  const knownPages = ["general", "mail", "calendar", "search", "advanced", "trust"];
-  for (const p of knownPages) {
-    const pageEl = document.getElementById(`opt-page-${p}`);
-    if (pageEl) pageEl.classList.toggle("hidden", p !== cat);
-  }
-  const phEl = document.getElementById("opt-page-placeholder");
-  if (phEl) {
-    const ph = OPT_PLACEHOLDER_LABELS[cat];
-    phEl.classList.toggle("hidden", !ph);
-    if (ph) {
-      document.getElementById("opt-placeholder-heading").textContent = ph[0];
-      document.getElementById("opt-placeholder-desc").textContent = ph[1];
-    }
-  }
-  const scroller = document.getElementById("opt-content-scroll");
-  if (scroller) scroller.scrollTop = 0;
-  setOptFeedback("");
-}
-
-function selectTrustCenterTab(tab) {
-  document.querySelectorAll(".tc-sub-btn[data-tc-tab]").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.tcTab === tab);
-  });
-  document.getElementById("tc-pane-autodownload")?.classList.toggle("hidden", tab !== "autodownload");
-  document.getElementById("tc-pane-privacy")?.classList.toggle("hidden", tab !== "privacy");
-}
-
-function syncOptInterlockedControls() {
-  const autoSaveOn = document.getElementById("opt-autosave")?.checked;
-  const autoSaveMins = document.getElementById("opt-autosave-mins");
-  if (autoSaveMins) autoSaveMins.disabled = !autoSaveOn;
-
-  const markExpOn = document.getElementById("opt-mark-expired")?.checked;
-  const expDays = document.getElementById("opt-expire-days");
-  if (expDays) expDays.disabled = !markExpOn;
-
-  const newMailOn = document.getElementById("opt-new-mail-check")?.checked;
-  const newMailMins = document.getElementById("opt-new-mail-mins");
-  if (newMailMins) newMailMins.disabled = !newMailOn;
-
-  const blockPics = document.getElementById("tc-dont-download-pics")?.checked;
-  const subWrap = document.getElementById("tc-autodownload-subs");
-  const safeCheck = document.getElementById("tc-permit-safe-senders");
-  if (subWrap) subWrap.classList.toggle("subdued", !blockPics);
-  if (safeCheck) safeCheck.disabled = !blockPics;
-}
-
-function renderTrustCenterTrustedLists(settings) {
-  const tc = settings?.trust_center || {};
-  const sendersBox = document.getElementById("tc-trusted-senders-list");
-  const domainsBox = document.getElementById("tc-trusted-domains-list");
-  if (sendersBox) {
-    const list = tc.trusted_senders || [];
-    sendersBox.innerHTML = "";
-    if (list.length === 0) {
-      sendersBox.innerHTML = `<div class="opt-hint-block" style="padding:6px;">No trusted image senders yet. Use "Trust Sender" on a message banner to add one.</div>`;
-    } else {
-      for (const email of list) {
-        const row = document.createElement("div");
-        row.className = "tc-trusted-item";
-        const span = document.createElement("span");
-        span.textContent = email;
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "btn btn-small";
-        btn.textContent = "Remove";
-        btn.addEventListener("click", async () => {
-          try {
-            const updated = await invoke("remove_trusted_sender", { email });
-            cachedAppSettings = updated;
-            if (optWorkingSettings) optWorkingSettings.trust_center.trusted_senders = updated.trust_center.trusted_senders;
-            renderTrustCenterTrustedLists(updated);
-            setOptFeedback(`Removed '${email}' from trusted senders.`);
-          } catch (e) {
-            setOptFeedback(`Failed: ${e}`);
-          }
-        });
-        row.append(span, btn);
-        sendersBox.appendChild(row);
-      }
-    }
-  }
-  if (domainsBox) {
-    const list = tc.trusted_domains || [];
-    domainsBox.innerHTML = "";
-    if (list.length === 0) {
-      domainsBox.innerHTML = `<div class="opt-hint-block" style="padding:6px;">No trusted image domains yet. Use "Trust Domain" on a message banner to add one.</div>`;
-    } else {
-      for (const domain of list) {
-        const row = document.createElement("div");
-        row.className = "tc-trusted-item";
-        const span = document.createElement("span");
-        span.textContent = domain;
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "btn btn-small";
-        btn.textContent = "Remove";
-        btn.addEventListener("click", async () => {
-          try {
-            const updated = await invoke("remove_trusted_domain", { domain });
-            cachedAppSettings = updated;
-            if (optWorkingSettings) optWorkingSettings.trust_center.trusted_domains = updated.trust_center.trusted_domains;
-            renderTrustCenterTrustedLists(updated);
-            setOptFeedback(`Removed '${domain}' from trusted domains.`);
-          } catch (e) {
-            setOptFeedback(`Failed: ${e}`);
-          }
-        });
-        row.append(span, btn);
-        domainsBox.appendChild(row);
-      }
-    }
-  }
-}
-
-function setElVal(id, value) {
-  const el = document.getElementById(id);
-  if (el) el.value = value ?? "";
-}
-
-function setElChecked(id, checked) {
-  const el = document.getElementById(id);
-  if (el) el.checked = Boolean(checked);
-}
-
-function applyBoundOptions(root, attr, obj) {
-  if (!root || !obj) return;
-  for (const el of root.querySelectorAll(`[${attr}]`)) {
-    const key = el.getAttribute(attr);
-    const v = obj[key];
-    if (el.type === "checkbox") {
-      el.checked = Boolean(v);
-    } else if (v !== undefined && v !== null) {
-      el.value = String(v);
-    }
-  }
-}
-
-function collectBoundOptions(root, attr, base) {
-  const out = { ...(base || {}) };
-  if (!root) return out;
-  for (const el of root.querySelectorAll(`[${attr}]`)) {
-    const key = el.getAttribute(attr);
-    if (el.type === "checkbox") {
-      out[key] = Boolean(el.checked);
-    } else if (el.dataset.optType === "num") {
-      const n = Number(el.value);
-      if (Number.isFinite(n)) out[key] = Math.round(n);
-    } else {
-      out[key] = el.value ?? "";
-    }
-  }
-  return out;
-}
-
-function applyOutlookOptionsToUI(settings) {
-  const o = settings.options || {};
-  const tc = settings.trust_center || {};
-
-  // Declarative schema binding driven by Rust OutlookOptions & TrustCenterSettings
-  applyBoundOptions(elOutlookOptionsModal, "data-opt", o);
-  applyBoundOptions(elOutlookOptionsModal, "data-tc-opt", tc);
-
-  // Mirrored top-level & radio controls
-  const confirmDel = settings.confirm_permanent_delete !== false;
-  setElChecked("opt-gen-confirm-del", confirmDel);
-  setElChecked("opt-adv-confirm-del", confirmDel);
-  const rrPolicy = o.read_receipt_policy || "Never send a read receipt";
-  document.querySelectorAll('input[name="opt-rr-policy"]').forEach((r) => {
-    r.checked = r.value === rrPolicy;
-  });
-  setElVal(
-    "tc-picture-memory",
-    String([64, 128, 256].includes(tc.picture_memory_megapixels) ? tc.picture_memory_megapixels : 64)
-  );
-
-  renderTrustCenterTrustedLists(settings);
-  syncOptInterlockedControls();
-}
-
-function collectOutlookOptionsFromUI() {
-  const options = collectBoundOptions(elOutlookOptionsModal, "data-opt", optWorkingSettings?.options);
-  const rrChecked = document.querySelector('input[name="opt-rr-policy"]:checked');
-  options.read_receipt_policy = rrChecked ? rrChecked.value : "Never send a read receipt";
-
-  const trustCenter = collectBoundOptions(elOutlookOptionsModal, "data-tc-opt", optWorkingSettings?.trust_center);
-  const confirmPermanentDelete = Boolean(document.getElementById("opt-gen-confirm-del")?.checked);
-  return { options, trustCenter, confirmPermanentDelete };
-}
-
-async function populateGpuOptionsUI(savedPref) {
-  const section = document.getElementById("opt-gpu-section");
-  const select = document.getElementById("opt-webkit-gpu");
-  const activeEl = document.getElementById("opt-webkit-gpu-active");
-  if (!section || !select) return;
-
-  try {
-    const inv = await invoke("get_gpu_info");
-    if (!inv || !inv.supported) {
-      section.classList.add("hidden");
-      return;
-    }
-    section.classList.remove("hidden");
-    const want = savedPref || "auto";
-    const defGpu = (inv.gpus || []).find((g) => g.is_default_display);
-
-    select.innerHTML = "";
-    const autoOpt = document.createElement("option");
-    autoOpt.value = "auto";
-    autoOpt.textContent = defGpu
-      ? `Automatic — Default display GPU (${defGpu.model})`
-      : "Automatic — Default display GPU (Recommended)";
-    select.appendChild(autoOpt);
-
-    let matchedSaved = want === "auto" || want === "system";
-    for (const g of inv.gpus || []) {
-      const opt = document.createElement("option");
-      opt.value = g.id;
-      opt.textContent = g.label;
-      if (g.id === want) matchedSaved = true;
-      select.appendChild(opt);
-    }
-
-    if (!matchedSaved && want) {
-      const staleOpt = document.createElement("option");
-      staleOpt.value = want;
-      staleOpt.textContent = `Saved GPU (${want}) — not detected, falling back to default display GPU`;
-      select.appendChild(staleOpt);
-    }
-
-    const sysOpt = document.createElement("option");
-    sysOpt.value = "system";
-    sysOpt.textContent = "System default (no GPU isolation)";
-    select.appendChild(sysOpt);
-
-    select.value = want;
-
-    if (activeEl) {
-      const dmabufNote = inv.dmabuf_disabled ? " · Multi-GPU safe mode (XWayland / DMABUF off)" : "";
-      activeEl.textContent = `Active this session: ${inv.active_gpu}${dmabufNote}`;
-    }
-  } catch (e) {
-    if (activeEl) activeEl.textContent = `GPU inventory unavailable: ${e}`;
-  }
-}
-
-async function openOutlookOptionsModal(initialCategory = "general") {
-  closeBackstage();
-  try {
-    const settings = await invoke("get_settings");
-    cachedAppSettings = settings;
-    optWorkingSettings = JSON.parse(JSON.stringify(settings));
-  } catch (e) {
-    log(`Failed loading settings: ${e}`, "err");
-    return;
-  }
-  await populateGpuOptionsUI(optWorkingSettings?.options?.webkit_gpu_preference || "auto");
-  applyOutlookOptionsToUI(optWorkingSettings);
-  selectOptionsCategory(initialCategory);
-  selectTrustCenterTab("autodownload");
-  resetModalPosition(elOutlookOptionsModal);
-  elOutlookOptionsModal.classList.remove("hidden");
-}
-
-function closeOutlookOptionsModal() {
-  elOutlookOptionsModal?.classList.add("hidden");
-  optWorkingSettings = null;
-}
-
-// Keep General & Advanced "confirm permanent delete" checkboxes synchronized
-document.getElementById("opt-gen-confirm-del")?.addEventListener("change", (e) => {
-  setElChecked("opt-adv-confirm-del", e.target.checked);
-});
-document.getElementById("opt-adv-confirm-del")?.addEventListener("change", (e) => {
-  setElChecked("opt-gen-confirm-del", e.target.checked);
-});
-
-// Interlocked toggles
-["opt-autosave", "opt-mark-expired", "opt-new-mail-check", "tc-dont-download-pics"].forEach((id) => {
-  document.getElementById(id)?.addEventListener("change", syncOptInterlockedControls);
-});
-
-// Category navigation & Trust Center sub-tabs
-document.querySelectorAll(".opt-cat-btn[data-opt-cat]").forEach((btn) => {
-  btn.addEventListener("click", () => selectOptionsCategory(btn.dataset.optCat));
-});
-document.querySelectorAll(".tc-sub-btn[data-tc-tab]").forEach((btn) => {
-  btn.addEventListener("click", () => selectTrustCenterTab(btn.dataset.tcTab));
-});
-
-// Planned-feature buttons inside Options show friendly feedback bar note
-document.querySelectorAll("[data-planned]").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    setOptFeedback(`${btn.dataset.planned} is planned for a future version of OpenOutlook.`);
-  });
-});
-
-// File -> Options opens the classic Outlook Options dialog
-document.getElementById("btn-backstage-options")?.addEventListener("click", () => {
-  openOutlookOptionsModal("general");
-});
-
-document.getElementById("btn-opt-help")?.addEventListener("click", () => {
-  setOptFeedback("OK saves every page to openoutlook-rust-settings.json. Cancel or Esc discards changes.");
-});
-document.getElementById("btn-opt-cancel")?.addEventListener("click", closeOutlookOptionsModal);
-document.getElementById("btn-opt-x")?.addEventListener("click", closeOutlookOptionsModal);
-elOutlookOptionsModal?.addEventListener("click", (e) => {
-  if (e.target === elOutlookOptionsModal) closeOutlookOptionsModal();
-});
-
-document.getElementById("btn-opt-ok")?.addEventListener("click", async () => {
-  if (!optWorkingSettings) return;
-  const prevBlock = cachedAppSettings?.trust_center?.block_external_images;
-  const prevSafePermit = cachedAppSettings?.trust_center?.permit_safe_senders_download;
-  const prevGpuPref = cachedAppSettings?.options?.webkit_gpu_preference || "auto";
-  const prevDmabuf = cachedAppSettings?.options?.webkit_disable_dmabuf_on_nvidia_wayland !== false;
-  const { options, trustCenter, confirmPermanentDelete } = collectOutlookOptionsFromUI();
-  try {
-    const saved = await invoke("save_outlook_options", {
-      options,
-      trustCenter,
-      confirmPermanentDelete,
-    });
-    applyRuntimeOptions(saved);
-    closeOutlookOptionsModal();
-    const gpuChanged =
-      (saved.options?.webkit_gpu_preference || "auto") !== prevGpuPref ||
-      (saved.options?.webkit_disable_dmabuf_on_nvidia_wayland !== false) !== prevDmabuf;
-    if (gpuChanged) {
-      setStatus("Outlook Options saved — restart OpenOutlook to apply GPU rendering changes.");
-      log("Saved Outlook Options (restart OpenOutlook to apply new GPU selection).", "ok");
-    } else {
-      setStatus("Outlook Options saved.");
-      log("Saved Outlook Options.", "ok");
-    }
-    // If Trust Center picture policy changed while a message is open, refresh the reading pane live
-    if (
-      activeMsgNid !== null &&
-      (saved.trust_center.block_external_images !== prevBlock ||
-        saved.trust_center.permit_safe_senders_download !== prevSafePermit)
-    ) {
-      await openMessage(activeMsgStoreId, activeMsgNid, false);
-    }
-  } catch (e) {
-    setOptFeedback(`Could not save options: ${e}`);
-    log(`Save Outlook Options failed: ${e}`, "err");
-  }
-});
-
-// Quick action buttons inside General / Advanced
-document.getElementById("opt-btn-open-datafiles")?.addEventListener("click", () => {
-  closeOutlookOptionsModal();
-  openAccountSettingsModal("datafiles");
-});
-document.getElementById("opt-btn-check-archive")?.addEventListener("click", () => {
-  closeOutlookOptionsModal();
-  runVerifyPst(activeStoreId);
-});
-document.getElementById("opt-btn-open-diagnostics")?.addEventListener("click", () => {
-  closeOutlookOptionsModal();
-  openBackstage("diagnostics");
-});
-
-async function runImportOriginalOptions() {
-  try {
-    const saved = await invoke("import_original_openoutlook_options");
-    applyRuntimeOptions(saved);
-    optWorkingSettings = JSON.parse(JSON.stringify(saved));
-    applyOutlookOptionsToUI(optWorkingSettings);
-    setOptFeedback("Imported options from original OpenOutlook (~/.config/OpenOutlook/options.json, read-only).");
-    log("Imported options from original OpenOutlook (read-only).", "ok");
-  } catch (e) {
-    setOptFeedback(`Import note: ${e}`);
-    log(`Import original OpenOutlook options failed: ${e}`, "warn");
-  }
-}
-document.getElementById("opt-btn-import-orig")?.addEventListener("click", runImportOriginalOptions);
-document.getElementById("opt-btn-adv-import-orig")?.addEventListener("click", runImportOriginalOptions);
-
-// ---- Reading Pane Sub-Dialog ----
-async function openReadingPaneOptionsModal(standalone = false) {
-  rpStandaloneMode = standalone;
-  if (standalone || !optWorkingSettings) {
-    try {
-      const settings = await invoke("get_settings");
-      cachedAppSettings = settings;
-      optWorkingSettings = JSON.parse(JSON.stringify(settings));
-    } catch (e) {
-      log(`Failed loading Reading Pane options: ${e}`, "err");
-      return;
-    }
-  }
-  const o = optWorkingSettings.options || {};
-  setElChecked("rp-mark-on-view", o.read_pane_mark_on_view !== false);
-  setElVal("rp-wait-secs", o.read_pane_wait_seconds ?? 2);
-  setElChecked("rp-mark-on-sel", o.read_pane_mark_on_selection_change);
-  setElChecked("rp-single-key", o.read_pane_single_key_reading !== false);
-  setElChecked("rp-full-portrait", o.read_pane_full_screen_portrait !== false);
-  setElChecked("rp-always-preview", o.read_pane_always_preview);
-  const waitEl = document.getElementById("rp-wait-secs");
-  if (waitEl) waitEl.disabled = !document.getElementById("rp-mark-on-view")?.checked;
-  resetModalPosition(elReadingPaneModal);
-  elReadingPaneModal.classList.remove("hidden");
-}
-function closeReadingPaneOptionsModal() {
-  elReadingPaneModal?.classList.add("hidden");
-  if (rpStandaloneMode) optWorkingSettings = null;
-}
-document.getElementById("rp-mark-on-view")?.addEventListener("change", (e) => {
-  const waitEl = document.getElementById("rp-wait-secs");
-  if (waitEl) waitEl.disabled = !e.target.checked;
-});
-document.getElementById("opt-btn-reading-pane")?.addEventListener("click", () => openReadingPaneOptionsModal(false));
-document.getElementById("btn-rp-cancel")?.addEventListener("click", closeReadingPaneOptionsModal);
-document.getElementById("btn-rp-x")?.addEventListener("click", closeReadingPaneOptionsModal);
-elReadingPaneModal?.addEventListener("click", (e) => {
-  if (e.target === elReadingPaneModal) closeReadingPaneOptionsModal();
-});
-document.getElementById("btn-rp-ok")?.addEventListener("click", async () => {
-  if (!optWorkingSettings) return;
-  const o = optWorkingSettings.options || {};
-  o.read_pane_mark_on_view = Boolean(document.getElementById("rp-mark-on-view")?.checked);
-  const w = Number(document.getElementById("rp-wait-secs")?.value);
-  o.read_pane_wait_seconds = Number.isFinite(w) ? Math.max(0, Math.min(300, Math.round(w))) : 2;
-  o.read_pane_mark_on_selection_change = Boolean(document.getElementById("rp-mark-on-sel")?.checked);
-  o.read_pane_single_key_reading = Boolean(document.getElementById("rp-single-key")?.checked);
-  o.read_pane_full_screen_portrait = Boolean(document.getElementById("rp-full-portrait")?.checked);
-  o.read_pane_always_preview = Boolean(document.getElementById("rp-always-preview")?.checked);
-  optWorkingSettings.options = o;
-
-  if (rpStandaloneMode) {
-    try {
-      const saved = await invoke("save_outlook_options", {
-        options: o,
-        trustCenter: optWorkingSettings.trust_center,
-        confirmPermanentDelete: optWorkingSettings.confirm_permanent_delete !== false,
-      });
-      applyRuntimeOptions(saved);
-      setStatus("Reading Pane options saved.");
-    } catch (e) {
-      log(`Failed saving Reading Pane options: ${e}`, "err");
-    }
-  } else {
-    setOptFeedback("Reading Pane options updated. Click OK to save all changes.");
-  }
-  closeReadingPaneOptionsModal();
-});
-
-// ---- Editor Options (Proofing) Sub-Dialog ----
-function selectEditorCategory(cat) {
-  document.querySelectorAll(".opt-cat-btn[data-ed-cat]").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.edCat === cat);
-  });
-  document.getElementById("ed-page-proofing")?.classList.toggle("hidden", cat !== "proofing");
-  const ph = document.getElementById("ed-page-placeholder");
-  if (ph) {
-    ph.classList.toggle("hidden", cat === "proofing");
-    document.getElementById("ed-placeholder-heading").textContent =
-      cat === "advanced" ? "Advanced" : "Accessibility";
-  }
-}
-function openEditorOptionsModal() {
-  if (!optWorkingSettings) return;
-  const o = optWorkingSettings.options || {};
-  setElChecked("ed-ignore-upper", o.spell_ignore_uppercase !== false);
-  setElChecked("ed-ignore-nums", o.spell_ignore_numbers !== false);
-  setElChecked("ed-ignore-inet", o.spell_ignore_internet_addresses !== false);
-  setElChecked("ed-flag-repeated", o.spell_flag_repeated_words !== false);
-  setElChecked("ed-french-accent", o.spell_french_accented_uppercase);
-  setElChecked("ed-main-dict", o.spell_main_dictionary_only);
-  setElVal("ed-french-mode", o.french_mode || "Traditional and new spellings");
-  setElVal("ed-spanish-mode", o.spanish_mode || "Tuteo verb forms only");
-  setElChecked("ed-check-typing", o.spell_check_as_you_type !== false);
-  setElChecked("ed-mark-grammar", o.spell_mark_grammar_errors !== false);
-  setElChecked("ed-confused-words", o.spell_frequently_confused_words !== false);
-  setElChecked("ed-grammar-spell", o.spell_grammar_with_spelling);
-  selectEditorCategory("proofing");
-  resetModalPosition(elEditorOptionsModal);
-  elEditorOptionsModal.classList.remove("hidden");
-}
-function closeEditorOptionsModal() {
-  elEditorOptionsModal?.classList.add("hidden");
-}
-document.querySelectorAll(".opt-cat-btn[data-ed-cat]").forEach((btn) => {
-  btn.addEventListener("click", () => selectEditorCategory(btn.dataset.edCat));
-});
-document.getElementById("opt-btn-editor-options")?.addEventListener("click", openEditorOptionsModal);
-document.getElementById("opt-btn-spelling")?.addEventListener("click", openEditorOptionsModal);
-document.getElementById("btn-ed-cancel")?.addEventListener("click", closeEditorOptionsModal);
-document.getElementById("btn-ed-x")?.addEventListener("click", closeEditorOptionsModal);
-elEditorOptionsModal?.addEventListener("click", (e) => {
-  if (e.target === elEditorOptionsModal) closeEditorOptionsModal();
-});
-document.getElementById("btn-ed-ok")?.addEventListener("click", () => {
-  if (!optWorkingSettings) return;
-  const o = optWorkingSettings.options || {};
-  o.spell_ignore_uppercase = Boolean(document.getElementById("ed-ignore-upper")?.checked);
-  o.spell_ignore_numbers = Boolean(document.getElementById("ed-ignore-nums")?.checked);
-  o.spell_ignore_internet_addresses = Boolean(document.getElementById("ed-ignore-inet")?.checked);
-  o.spell_flag_repeated_words = Boolean(document.getElementById("ed-flag-repeated")?.checked);
-  o.spell_french_accented_uppercase = Boolean(document.getElementById("ed-french-accent")?.checked);
-  o.spell_main_dictionary_only = Boolean(document.getElementById("ed-main-dict")?.checked);
-  o.french_mode = document.getElementById("ed-french-mode")?.value || "Traditional and new spellings";
-  o.spanish_mode = document.getElementById("ed-spanish-mode")?.value || "Tuteo verb forms only";
-  o.spell_check_as_you_type = Boolean(document.getElementById("ed-check-typing")?.checked);
-  o.spell_mark_grammar_errors = Boolean(document.getElementById("ed-mark-grammar")?.checked);
-  o.spell_frequently_confused_words = Boolean(document.getElementById("ed-confused-words")?.checked);
-  o.spell_grammar_with_spelling = Boolean(document.getElementById("ed-grammar-spell")?.checked);
-  optWorkingSettings.options = o;
-  setOptFeedback("Editor Options updated. Click OK to save all changes.");
-  closeEditorOptionsModal();
-});
-
-// ---- Signatures Sub-Dialog ----
-function openSignaturesModal() {
-  if (!optWorkingSettings) return;
-  setElVal("sig-textarea", optWorkingSettings.options?.default_signature || "");
-  resetModalPosition(elSignaturesModal);
-  elSignaturesModal.classList.remove("hidden");
-}
-function closeSignaturesModal() {
-  elSignaturesModal?.classList.add("hidden");
-}
-document.getElementById("opt-btn-signatures")?.addEventListener("click", openSignaturesModal);
-document.getElementById("btn-sig-cancel")?.addEventListener("click", closeSignaturesModal);
-document.getElementById("btn-sig-x")?.addEventListener("click", closeSignaturesModal);
-elSignaturesModal?.addEventListener("click", (e) => {
-  if (e.target === elSignaturesModal) closeSignaturesModal();
-});
-document.getElementById("btn-sig-ok")?.addEventListener("click", () => {
-  if (!optWorkingSettings) return;
-  optWorkingSettings.options = optWorkingSettings.options || {};
-  optWorkingSettings.options.default_signature = document.getElementById("sig-textarea")?.value || "";
-  setOptFeedback("Signature updated. Click OK to save all changes.");
-  closeSignaturesModal();
-});
-
-// ==================== PHASE D: OUTLOOK-STYLE MOVE / COPY ITEMS MODAL ====================
-const elMoveCopyModal = document.getElementById("move-copy-modal");
-const elMcTitle = document.getElementById("mc-title");
-const elMcSubtitle = document.getElementById("mc-subtitle");
-const elMcFilter = document.getElementById("mc-filter");
-const elMcTree = document.getElementById("mc-tree");
-const elMcHint = document.getElementById("mc-hint");
-const elMcNew = document.getElementById("btn-mc-new");
-const elMcOk = document.getElementById("btn-mc-ok");
-
-let mcState = null; // { srcStoreId, nids, isCopy, selected: { type: 'root'|'folder', storeId, folderNid, folderName } | null }
-
-function closeMoveCopyModal() {
-  elMoveCopyModal?.classList.add("hidden");
-  mcState = null;
-}
-
-function updateMoveCopyButtons() {
-  if (!mcState) return;
-  const sel = mcState.selected;
-  elMcOk.disabled = !sel || sel.type !== "folder";
-  elMcNew.disabled = !sel;
-  if (sel && sel.type === "folder") {
-    const dstStore = getStoreById(sel.storeId);
-    const cross = sel.storeId !== mcState.srcStoreId;
-    elMcHint.textContent = cross
-      ? `${mcState.isCopy ? "Copy" : "Move"} across stores into "${sel.folderName}" in ${dstStore?.display_name || "destination"} (destination commits before removing originals).`
-      : `${mcState.isCopy ? "Copy" : "Move"} into "${sel.folderName}".`;
-  } else if (sel && sel.type === "root") {
-    elMcHint.textContent = `Mailbox root selected — click New… to create a top-level folder, or choose a folder below.`;
-  } else {
-    elMcHint.textContent = "Select a destination folder, or click New… to create one.";
-  }
-}
-
-function renderMoveCopyTree() {
-  if (!mcState || !elMcTree) return;
-  const q = (elMcFilter?.value || "").trim().toLowerCase();
-  elMcTree.innerHTML = "";
-
-  const writableStores = mountedStores.filter((s) => s.writable);
-  if (writableStores.length === 0) {
-    elMcTree.innerHTML =
-      '<div class="muted" style="padding:18px;text-align:center;">No writable accounts or PST files are mounted. Enable editing on a PST in Account Settings → Data Files.</div>';
-    updateMoveCopyButtons();
-    return;
-  }
-
-  for (const store of writableStores) {
-    const flat = flattenFolders(store.folders, 0, [], store.store_id, store.ipm_root || 0);
-    const visibleFolders = q
-      ? flat.filter(
-          (f) =>
-            (f.name || "").toLowerCase().includes(q) ||
-            (store.display_name || "").toLowerCase().includes(q)
-        )
-      : flat;
-    if (q && visibleFolders.length === 0) continue;
-
-    // Store root row (selectable as parent for New…)
-    const rootNode = document.createElement("div");
-    const rootSelected =
-      mcState.selected?.type === "root" && mcState.selected.storeId === store.store_id;
-    rootNode.className = `mc-node mc-root${rootSelected ? " selected" : ""}`;
-    rootNode.innerHTML = `<span>${store.kind === "account" ? "📬" : "📁"}</span><span>${escapeHtml(store.display_name)}</span><span class="mc-node-badge">${store.kind === "account" ? "Account" : store.kind.toUpperCase()}</span>`;
-    rootNode.addEventListener("click", () => {
-      mcState.selected = {
-        type: "root",
-        storeId: store.store_id,
-        folderNid: null,
-        folderName: store.display_name,
-      };
-      renderMoveCopyTree();
-    });
-    elMcTree.appendChild(rootNode);
-
-    for (const f of visibleFolders) {
-      const isSameSourceFolder =
-        !mcState.isCopy && store.store_id === mcState.srcStoreId && f.nid === activeFolderNid;
-      const isSelected =
-        mcState.selected?.type === "folder" &&
-        mcState.selected.storeId === store.store_id &&
-        mcState.selected.folderNid === f.nid;
-
-      const node = document.createElement("div");
-      node.className = `mc-node${isSelected ? " selected" : ""}${isSameSourceFolder ? " is-disabled" : ""}`;
-      node.style.paddingLeft = `${24 + f.depth * 16}px`;
-      node.innerHTML = `<span>📂</span><span>${escapeHtml(f.name)}</span>${
-        f.unread_count > 0 ? `<span class="mc-node-badge">(${f.unread_count})</span>` : ""
-      }`;
-      if (!isSameSourceFolder) {
-        node.addEventListener("click", () => {
-          mcState.selected = {
-            type: "folder",
-            storeId: store.store_id,
-            folderNid: f.nid,
-            folderName: f.name,
-          };
-          renderMoveCopyTree();
-        });
-        node.addEventListener("dblclick", () => {
-          mcState.selected = {
-            type: "folder",
-            storeId: store.store_id,
-            folderNid: f.nid,
-            folderName: f.name,
-          };
-          confirmMoveCopyModal();
-        });
-      }
-      elMcTree.appendChild(node);
-    }
-  }
-  updateMoveCopyButtons();
-}
-
-function openMoveCopyModal({ srcStoreId, nids, isCopy }) {
-  if (!nids || nids.length === 0 || !srcStoreId) return;
-  const srcStore = getStoreById(srcStoreId);
-  if (!isCopy && !srcStore?.writable) {
-    log(
-      "Source PST is read-only — use Copy to Folder… instead, or enable editing in Account Settings → Data Files.",
-      "warn"
-    );
-    return;
-  }
-  mcState = {
-    srcStoreId,
-    nids: [...nids],
-    isCopy: Boolean(isCopy),
-    selected: {
-      type: "root",
-      storeId: srcStore?.writable ? srcStoreId : mountedStores.find((s) => s.writable)?.store_id || srcStoreId,
-      folderNid: null,
-      folderName: srcStore?.display_name || "",
-    },
-  };
-  elMcTitle.textContent = isCopy ? "Copy Items" : "Move Items";
-  const noun = nids.length === 1 ? "selected item" : `${nids.length} selected items`;
-  elMcSubtitle.textContent = `${isCopy ? "Copy" : "Move"} the ${noun} to folder:`;
-  elMcOk.textContent = isCopy ? "Copy" : "Move";
-  if (elMcFilter) elMcFilter.value = "";
-  resetModalPosition(elMoveCopyModal);
-  renderMoveCopyTree();
-  elMoveCopyModal.classList.remove("hidden");
-  elMcFilter?.focus();
-}
-
-async function confirmMoveCopyModal() {
-  if (!mcState || !mcState.selected || mcState.selected.type !== "folder") return;
-  const { srcStoreId, nids, isCopy, selected } = mcState;
-  closeMoveCopyModal();
-  await executeMessageTransfer(
-    srcStoreId,
-    selected.storeId,
-    nids,
-    selected.folderNid,
-    selected.folderName,
-    isCopy
-  );
-}
-
-elMcFilter?.addEventListener("input", renderMoveCopyTree);
-document.getElementById("btn-mc-ok")?.addEventListener("click", confirmMoveCopyModal);
-document.getElementById("btn-mc-cancel")?.addEventListener("click", closeMoveCopyModal);
-document.getElementById("btn-mc-x")?.addEventListener("click", closeMoveCopyModal);
-elMoveCopyModal?.addEventListener("click", (e) => {
-  if (e.target === elMoveCopyModal) closeMoveCopyModal();
-});
-document.getElementById("btn-mc-new")?.addEventListener("click", async () => {
-  if (!mcState || !mcState.selected) return;
-  const targetStoreId = mcState.selected.storeId;
-  const parentNid = mcState.selected.type === "folder" ? mcState.selected.folderNid : null;
-  const parentLabel = mcState.selected.folderName || "mailbox";
-  const name = window.prompt(`Create new folder inside "${parentLabel}":`, "");
-  if (!name || !name.trim()) return;
-  elMcNew.disabled = true;
-  elMcHint.textContent = `Creating folder "${name.trim()}"…`;
-  try {
-    const res = await invoke("create_folder", {
-      storeId: targetStoreId,
-      parentNid,
-      name: name.trim(),
-    });
-    log(res.message, res.ok ? "ok" : "warn");
-    if (res.ok) {
-      mountedStores = await invoke("list_mounted_stores");
-      renderFolderTree();
-      if (res.nid != null) {
-        mcState.selected = {
-          type: "folder",
-          storeId: targetStoreId,
-          folderNid: res.nid,
-          folderName: res.name || name.trim(),
-        };
-      }
-      renderMoveCopyTree();
-    }
-  } catch (err) {
-    log(`Create folder failed: ${err}`, "err");
-    elMcHint.textContent = `Create folder failed: ${err}`;
-  } finally {
-    updateMoveCopyButtons();
-  }
-});
-
-initDraggableModals();
 bootApp();

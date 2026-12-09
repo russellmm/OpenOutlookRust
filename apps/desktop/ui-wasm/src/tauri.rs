@@ -79,7 +79,8 @@ pub async fn invoke<A: Serialize, R: DeserializeOwned>(cmd: &str, args: &A) -> R
         .dyn_into::<Function>()
         .map_err(|_| "__TAURI__.core.invoke is not a function".to_string())?;
 
-    let js_args = serde_wasm_bindgen::to_value(args)
+    let js_args = args
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
         .map_err(|e| format!("invoke({cmd}) encode error: {e}"))?;
     let promise = invoke_fn
         .call2(&core, &JsValue::from_str(cmd), &js_args)
@@ -100,7 +101,8 @@ pub async fn invoke_unit<A: Serialize>(cmd: &str, args: &A) -> Result<(), String
         .dyn_into::<Function>()
         .map_err(|_| "__TAURI__.core.invoke is not a function".to_string())?;
 
-    let js_args = serde_wasm_bindgen::to_value(args)
+    let js_args = args
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
         .map_err(|e| format!("invoke({cmd}) encode error: {e}"))?;
     let promise = invoke_fn
         .call2(&core, &JsValue::from_str(cmd), &js_args)
@@ -573,4 +575,34 @@ pub fn register_window_object(name: &str, obj: &Object) {
     if let Some(win) = web_sys::window() {
         let _ = Reflect::set(&win, &JsValue::from_str(name), obj);
     }
+}
+
+/// Calls an arbitrary synchronous method on `window.OO` with `args`.
+pub fn oo_call(method: &str, args: &[JsValue]) -> Option<JsValue> {
+    let oo = oo_obj()?;
+    let f = Reflect::get(&oo, &JsValue::from_str(method)).ok()?;
+    let func = f.dyn_into::<Function>().ok()?;
+    let arr = js_sys::Array::new();
+    for a in args {
+        arr.push(a);
+    }
+    func.apply(&oo, &arr).ok()
+}
+
+/// Calls an async method on `window.OO` and awaits its Promise if it returns one.
+pub async fn oo_call_async(method: &str, args: &[JsValue]) -> Result<JsValue, String> {
+    let Some(res) = oo_call(method, args) else {
+        return Ok(JsValue::UNDEFINED);
+    };
+    if let Ok(p) = res.clone().dyn_into::<Promise>() {
+        JsFuture::from(p).await.map_err(format_js_err)
+    } else {
+        Ok(res)
+    }
+}
+
+/// Converts any Serialize value into a JSON-compatible JS value (plain objects, never ES6 Maps).
+pub fn to_json_js<T: Serialize>(v: &T) -> JsValue {
+    v.serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .unwrap_or(JsValue::NULL)
 }

@@ -1,7 +1,7 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
-**Last Updated:** 2026-12-08  
-**Current Version:** `v0.1.24 (Rev 48)`  
+**Last Updated:** 2026-12-09  
+**Current Version:** `v0.1.25 (Rev 50)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
 **JS-to-Rust Migration Log:** [rustmigration.md](rustmigration.md)  
@@ -51,7 +51,7 @@ The Docker build runs:
 >
 > **PST engine checks** (run after any engine change; details in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing)): `cargo test -p openpst-rs`, `cargo test -p pstlab --features gui --bin pstlab -- --include-ignored`, `OO_TEST_PST=<copy> cargo test -p openoutlook-desktop real_pst -- --ignored`, ScanPST on a file written by the change (`crates/pstlab/scripts/run_scanpst.ps1`).
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `48`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `50`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -70,12 +70,12 @@ The Docker build runs:
 | `crates/oo-html/` | HTML email sanitizer, CSP lock-down, `cid:` → `oo-img` rewrite, CSS beacon & 1×1 pixel filter, dark-mode stripper + `color-scheme: light only`, outgoing compose `data:`→`cid:` & HTML↔plain-text (`compose.rs`) | `src/lib.rs`, `src/image.rs`, `src/compose.rs` |
 | `crates/oo-junk/` | Exact 19 OpenOutlook Junk Cleaner / Inbox Cleaner rules, Safe/Blocked lists + tab mutators, From-line keywords, Outlook `.txt` import/export, read-only `.ost` junk list importer, cleaner log | `src/config.rs`, `src/rules.rs`, `src/lists.rs`, `src/lib.rs` |
 | `apps/desktop/src-tauri/` | Modular Tauri v2 backend (`main.rs` + `commands/{accounts,calendar,compose,junk,mail,people,scheduler,settings,ui}.rs`, `sync_engine.rs`, `tray.rs`, `gpu_select.rs`, `remote_img.rs`, `sample_pst.rs`, `secret_probe.rs`), custom `oo-img` URI scheme, single-instance lock, system tray + Unity D-Bus dock badge, Linux multi-GPU binding, multi-window capabilities | `src/main.rs`, `src/commands/*.rs`, `src/tray.rs`, `src/gpu_select.rs`, `build.rs`, `capabilities/*.json` |
-| `apps/desktop/ui-wasm/` | Shared Leptos 0.7 (CSR) Rust-WASM UI crate (`oo_ui_wasm_bg.wasm`) powering Reminders, Popout Reader, People + Contact Photo Upload, Calendar, and Compose (`scripts/build-wasm-ui.{ps1,sh}`) | `src/{lib,tauri,reminders,reader,people,calendar,compose,compose_dom}.rs` |
+| `apps/desktop/ui-wasm/` | Shared Leptos 0.7 (CSR) Rust-WASM UI crate (`oo_ui_wasm_bg.wasm`) powering Reminders, Popout Reader, People + Contact Photo Upload, Calendar, Compose, and Main Window Dialogs & Backstage (`scripts/build-wasm-ui.{ps1,sh}`) | `src/{lib,tauri,reminders,reader,people,calendar,compose,compose_dom}.rs`, `src/main_dialogs/*.rs` |
 | `apps/desktop/frontend/` | Thin Classic Outlook UI + compiled `wasm/` bundle (zero `localStorage`, declarative `data-opt` Options binding, Rust-backed ViewModels) | `index.html`, `styles.css`, `main.js`, `compose.html`, `reader.html`, `reminders.html`, `email-links.js`, `wasm/oo_ui_wasm*` |
 
 ---
 
-## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 48`)
+## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 50`)
 
 ### Foundation & Spike (`v0.1.0 – v0.1.1`, `Rev 1 – 3`)
 - Statically linked C `openpst` (replaced by `openpst-rs` in `v0.1.9`) + pure-Rust TLS + Tauri v2 multi-window desktop shell. The spike's platform findings now live in DESIGN_SPEC §10; `SPIKE_STATUS.md` was removed in `v0.1.16`.
@@ -396,6 +396,17 @@ The Docker build runs:
 - **Compose partial-selection font grow/shrink fix (`Rev 48`):** Fixed `compose_dom::apply_font_size_pt` (which previously detached `<font size="7">` without re-selecting the replacement `<span>`, causing WebView2 to collapse partial-word/partial-line selections back to offset 0) to keep live editor selections, move child nodes, clear nested `font-size` styles on descendants so repeated grow/shrink always takes effect, and re-select the newly inserted span(s) while updating `saved_range`.
 - **People → Meeting button enabled for all contacts:** Updated `apps/desktop/ui-wasm/src/people.rs`, `calendar.rs`, and `tauri.rs` so both the ribbon **Meeting** button and the contact card **Meeting** button stay enabled even when a contact has no email address stored (opening the Calendar New Meeting modal pre-filled with `"Meeting with <Name>"`, or pre-filling the `Required` attendee field when an email is present).
 - Benchmarks & verification: cumulative handwritten JS across the entire frontend is now **`6,342` lines (`243.9 KB`, `-4,344` lines / `-40.7%` from baseline)**; shared `oo_ui_wasm_bg.wasm` (all 5 modules: Reminders, Reader, People, Calendar, Compose) is `1,270,734` bytes (`1,241 KB` raw); adding all of Compose grew the brotli-embedded `openoutlook-desktop.exe` by only **`+68 KB`** (`24,919,552` → `24,989,184` bytes). Zero clippy warnings on `oo-ui-wasm` (`wasm32-unknown-unknown`) and all 11 native workspace crates; mirrored to `C:\my_programs\OpenOutlookRust\openoutlook-desktop.exe`.
+
+**Phase 4.4A — Main Window Dialogs & Backstage Pages Migrated to `oo-ui-wasm` + Headless E2E Harness (`v0.1.25`, `Rev 49–50`, 2026-12-09):**
+- Extracted and migrated all 4 standalone dialog & Backstage suites from `apps/desktop/frontend/main.js` (`6,285` → `4,076` lines, **`-2,209` net lines / `-92.5 KB`** removed) into modular Rust-WASM files under `apps/desktop/ui-wasm/src/main_dialogs/`:
+  - [main_dialogs/mod.rs](apps/desktop/ui-wasm/src/main_dialogs/mod.rs): shared DOM helpers, `init_draggable_modals` / `reset_modal_position`, `window.OOMainDialogs` bridge, and JSON-compatible `serde_wasm_bindgen` IPC serialization in `tauri.rs`.
+  - [main_dialogs/movecopy.rs](apps/desktop/ui-wasm/src/main_dialogs/movecopy.rs): Outlook-style **Move / Copy Items** modal (`Ctrl+Shift+V`) with filterable store/folder tree and live `New…` folder creation.
+  - [main_dialogs/junk.rs](apps/desktop/ui-wasm/src/main_dialogs/junk.rs): **5-tab Junk E-mail Options** modal (with `.txt` Import/Export), **Clean Junk Now** tick-box preview modal, and Backstage **Junk Cleaner / 19 Rules / Keywords / Cleaner Log** controller.
+  - [main_dialogs/accounts.rs](apps/desktop/ui-wasm/src/main_dialogs/accounts.rs): Classic Outlook **Backstage** controllers (Info, Save As, Save Attachments, Print, Office Account), **4-tab Account Settings** (`Email | Data Files | Junk Cleaner | Inbox Cleaner`), and **Data File Settings & Check/Repair** sub-modal.
+  - [main_dialogs/options.rs](apps/desktop/ui-wasm/src/main_dialogs/options.rs): Classic Outlook **File → Options** (declarative `data-opt` / `data-tc-opt` schema binding), Trust Center trusted lists, Linux Multi-GPU picker, and **Reading Pane / Editor Options / Signatures** sub-dialogs.
+- Mounted via `mount_main_dialogs()` in `apps/desktop/frontend/wasm/boot-main-views.js` (6 lines).
+- **Zero-Dependency Headless E2E Test Environment (`Rev 50`):** Added [scripts/test-frontend-headless.ps1](scripts/test-frontend-headless.ps1) + `scripts/headless-tests/{mock-tauri,suite-main,suite-compose,suite-reader,suite-reminders}.js` serving `apps/desktop/frontend` with stateful dummy Microsoft/Gmail/PST accounts inside real headless Microsoft Edge (WebView2/Chromium) without modifying production files. Immediately caught and fixed a nested `FolderNodeDto` (`info: { nid, name, unread_count }`) deserialization bug in `main_dialogs/mod.rs` for Move/Copy Items; **13/13 E2E suites pass in ~14s** with 0 console/WASM errors.
+- Benchmarks & verification: cumulative handwritten JS across the entire frontend is now **`4,134` lines (`153.7 KB`, `-6,552` lines / `-61.3%` from baseline)**; shared `oo_ui_wasm_bg.wasm` is `1,612,234` bytes (`1,574 KB` raw); adding all 4 dialog & Backstage suites grew `openoutlook-desktop.exe` by only **`+68 KB`** (`24,989,184` → `25,058,816` bytes). Zero clippy warnings on `oo-ui-wasm` (`wasm32-unknown-unknown`) and all 11 native workspace crates; mirrored to `C:\my_programs\OpenOutlookRust\openoutlook-desktop.exe`.
 
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).

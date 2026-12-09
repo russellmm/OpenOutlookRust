@@ -6,6 +6,7 @@
 mod calendar;
 mod compose;
 mod compose_dom;
+mod main_dialogs;
 mod people;
 mod reader;
 mod reminders;
@@ -36,4 +37,9 @@ pub fn mount_calendar() {
 #[wasm_bindgen]
 pub fn mount_compose() {
     compose::mount_compose();
+}
+
+#[wasm_bindgen]
+pub fn mount_main_dialogs() {
+    main_dialogs::mount_main_dialogs();
 }

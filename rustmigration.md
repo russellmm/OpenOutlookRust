@@ -4,18 +4,18 @@ This document tracks the systematic migration of business logic, state managemen
 
 ---
 
-## Frontend Inventory & Progress (v0.1.24 / Rev 48)
+## Frontend Inventory & Progress (v0.1.25 / Rev 50)
 
 | File | Baseline Lines (KB) | Current Lines (KB) | Delta | Status |
 |---|---:|---:|---:|---|
-| `apps/desktop/frontend/calendar.js` *(deleted)* | 1,079 (40.3 KB) | 0 (`boot-main-views.js`, 5 lines shared) | -1,079 (-100%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/calendar.rs`)** |
+| `apps/desktop/frontend/calendar.js` *(deleted)* | 1,079 (40.3 KB) | 0 (`boot-main-views.js`, 6 lines shared) | -1,079 (-100%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/calendar.rs`)** |
 | `apps/desktop/frontend/compose.js` *(deleted)* | 1,859 (62.2 KB) | 2 (0.09 KB) (`boot-compose.js`) | -1,857 (-99.9%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/{compose,compose_dom}.rs`)** |
-| `apps/desktop/frontend/main.js` | 6,503 (253.7 KB) | 6,285 (241.6 KB) | -218 (-3.4%) | Migrated to Rust message cache, `UiState`, `display`, `oo-junk`, declarative `data-opt`, non-blocking reader, multi-store Delete fix *(final WASM target)* |
-| `apps/desktop/frontend/people.js` *(deleted)* | 751 (28.1 KB) | 5 (0.13 KB) (`boot-main-views.js` shared) | -746 (-99.3%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/people.rs`)** |
+| `apps/desktop/frontend/main.js` | 6,503 (253.7 KB) | 4,076 (151.3 KB) | -2,427 (-37.3%) | **Phase 4.4A complete:** All 4 modal & Backstage suites moved to `ui-wasm/src/main_dialogs/*.rs` *(core 3-pane Mail shell remaining for Phase 4.4B)* |
+| `apps/desktop/frontend/people.js` *(deleted)* | 751 (28.1 KB) | 6 (0.17 KB) (`boot-main-views.js` shared) | -745 (-99.2%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/people.rs`)** |
 | `apps/desktop/frontend/reminders.js` *(deleted)* | 231 (7.0 KB) | 2 (0.09 KB) (`boot-reminders.js`) | -229 (-99.1%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/reminders.rs`)** |
 | `apps/desktop/frontend/reader.js` *(deleted)* | 217 (8.0 KB) | 2 (0.09 KB) (`boot-reader.js`) | -215 (-99.1%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/reader.rs`)** |
-| `apps/desktop/frontend/email-links.js` | 46 (1.9 KB) | 46 (1.9 KB) | 0 | Thin DOM iframe click bridge (still used by `main.js`; replaced in Rust for `reader.html`) |
-| **Total (handwritten JS)** | **10,686 (401.2 KB)** | **6,342 (243.9 KB)** | **-4,344 (-157.3 KB)** | **Phases 1–3 + Shared Rust-WASM UI (Reminders, Reader, People, Calendar, Compose) complete; 0 `localStorage` calls remain** |
+| `apps/desktop/frontend/email-links.js` | 46 (1.9 KB) | 46 (1.9 KB) | 0 | Thin DOM iframe click bridge (removed in Phase 4.4B alongside `main.js`) |
+| **Total (handwritten JS)** | **10,686 (401.2 KB)** | **4,134 (153.7 KB)** | **-6,552 (-247.5 KB)** | **Phases 1–3 + 4.1–4.4A complete (-61.3% JS removed); only core 3-pane Mail shell left for Phase 4.4B** |
 
 ### Backend Module Split (`apps/desktop/src-tauri/src/`)
 
@@ -118,7 +118,10 @@ Prior migration completed before this plan:
 - [x] **4.3 Migrate Compose window (`compose.js`, 1,710 lines) into `oo-ui-wasm`**
   - Implemented `apps/desktop/ui-wasm/src/compose.rs` (2,973 lines) + `apps/desktop/ui-wasm/src/compose_dom.rs` (412 lines) with pure Rust-WASM `contenteditable` helpers (including partial-selection preservation on font resize), Leptos reactive islands (attachments bar, recipient autocomplete popup, Select Names list, Check Names modal, inline image resizer overlay), and 2-line `wasm/boot-compose.js`; deleted `apps/desktop/frontend/compose.js`.
   - **Benchmarks:** Combined `oo_ui_wasm_bg.wasm` (all 5 modules: Reminders, Reader, People, Calendar, Compose) is `1,270,734` bytes (`1,241 KB` raw); adding Compose grew the brotli-embedded `openoutlook-desktop.exe` by only **`+68 KB`** (`24,919,552` → `24,989,184` bytes).
-- [ ] **4.4 Migrate Main Mail shell & dialogs (`main.js`, 6,285 lines) into `oo-ui-wasm`**
+- [x] **4.4A Migrate Main Window Dialogs & Backstage pages (`main.js` lines 3978–6285, -2,209 net lines) into `oo-ui-wasm`**
+  - Implemented `apps/desktop/ui-wasm/src/main_dialogs/{mod,movecopy,junk,accounts,options}.rs` covering draggable modals, Move/Copy Items, 5-tab Junk Options, Clean Junk Now, Backstage Junk/Inbox Cleaner & 19 rules, Backstage Info/Save/Print/Office Account, 4-tab Account Settings + Data File Settings/Repair, and File → Options + Trust Center + Reading Pane/Editor Options/Signatures sub-dialogs; wired via `mount_main_dialogs()` in `wasm/boot-main-views.js`.
+  - **Benchmarks:** Combined `oo_ui_wasm_bg.wasm` is `1,612,234` bytes (`1,574 KB` raw); adding all 4 dialog & Backstage suites grew `openoutlook-desktop.exe` by only **`+68 KB`** (`24,989,184` → `25,058,816` bytes).
+- [ ] **4.4B Migrate Core 3-Pane Mail Shell (`main.js`, 4,076 lines + `email-links.js`, 46 lines) into `oo-ui-wasm` & delete `main.js` + `email-links.js`**
 
 ---
 
@@ -155,3 +158,9 @@ Prior migration completed before this plan:
   - Fixed partial-word/partial-line font grow/shrink selection loss (`compose_dom::apply_font_size_pt` now re-selects the replacement `<span>` nodes, strips nested `font-size` overrides, and refreshes `saved_range`) and enabled the People **Meeting** button for contacts without an email address.
   - Cumulative handwritten JS reduced to **`6,342` lines (`243.9 KB`, `-4,344` lines / `-157.3 KB` / `-40.7%` from baseline)**.
   - Verified 0 warnings across `oo-ui-wasm` (`wasm32-unknown-unknown`) and all 11 native workspace crates; built and mirrored `openoutlook-desktop.exe` (`24,989,184` bytes, **+68 KB** net delta for all of Compose).
+- **2026-12-09 — Phase 4.4A Main Window Dialogs & Backstage Pages Migrated to `oo-ui-wasm` + Headless E2E Harness (`v0.1.25 / Rev 49–50`):**
+  - Migrated all 4 standalone dialog & Backstage suites (`main.js` trimmed from `6,285` → `4,076` lines, **`-2,209` net lines / `-92.5 KB`**) into `apps/desktop/ui-wasm/src/main_dialogs/{mod,movecopy,junk,accounts,options}.rs` mounted via `mount_main_dialogs()` in `wasm/boot-main-views.js`.
+  - Upgraded `tauri::invoke` / `invoke_unit` to `serde_wasm_bindgen::Serializer::json_compatible()` so nested JSON settings/junk objects serialize cleanly as plain JS objects across Tauri IPC.
+  - Added zero-dependency headless Microsoft Edge E2E test harness (`scripts/test-frontend-headless.ps1` + `scripts/headless-tests/*`) with dummy Microsoft/Gmail/PST accounts exercising all 4 windows (`13/13` passing in ~14s), which caught and fixed a nested `FolderNodeDto` deserialization bug in `main_dialogs/mod.rs`.
+  - Cumulative handwritten JS reduced to **`4,134` lines (`153.7 KB`, `-6,552` lines / `-247.5 KB` / `-61.3%` from baseline)**.
+  - Verified 0 warnings across `oo-ui-wasm` (`wasm32-unknown-unknown`) and all 11 native workspace crates; built and mirrored `openoutlook-desktop.exe` (`25,058,816` bytes, **+68 KB** net delta for all 4 dialog & Backstage suites).
