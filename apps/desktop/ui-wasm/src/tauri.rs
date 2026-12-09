@@ -375,6 +375,15 @@ fn follow_email_anchor(anchor: &Element, store_id: Option<String>) {
 /// Wire a sandboxed (`allow-same-origin`, no scripts) email `<iframe>` so link clicks
 /// open `http(s):` URLs in the OS browser and `mailto:` links in a Compose window.
 pub fn wire_email_frame_links(frame: &HtmlIFrameElement, store_id: Option<String>) {
+    wire_email_frame_links_dyn(frame, move || store_id.clone());
+}
+
+/// Dynamic variant of `wire_email_frame_links` where `get_store_id` is evaluated on click.
+pub fn wire_email_frame_links_dyn(
+    frame: &HtmlIFrameElement,
+    get_store_id: impl Fn() -> Option<String> + 'static,
+) {
+    let get_store_id = std::rc::Rc::new(get_store_id);
     let frame_clone = frame.clone();
     let on_load = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
         let Some(doc) = frame_clone.content_document() else {
@@ -395,28 +404,27 @@ pub fn wire_email_frame_links(frame: &HtmlIFrameElement, store_id: Option<String
                 }
             }
         }
-        let sid_for_click = store_id.clone();
+        let get_sid = std::rc::Rc::clone(&get_store_id);
         let on_click = Closure::<dyn FnMut(MouseEvent)>::new(move |ev: MouseEvent| {
             let Some(target) = ev.target() else {
                 return;
             };
             // Nodes inside the iframe belong to its own window; use Node::node_type rather than instanceof.
-            let anchor = target
-                .dyn_ref::<Node>()
-                .and_then(|n| {
-                    if n.node_type() == Node::ELEMENT_NODE {
-                        n.dyn_ref::<Element>().and_then(|e| e.closest("a[href]").ok().flatten())
-                    } else {
-                        n.parent_element()
-                            .and_then(|p| p.closest("a[href]").ok().flatten())
-                    }
-                });
+            let anchor = target.dyn_ref::<Node>().and_then(|n| {
+                if n.node_type() == Node::ELEMENT_NODE {
+                    n.dyn_ref::<Element>()
+                        .and_then(|e| e.closest("a[href]").ok().flatten())
+                } else {
+                    n.parent_element()
+                        .and_then(|p| p.closest("a[href]").ok().flatten())
+                }
+            });
             let Some(a) = anchor else {
                 return;
             };
             ev.prevent_default();
             if ev.type_() == "click" || ev.button() == 1 {
-                follow_email_anchor(&a, sid_for_click.clone());
+                follow_email_anchor(&a, get_sid());
             }
         });
         let _ = doc.add_event_listener_with_callback_and_bool(
@@ -433,6 +441,24 @@ pub fn wire_email_frame_links(frame: &HtmlIFrameElement, store_id: Option<String
     });
     let _ = frame.add_event_listener_with_callback("load", on_load.as_ref().unchecked_ref());
     on_load.forget();
+}
+
+/// Copies `text` to the system clipboard via `navigator.clipboard.writeText`.
+pub async fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
+    let win = web_sys::window().ok_or_else(|| "Missing window".to_string())?;
+    let nav = Reflect::get(&win, &JsValue::from_str("navigator")).map_err(format_js_err)?;
+    let clip = Reflect::get(&nav, &JsValue::from_str("clipboard")).map_err(format_js_err)?;
+    let write_fn = Reflect::get(&clip, &JsValue::from_str("writeText"))
+        .map_err(format_js_err)?
+        .dyn_into::<Function>()
+        .map_err(|_| "clipboard.writeText unavailable".to_string())?;
+    let prom = write_fn
+        .call1(&clip, &JsValue::from_str(text))
+        .map_err(format_js_err)?
+        .dyn_into::<Promise>()
+        .map_err(|_| "writeText did not return Promise".to_string())?;
+    JsFuture::from(prom).await.map_err(format_js_err)?;
+    Ok(())
 }
 
 // ==================== MAIN SHELL (`window.OO`) INTEROP ====================

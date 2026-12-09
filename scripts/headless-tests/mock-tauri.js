@@ -97,8 +97,8 @@
   const state = {
     uiState: {
       theme: "light",
-      density: "single",
-      sort_field: "received",
+      list_density: "grid",
+      sort_field: "date",
       sort_dir: "desc",
       group_by_date: true,
       reader_zoom: 100,
@@ -479,16 +479,35 @@
     return [];
   }
 
-  function arrangeMessages(rows) {
+  function arrangeMessages(rows, opts = {}) {
+    const filter = opts?.filter || "all";
+    let indexed = rows.map((r, i) => ({ r, i }));
+    if (filter === "unread") {
+      indexed = indexed.filter(({ r }) => !r.is_read);
+    } else if (filter === "flagged") {
+      indexed = indexed.filter(({ r }) => Number(r.flag_status || 0) === 2);
+    }
+    const dir = opts?.sort_dir === "asc" ? 1 : -1;
+    const field = opts?.sort_field || "date";
+    indexed.sort((a, b) => {
+      let cmp = 0;
+      if (field === "subject") cmp = (a.r.subject || "").localeCompare(b.r.subject || "");
+      else if (field === "sender") cmp = (a.r.sender_name || "").localeCompare(b.r.sender_name || "");
+      else if (field === "size") cmp = (a.r.size || 0) - (b.r.size || 0);
+      else cmp = (a.r.received_iso || "").localeCompare(b.r.received_iso || "");
+      return cmp * dir;
+    });
     return {
-      items: rows.map((r, i) => ({
+      items: indexed.map(({ r, i }) => ({
         i,
         date_text: r.display_date || "",
         size_text: r.size_text || "",
-        folder_location: "Inbox",
+        location: "Inbox",
       })),
-      groups: rows.length
-        ? [{ label: "Today", start: 0, count: rows.length }]
+      groups: indexed.length
+        ? opts?.group_by_date === false
+          ? []
+          : [{ label: "Today", start: 0, count: indexed.length }]
         : [],
     };
   }
@@ -499,10 +518,10 @@
     switch (cmd) {
       case "get_env_info":
         return {
-          app_version: "0.1.25",
-          build_revision: 50,
-          build_timestamp: "2026-12-09 00:25 UTC",
-          openpst_version: "0.1.25",
+          app_version: "0.1.26",
+          build_revision: 51,
+          build_timestamp: "2026-12-09 01:45 UTC",
+          openpst_version: "0.1.26",
           os: "windows",
           arch: "x86_64",
           xdg_session_type: "win32",
@@ -599,12 +618,55 @@
         const rows = state.messagesByFolder[key] || [];
         return {
           rows: JSON.parse(JSON.stringify(rows)),
-          arranged: arrangeMessages(rows),
+          arranged: arrangeMessages(rows, args.opts),
           junk_role: args.folderNid === 104 ? "junk" : args.folderNid === 101 ? "inbox" : null,
         };
       }
       case "rearrange_active_messages":
-        return arrangeMessages(state.messagesByFolder[state.lastCachedFolderKey] || []);
+        return arrangeMessages(state.messagesByFolder[state.lastCachedFolderKey] || [], args.opts);
+      case "search_arranged_messages": {
+        const q = String(args.query || "").toLowerCase();
+        const all = Object.values(state.messagesByFolder).flat();
+        const hits = all.filter(
+          (r) =>
+            (r.subject || "").toLowerCase().includes(q) ||
+            (r.sender_name || "").toLowerCase().includes(q) ||
+            (r.sender_email || "").toLowerCase().includes(q)
+        );
+        return {
+          rows: JSON.parse(JSON.stringify(hits)),
+          arranged: arrangeMessages(hits, args.opts),
+          junk_role: null,
+        };
+      }
+      case "get_message_properties":
+        return {
+          nid: args.msgNid || 1001,
+          subject: "Q4 Budget Proposal",
+          store_name: "alice.tester@outlook.com",
+          sender_name: "Carol Designer",
+          sender_email: "carol@example.org",
+          to: "alice.tester@outlook.com",
+          cc: "",
+          received_iso: "2026-12-09T07:30:00Z",
+          sent_iso: "2026-12-09T07:29:00Z",
+          size: 48200,
+          importance: 1,
+          message_class: "IPM.Note",
+          internet_message_id: "<q4-budget@example.org>",
+          transport_headers: "From: Carol Designer <carol@example.org>\r\nSubject: Q4 Budget Proposal\r\n",
+        };
+      case "check_pst_health":
+        return {
+          check: { problems: 0, refs_problems: 0, nids_problems: 0, tables_problems: 0, amap_problems: 0, folder_problems: 0 },
+          verify: { blocks: 142, crc_errors: 0, problems: 0 },
+          check_text: "opst_check: 0 structural issues found.",
+          verify_text: "opst_verify: 142 blocks verified, 0 CRC errors.",
+        };
+      case "probe_secret_store":
+        return { ok: true, backend: "Windows Credential Manager", detail: "Ready" };
+      case "delete_messages":
+        return { ok: true, message: `Deleted ${(args.msgNids || []).length} message(s).` };
       case "read_message": {
         const key = `${args.storeId}:${args.msgNid}`;
         return (
@@ -899,7 +961,8 @@
       } catch (_) {}
       await new Promise((r) => setTimeout(r, 40));
     }
-    throw new Error(`Timed out waiting for ${label} (${timeoutMs}ms)`);
+    const lbl = typeof label === "function" ? label() : label;
+    throw new Error(`Timed out waiting for ${lbl} (${timeoutMs}ms)`);
   };
 
   window.__OO_ASSERT = function (cond, msg) {

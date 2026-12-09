@@ -4,18 +4,18 @@ This document tracks the systematic migration of business logic, state managemen
 
 ---
 
-## Frontend Inventory & Progress (v0.1.25 / Rev 50)
+## Frontend Inventory & Progress (v0.1.26 / Rev 51 — MIGRATION COMPLETE!)
 
 | File | Baseline Lines (KB) | Current Lines (KB) | Delta | Status |
 |---|---:|---:|---:|---|
-| `apps/desktop/frontend/calendar.js` *(deleted)* | 1,079 (40.3 KB) | 0 (`boot-main-views.js`, 6 lines shared) | -1,079 (-100%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/calendar.rs`)** |
-| `apps/desktop/frontend/compose.js` *(deleted)* | 1,859 (62.2 KB) | 2 (0.09 KB) (`boot-compose.js`) | -1,857 (-99.9%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/{compose,compose_dom}.rs`)** |
-| `apps/desktop/frontend/main.js` | 6,503 (253.7 KB) | 4,076 (151.3 KB) | -2,427 (-37.3%) | **Phase 4.4A complete:** All 4 modal & Backstage suites moved to `ui-wasm/src/main_dialogs/*.rs` *(core 3-pane Mail shell remaining for Phase 4.4B)* |
-| `apps/desktop/frontend/people.js` *(deleted)* | 751 (28.1 KB) | 6 (0.17 KB) (`boot-main-views.js` shared) | -745 (-99.2%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/people.rs`)** |
-| `apps/desktop/frontend/reminders.js` *(deleted)* | 231 (7.0 KB) | 2 (0.09 KB) (`boot-reminders.js`) | -229 (-99.1%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/reminders.rs`)** |
-| `apps/desktop/frontend/reader.js` *(deleted)* | 217 (8.0 KB) | 2 (0.09 KB) (`boot-reader.js`) | -215 (-99.1%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/reader.rs`)** |
-| `apps/desktop/frontend/email-links.js` | 46 (1.9 KB) | 46 (1.9 KB) | 0 | Thin DOM iframe click bridge (removed in Phase 4.4B alongside `main.js`) |
-| **Total (handwritten JS)** | **10,686 (401.2 KB)** | **4,134 (153.7 KB)** | **-6,552 (-247.5 KB)** | **Phases 1–3 + 4.1–4.4A complete (-61.3% JS removed); only core 3-pane Mail shell left for Phase 4.4B** |
+| `apps/desktop/frontend/main.js` *(deleted)* | 6,503 (253.7 KB) | 7 (0.21 KB) (`boot-main-views.js` shared) | -6,496 (-99.9%) | **100% Migrated to Rust-WASM (`ui-wasm/src/mail_shell/*.rs` + `main_dialogs/*.rs`)** |
+| `apps/desktop/frontend/compose.js` *(deleted)* | 1,859 (62.2 KB) | 2 (0.09 KB) (`boot-compose.js`) | -1,857 (-99.9%) | **Migrated to Leptos 0.7 Rust-WASM (`ui-wasm/src/{compose,compose_dom}.rs`)** |
+| `apps/desktop/frontend/calendar.js` *(deleted)* | 1,079 (40.3 KB) | 0 (`boot-main-views.js` shared) | -1,079 (-100%) | **Migrated to Leptos 0.7 Rust-WASM (`ui-wasm/src/calendar.rs`)** |
+| `apps/desktop/frontend/people.js` *(deleted)* | 751 (28.1 KB) | 0 (`boot-main-views.js` shared) | -751 (-100%) | **Migrated to Leptos 0.7 Rust-WASM (`ui-wasm/src/people.rs`)** |
+| `apps/desktop/frontend/reminders.js` *(deleted)* | 231 (7.0 KB) | 2 (0.09 KB) (`boot-reminders.js`) | -229 (-99.1%) | **Migrated to Leptos 0.7 Rust-WASM (`ui-wasm/src/reminders.rs`)** |
+| `apps/desktop/frontend/reader.js` *(deleted)* | 217 (8.0 KB) | 2 (0.09 KB) (`boot-reader.js`) | -215 (-99.1%) | **Migrated to Leptos 0.7 Rust-WASM (`ui-wasm/src/reader.rs`)** |
+| `apps/desktop/frontend/email-links.js` *(deleted)* | 46 (1.9 KB) | 0 (pure Rust `tauri::wire_email_frame_links_dyn`) | -46 (-100%) | **Migrated to Rust-WASM (`ui-wasm/src/tauri.rs`)** |
+| **Total (handwritten JS)** | **10,686 (401.2 KB)** | **13 (0.49 KB)** | **-10,673 (-400.7 KB)** | **ALL PHASES (1–3 + 4.1–4.4B) COMPLETE — 99.9% of handwritten JS eliminated!** |
 
 ### Backend Module Split (`apps/desktop/src-tauri/src/`)
 
@@ -121,7 +121,10 @@ Prior migration completed before this plan:
 - [x] **4.4A Migrate Main Window Dialogs & Backstage pages (`main.js` lines 3978–6285, -2,209 net lines) into `oo-ui-wasm`**
   - Implemented `apps/desktop/ui-wasm/src/main_dialogs/{mod,movecopy,junk,accounts,options}.rs` covering draggable modals, Move/Copy Items, 5-tab Junk Options, Clean Junk Now, Backstage Junk/Inbox Cleaner & 19 rules, Backstage Info/Save/Print/Office Account, 4-tab Account Settings + Data File Settings/Repair, and File → Options + Trust Center + Reading Pane/Editor Options/Signatures sub-dialogs; wired via `mount_main_dialogs()` in `wasm/boot-main-views.js`.
   - **Benchmarks:** Combined `oo_ui_wasm_bg.wasm` is `1,612,234` bytes (`1,574 KB` raw); adding all 4 dialog & Backstage suites grew `openoutlook-desktop.exe` by only **`+68 KB`** (`24,989,184` → `25,058,816` bytes).
-- [ ] **4.4B Migrate Core 3-Pane Mail Shell (`main.js`, 4,076 lines + `email-links.js`, 46 lines) into `oo-ui-wasm` & delete `main.js` + `email-links.js`**
+- [x] **4.4B Migrate Core 3-Pane Mail Shell (`main.js`, 4,076 lines + `email-links.js`, 46 lines) into `oo-ui-wasm` & delete `main.js` + `email-links.js`**
+  - Implemented 8 modular Rust-WASM files under `apps/desktop/ui-wasm/src/mail_shell/{mod,state,drag,tree,list,reader,actions,events}.rs` (9,876 lines total) plus `tauri::wire_email_frame_links_dyn` and `copy_text_to_clipboard` in `tauri.rs`.
+  - Updated `apps/desktop/frontend/wasm/boot-main-views.js` (7 lines) to mount `mount_mail_shell()`, `mount_calendar()`, `mount_people()`, and `mount_main_dialogs()`; removed `<script src="email-links.js">` and `<script src="main.js">` from `index.html`; deleted `main.js` and `email-links.js`.
+  - **Benchmarks:** Combined `oo_ui_wasm_bg.wasm` (all 4 windows / 100% of UI) is `2,118,783` bytes (`2.02 MB` raw); adding the entire 4,076-line Mail Shell grew brotli-embedded `openoutlook-desktop.exe` by only **`+84 KB`** (`25,058,816` → `25,144,832` bytes; **`+539 KB` / `+2.2%` total** vs pure-JS `v0.1.21`). Verified **14/14 PASS** in headless Edge E2E suite (`scripts/test-frontend-headless.ps1`) with 0 console/WASM errors.
 
 ---
 
@@ -164,3 +167,8 @@ Prior migration completed before this plan:
   - Added zero-dependency headless Microsoft Edge E2E test harness (`scripts/test-frontend-headless.ps1` + `scripts/headless-tests/*`) with dummy Microsoft/Gmail/PST accounts exercising all 4 windows (`13/13` passing in ~14s), which caught and fixed a nested `FolderNodeDto` deserialization bug in `main_dialogs/mod.rs`.
   - Cumulative handwritten JS reduced to **`4,134` lines (`153.7 KB`, `-6,552` lines / `-247.5 KB` / `-61.3%` from baseline)**.
   - Verified 0 warnings across `oo-ui-wasm` (`wasm32-unknown-unknown`) and all 11 native workspace crates; built and mirrored `openoutlook-desktop.exe` (`25,058,816` bytes, **+68 KB** net delta for all 4 dialog & Backstage suites).
+- **2026-12-09 — Phase 4.4B Core 3-Pane Mail Shell Migrated to `oo-ui-wasm` (`v0.1.26 / Rev 51` — JS → Rust Migration Complete!):**
+  - Migrated the entire remaining Core 3-Pane Mail Shell (`main.js`, 4,076 lines) and iframe link bridge (`email-links.js`, 46 lines) into `apps/desktop/ui-wasm/src/mail_shell/{mod,state,drag,tree,list,reader,actions,events}.rs` and `tauri::wire_email_frame_links_dyn`, and deleted both `main.js` and `email-links.js`.
+  - Cumulative handwritten JS across all 4 windows reduced from **`10,686` lines (`401.2 KB`) → `13` lines (`491 bytes`)** (**`-10,673` lines / `-99.9%`** — only the 4 `wasm/boot-*.js` ES module loaders remain).
+  - Expanded headless Microsoft Edge E2E suite (`scripts/test-frontend-headless.ps1`) to **14/14 PASS** (0 console/WASM errors), catching and fixing a `leptos::task::spawn_local` executor startup-ordering bug (`wasm_bindgen_futures::spawn_local` in `mail_shell/*`) and an instant Backstage Info header sync polish.
+  - Verified `cargo clippy --target wasm32-unknown-unknown -- -D warnings` (0 warnings), `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings across all 11 crates), and built/mirrored `openoutlook-desktop.exe` (`25,144,832` bytes, **+84 KB** net delta for the entire Mail Shell) to `C:\my_programs\OpenOutlookRust\openoutlook-desktop.exe`.

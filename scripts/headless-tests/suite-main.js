@@ -5,19 +5,19 @@ window.addEventListener("load", () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const lastIpc = (cmd) => [...window.__OO_IPC_LOG].reverse().find((x) => x.cmd === cmd);
 
-  window.__OO_RUN_SUITE("index.html (Main Shell + Phase 4.4A Dialogs + People + Calendar)", [
+  window.__OO_RUN_SUITE("index.html (100% Rust-WASM Mail Shell + Dialogs + People + Calendar)", [
     [
-      "Boot app, WASM mounts (OOMainDialogs, OOPeople, OOCalendar), dummy accounts & Inbox render",
+      "Boot app, WASM mounts (OO, OOMainDialogs, OOPeople, OOCalendar), dummy accounts & Inbox render",
       async () => {
         await waitFor(
-          () => window.OOMainDialogs && window.OOPeople && window.OOCalendar,
+          () => window.OO && window.OOMainDialogs && window.OOPeople && window.OOCalendar,
           10000,
           "WASM mounts"
         );
         await waitFor(
           () => document.querySelectorAll("#message-list .msg-row").length >= 2,
-          8000,
-          "Inbox message rows"
+          5000,
+          () => `Inbox rows (ipc=${window.__OO_IPC_LOG.map((x) => x.cmd).join(",")}; diag=${document.getElementById("diag-log")?.textContent || ""}; tree=${document.getElementById("folder-tree")?.children?.length})`
         );
         const firstRow = document.querySelector("#message-list .msg-row");
         firstRow.click();
@@ -29,7 +29,7 @@ window.addEventListener("load", () => {
       },
     ],
     [
-      "File Backstage: Info, Office Account (v0.1.25 Rev 50), Save As, Save Attachments",
+      "File Backstage: Info, Office Account (v0.1.26 Rev 51), Save As, Save Attachments",
       async () => {
         document.getElementById("tab-file").click();
         await waitFor(
@@ -46,7 +46,7 @@ window.addEventListener("load", () => {
         document.querySelector('.backstage-nav-btn[data-bs="officeaccount"]').click();
         await sleep(80);
         const verLine = document.getElementById("bs-office-ver-line")?.textContent || "";
-        assert(verLine.includes("0.1.25") && verLine.includes("Rev 50"), `Bad version line: ${verLine}`);
+        assert(verLine.includes("0.1.26") && verLine.includes("Rev 51"), `Bad version line: ${verLine}`);
         const officeUsers = document.getElementById("bs-office-users")?.textContent || "";
         assert(officeUsers.includes("alice.tester@outlook.com") && officeUsers.includes("alice.work@gmail.com"), "Missing signed-in users");
 
@@ -355,6 +355,126 @@ window.addEventListener("load", () => {
         );
         const subjVal = document.getElementById("cal-ed-subject")?.value || "";
         assert(subjVal === "Meeting with Bob PhoneOnly", `Expected "Meeting with Bob PhoneOnly", got "${subjVal}"`);
+        // Close Calendar modal and return to Mail for Core Mail Shell WASM checks
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        await sleep(50);
+        document.querySelector('.rail-btn[data-view="mail"]').click();
+        await sleep(60);
+      },
+    ],
+    [
+      "Core Mail Shell (WASM): Filter tabs, Sort, Density, Search, Plain Text, Zoom, Theme, Properties & About",
+      async () => {
+        // Filter Unread -> 1 row, then back to All -> 2 rows
+        document.getElementById("filter-tab-unread").click();
+        await waitFor(
+          () => document.querySelectorAll("#message-list .msg-row").length === 1,
+          4000,
+          "Unread filter 1 row"
+        );
+        document.getElementById("filter-tab-all").click();
+        await waitFor(
+          () => document.querySelectorAll("#message-list .msg-row").length === 2,
+          4000,
+          "All filter 2 rows"
+        );
+
+        // Toggle Compact & back to Grid via View ribbon
+        document.querySelector('.ribbon-tab[data-ribbon="view"]').click();
+        await sleep(40);
+        document.getElementById("rib-density-compact").click();
+        await waitFor(
+          () => document.getElementById("message-list").classList.contains("compact-mode"),
+          4000,
+          "Compact message list mode"
+        );
+        document.getElementById("rib-density-grid").click();
+        await waitFor(
+          () => !document.getElementById("message-list").classList.contains("compact-mode"),
+          4000,
+          "Grid message list mode"
+        );
+
+        // Search bar -> find "Rust 1.90", then clear
+        const sInp = document.getElementById("search-input");
+        sInp.value = "Rust 1.90";
+        document.getElementById("btn-search-go").click();
+        await waitFor(
+          () => document.querySelectorAll("#message-list .msg-row").length === 1,
+          4000,
+          "Search 1 result"
+        );
+        document.getElementById("btn-search-clear").click();
+        await waitFor(
+          () => document.querySelectorAll("#message-list .msg-row").length === 2,
+          4000,
+          "Cleared search restores 2 rows"
+        );
+
+        // Select first row so reading pane is populated, then test Plain Text toggle + Reading Pane zoom
+        document.querySelector("#message-list .msg-row").click();
+        await waitFor(
+          () => !document.getElementById("reader-frame").classList.contains("hidden"),
+          4000,
+          "Reading pane HTML frame visible"
+        );
+        document.getElementById("btn-toggle-plaintext").click();
+        await sleep(40);
+        assert(
+          !document.getElementById("reader-plaintext").classList.contains("hidden"),
+          "Plain text pane should be visible"
+        );
+        document.getElementById("btn-toggle-plaintext").click();
+        await sleep(40);
+        document.getElementById("btn-zoom-in").click();
+        await sleep(30);
+        assert(
+          document.getElementById("reader-zoom-pct").textContent === "110%",
+          `Expected 110% zoom, got ${document.getElementById("reader-zoom-pct").textContent}`
+        );
+        document.getElementById("reader-zoom-pct").click();
+        await sleep(30);
+        assert(document.getElementById("reader-zoom-pct").textContent === "100%", "Zoom reset failed");
+
+        // Theme toggle Dark -> Light
+        document.getElementById("btn-theme-top").click();
+        await sleep(30);
+        assert(document.documentElement.getAttribute("data-theme") === "dark", "Dark theme not applied");
+        document.getElementById("btn-theme-top").click();
+        await sleep(30);
+        assert(!document.documentElement.hasAttribute("data-theme"), "Light theme not restored");
+
+        // Help ribbon -> About OpenOutlook modal
+        document.querySelector('.ribbon-tab[data-ribbon="help"]').click();
+        await sleep(40);
+        document.getElementById("rib-about").click();
+        await waitFor(
+          () => !document.getElementById("about-modal").classList.contains("hidden"),
+          4000,
+          "About modal open"
+        );
+        assert(
+          (document.getElementById("about-version-line")?.textContent || "").includes("0.1.26"),
+          "About modal missing v0.1.26"
+        );
+        document.getElementById("btn-about-ok").click();
+        await sleep(30);
+
+        // Folder ribbon -> Verify PST Integrity report modal
+        document.querySelector('.ribbon-tab[data-ribbon="folder"]').click();
+        await sleep(40);
+        document.getElementById("rib-verify-pst").click();
+        await waitFor(
+          () => !document.getElementById("props-modal").classList.contains("hidden"),
+          4000,
+          "PST Integrity report modal open"
+        );
+        assert(
+          (document.getElementById("props-headers")?.textContent || "").includes("opst_verify"),
+          "PST Integrity modal missing opst_verify output"
+        );
+        document.getElementById("btn-props-ok").click();
+        await sleep(30);
       },
     ],
   ]);

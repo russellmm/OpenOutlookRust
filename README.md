@@ -8,11 +8,11 @@
 
 ---
 
-## Highlights (`v0.1.25 / Rev 50`)
+## Highlights (`v0.1.26 / Rev 51`)
 
 ### Mail, Tray/Dock Notifications & Multi-Store Management
 - **Microsoft 365 / Outlook.com / Hotmail (Graph API)** and **Google Gmail (REST API)** offline mirrors (`<email>.pst` + SQLite WAL `.sync`) that replicate the online mailbox within a chosen window (**Mail to keep offline**: 1–24 months or All, default 12; Graph delta per folder, Gmail history with one copy per label like Outlook), mounted simultaneously alongside read-only-by-default `.pst`/`.ost` archives (with opt-in editing for Unicode-512 `.pst` files).
-- **Classic Microsoft Outlook 3-Pane UI:** Office Light & Dark themes, Ribbon (`File`, `Home`, `Send / Receive`, `Folder`, `View`, `Help`), Backstage `File` menu, 4-tab Account Settings, full `File → Options` dialog, Single-Line Grid & Compact 2-Line views, date grouping, column sorting, search **In Folder** column, reading-pane zoom controls (`50%–200%`), and popout message reader.
+- **100% Pure Rust-WASM Classic Microsoft Outlook 3-Pane UI (`oo-ui-wasm`):** Office Light & Dark themes, Ribbon (`File`, `Home`, `Send / Receive`, `Folder`, `View`, `Help`), Backstage `File` menu, 4-tab Account Settings, full `File → Options` dialog, Single-Line Grid & Compact 2-Line views, date grouping, column sorting, search **In Folder** column, reading-pane zoom controls (`50%–200%`), and popout message reader — all compiled to one shared Leptos 0.7 Rust-WASM bundle (`oo_ui_wasm_bg.wasm`), with **99.9% of handwritten JS eliminated** (only 13 lines / 491 bytes of ES module `boot-*.js` loaders remain across all 4 windows).
 - **System Tray New-Mail Indicator & Taskbar/Dock Unread Badge:** Tauri v2 tray icon with anti-aliased red new-mail badge, dynamic tooltip, and tray menu (`Open Inbox`, `Send / Receive All`, `Clear New Mail Indicator`, `Quit OpenOutlook`), plus persistent Linux Unity D-Bus dock unread count badge (`com.canonical.Unity.LauncherEntry.Update` via pure-Rust `zbus`), macOS dock badge, and Windows taskbar overlay icon — tied live to **File → Options → Mail → Message arrival → Show an envelope icon in the taskbar**.
 - **Linux Multi-GPU WebKitGTK Binding:** Slot-independent GPU selector under **File → Options → Advanced → Display & GPU Rendering** (`Automatic — Default display GPU`, per-GPU `pci:vvvv:dddd` / `uuid:GPU-...`, or `System default`) with automatic fallback to the active display GPU and multi-GPU NVIDIA / XWayland safe rendering (`WEBKIT_DISABLE_DMABUF_RENDERER=1` + `GDK_BACKEND=x11`) so headless compute/LLM GPUs remain at `0 MiB`.
 - **Cross-Store Move / Copy & Drag-and-Drop:** Outlook-style Move/Copy Items modal (`Ctrl+Shift+V` with live `New…` folder creation), right-drag **Move Here / Copy Here**, lossless PST↔PST & cross-cloud RFC 2822 MIME transfers, and child folder drag-to-reorder.
@@ -42,7 +42,7 @@
 - `crates/oo-mirror/` — Offline PST + SQLite WAL mirror engine.
 - `crates/oo-html/` — HTML5 sanitizer, Trust Center validator, dark-mode CSS filter, CSP generator, and compose HTML/plain-text/CID extraction (`compose.rs`).
 - `crates/oo-junk/` — 19-rule Hotmail Junk Cleaner & Inbox Cleaner engine, Safe/Blocked list mutators.
-- `apps/desktop/` — Modular Tauri v2 desktop host (`src-tauri/src/commands/*`), shared Leptos 0.7 Rust-WASM UI crate (`ui-wasm/` powering Reminders, Popout Reader, People, Calendar, Compose, and all Main Window Dialogs & Backstage pages), and thin zero-bundler frontend (`frontend/`).
+- `apps/desktop/` — Modular Tauri v2 desktop host (`src-tauri/src/commands/*`), shared Leptos 0.7 Rust-WASM UI crate (`ui-wasm/` powering 100% of the UI across all 4 windows: Core 3-Pane Mail Shell, Dialogs & Backstage, Calendar, People, Compose, Popout Reader, and Reminders), and thin zero-bundler HTML/CSS shell (`frontend/` with only 13 lines of `boot-*.js` loaders).
 
 ---
 

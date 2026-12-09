@@ -6,6 +6,7 @@
 mod calendar;
 mod compose;
 mod compose_dom;
+mod mail_shell;
 mod main_dialogs;
 mod people;
 mod reader;
@@ -42,4 +43,9 @@ pub fn mount_compose() {
 #[wasm_bindgen]
 pub fn mount_main_dialogs() {
     main_dialogs::mount_main_dialogs();
+}
+
+#[wasm_bindgen]
+pub fn mount_mail_shell() {
+    mail_shell::mount_mail_shell();
 }
