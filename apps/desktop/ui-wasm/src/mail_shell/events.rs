@@ -1791,6 +1791,10 @@ pub fn wire_all_events(ctx: &ShellCtx) {
                     call_window_method("OOPeople", "closeEditor", &[]);
                     return;
                 }
+                if is_modal_open("field-chooser-modal") {
+                    super::columns::close_field_chooser();
+                    return;
+                }
                 if is_modal_open("signatures-modal") {
                     call_window_method("OOMainDialogs", "closeSignaturesModal", &[]);
                     return;
@@ -2635,6 +2639,7 @@ pub fn boot_app(ctx: &ShellCtx) {
             g.saved_list_width = ui.list_width;
             g.list_columns = ui.list_columns;
             g.list_column_widths = ui.list_column_widths;
+            g.list_visible_columns = ui.list_visible_columns;
             g.collapsed_stores.clear();
             for s in ui.collapsed_stores {
                 g.collapsed_stores.insert(s);
@@ -2653,6 +2658,7 @@ pub fn boot_app(ctx: &ShellCtx) {
         apply_reader_zoom(&c, zoom, false);
         init_resizable_panes(&c);
         super::columns::init_column_header(&c);
+        super::columns::init_field_chooser(&c);
         sync_sort_ui(&c);
         sync_filter_tabs_ui(&c);
 

@@ -184,6 +184,7 @@ There are also a few misleading or no-op checks:
 - Keys are still synthetic `KeyboardEvent`s dispatched on `document` (step 5 below, real CDP input, is still open).
 - **Still untested keys:** `Ctrl+A`, `↑` / `↓`, `Shift+↑` / `Shift+↓` range, `Space` paging. Multi-select by mouse (Ctrl/Shift+click) is also still untested.
 - **v0.1.30 (Rev 55):** the mock's `get_env_info` sent a string where the backend sends `null`, so a broken About dialog passed. This is the step-3 contract-drift risk in practice; the mock now matches for `get_env_info`, `get_message_properties` and `preview_clean_junk`, but other commands are still unchecked until the contract replay (step 3) exists.
+- **v0.1.31 (Rev 56):** Field Chooser covered by `suite-main.js` (open, choose, cells, sort, header-menu remove, Esc, reset); the mock's list rows and arranger gained the new fields.
 - **Status of section 6:** steps 1–2 done; the keyboard part of step 5 is done with synthetic events. Steps 3, 4, 6, 7 and 8 are still open.
 
 ## 6. Suggested order of work

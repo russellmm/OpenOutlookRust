@@ -1,6 +1,7 @@
 //! Message-list columns: drag a header divider to resize, drag a header to
-//! reorder, right-click the header to reset. Saved in `UiState`
-//! (`list_columns`, `list_column_widths`).
+//! reorder, right-click the header to reset, and the Field Chooser to show or
+//! hide columns. Saved in `UiState` (`list_columns`, `list_column_widths`,
+//! `list_visible_columns`).
 //!
 //! Rows are not rebuilt: the layout is one generated `<style>` that sets the
 //! grid tracks and each column's CSS `order`, for the header and every
@@ -15,12 +16,43 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
 use web_sys::{HtmlElement, MouseEvent, PointerEvent};
 
-use crate::main_dialogs::doc;
+use crate::main_dialogs::{doc, get_el, reset_modal_position_by_id, set_hidden};
 
 use super::state::{open_context_menu_at, persist_ui_state, MenuItem, ShellCtx};
 
 /// Column keys in default order (same as `oo_domain::ui_state::LIST_COLUMN_KEYS`).
-pub const COL_KEYS: [&str; 5] = ["sender", "subject", "folder", "date", "size"];
+pub const COL_KEYS: [&str; 11] = [
+    "sender",
+    "subject",
+    "folder",
+    "date",
+    "size",
+    "to",
+    "cc",
+    "sent",
+    "importance",
+    "conversation",
+    "message_class",
+];
+/// Shown until the user picks fields (same as `LIST_DEFAULT_VISIBLE`).
+pub const DEFAULT_VISIBLE: [&str; 5] = ["sender", "subject", "folder", "date", "size"];
+
+/// The name the Field Chooser and menus use for a column.
+pub fn col_label(key: &str) -> &'static str {
+    match key {
+        "sender" => "From",
+        "subject" => "Subject",
+        "folder" => "In Folder",
+        "date" => "Received",
+        "size" => "Size",
+        "to" => "To",
+        "cc" => "Cc",
+        "sent" => "Sent",
+        "importance" => "Importance",
+        "conversation" => "Conversation",
+        _ => "Message Class",
+    }
+}
 const MIN_W: f64 = 40.0;
 const MAX_W: f64 = 1200.0;
 /// Pointer travel (px) before a header press becomes a reorder drag.
@@ -34,7 +66,13 @@ fn cell_class(key: &str) -> &'static str {
         "subject" => "col-subject",
         "folder" => "col-folder",
         "date" => "col-date",
-        _ => "col-size",
+        "size" => "col-size",
+        "to" => "col-to",
+        "cc" => "col-cc",
+        "sent" => "col-sent",
+        "importance" => "col-importance",
+        "conversation" => "col-conversation",
+        _ => "col-msgclass",
     }
 }
 
@@ -45,9 +83,26 @@ fn default_track(key: &str, search: bool) -> &'static str {
         ("subject", false) => "minmax(140px, 1.85fr)",
         ("subject", true) => "minmax(135px, 1.55fr)",
         ("folder", _) => "minmax(135px, 1.05fr)",
-        ("date", _) => "128px",
-        _ => "60px",
+        ("date", _) | ("sent", _) => "128px",
+        ("size", _) => "60px",
+        ("to", _) | ("cc", _) => "minmax(100px, 1fr)",
+        ("importance", _) => "30px",
+        ("conversation", _) => "minmax(120px, 1fr)",
+        _ => "110px",
     }
+}
+
+/// The columns to show: the saved Field Chooser set, or the default set.
+/// Subject and In Folder are always included.
+pub fn effective_visible(saved: &[String]) -> Vec<String> {
+    if !saved.iter().any(|c| COL_KEYS.contains(&c.as_str())) {
+        return DEFAULT_VISIBLE.iter().map(|k| k.to_string()).collect();
+    }
+    COL_KEYS
+        .iter()
+        .filter(|k| matches!(**k, "subject" | "folder") || saved.iter().any(|c| c == *k))
+        .map(|k| k.to_string())
+        .collect()
 }
 
 /// The effective column order: the saved order, completed with any missing
@@ -67,12 +122,13 @@ pub fn effective_order(saved: &[String]) -> Vec<String> {
     out
 }
 
-/// Build the CSS for the given order and widths.
-pub fn layout_css(order: &[String], widths: &BTreeMap<String, u32>) -> String {
+/// Build the CSS for the given order, widths and visible columns.
+pub fn layout_css(order: &[String], widths: &BTreeMap<String, u32>, visible: &[String]) -> String {
+    let shown = |k: &String| visible.contains(k);
     let tracks = |search: bool| -> String {
         order
             .iter()
-            .filter(|k| search || k.as_str() != "folder")
+            .filter(|k| shown(k) && (search || k.as_str() != "folder"))
             .map(|k| match widths.get(k) {
                 Some(w) => format!("{w}px"),
                 None => default_track(k, search).to_string(),
@@ -86,6 +142,12 @@ pub fn layout_css(order: &[String], widths: &BTreeMap<String, u32>) -> String {
         tracks(false),
         tracks(true)
     );
+    for k in order.iter().filter(|k| !shown(k)) {
+        css.push_str(&format!(
+            ".msg-col-header > .msg-col-btn[data-col-sort=\"{k}\"], .message-list:not(.compact-mode) .msg-row > .{} {{ display: none; }}\n",
+            cell_class(k)
+        ));
+    }
     for (i, k) in order.iter().enumerate() {
         css.push_str(&format!(
             ".msg-col-header > .msg-col-btn[data-col-sort=\"{k}\"], .message-list:not(.compact-mode) .msg-row > .{} {{ order: {}; }}\n",
@@ -100,7 +162,11 @@ pub fn layout_css(order: &[String], widths: &BTreeMap<String, u32>) -> String {
 pub fn apply_column_layout(ctx: &ShellCtx) {
     let css = {
         let g = ctx.borrow();
-        layout_css(&effective_order(&g.list_columns), &g.list_column_widths)
+        layout_css(
+            &effective_order(&g.list_columns),
+            &g.list_column_widths,
+            &effective_visible(&g.list_visible_columns),
+        )
     };
     let Some(d) = doc() else {
         return;
@@ -246,6 +312,11 @@ pub fn init_column_header(ctx: &ShellCtx) {
         let c = Rc::clone(ctx);
         let on_ctx = Closure::<dyn FnMut(MouseEvent)>::new(move |e: MouseEvent| {
             e.prevent_default();
+            let clicked_key = e
+                .target()
+                .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                .and_then(|el| el.closest(".msg-col-btn[data-col-sort]").ok().flatten())
+                .and_then(|el| el.get_attribute("data-col-sort"));
             let customised = {
                 let g = c.borrow();
                 !g.list_columns.is_empty() || !g.list_column_widths.is_empty()
@@ -277,7 +348,20 @@ pub fn init_column_header(ctx: &ShellCtx) {
                 order.disabled = true;
                 all.disabled = true;
             }
-            open_context_menu_at(e.client_x() as f64, e.client_y() as f64, vec![all, MenuItem::sep(), widths, order]);
+            let c4 = Rc::clone(&c);
+            let mut items = vec![MenuItem::action("Field Chooser…", move || open_field_chooser(&c4))];
+            if let Some(k) = clicked_key.filter(|k| !matches!(k.as_str(), "subject" | "folder")) {
+                let c5 = Rc::clone(&c);
+                items.push(MenuItem::action(format!("Remove \"{}\" Column", col_label(&k)), move || {
+                    let next: Vec<String> = {
+                        let g = c5.borrow();
+                        effective_visible(&g.list_visible_columns).into_iter().filter(|x| *x != k).collect()
+                    };
+                    set_visible_columns(&c5, next);
+                }));
+            }
+            items.extend([MenuItem::sep(), all, MenuItem::sep(), widths, order]);
+            open_context_menu_at(e.client_x() as f64, e.client_y() as f64, items);
         });
         let _ = hdr.add_event_listener_with_callback("contextmenu", on_ctx.as_ref().unchecked_ref());
         on_ctx.forget();
@@ -397,6 +481,105 @@ fn start_reorder(ctx: &ShellCtx, key: &str, btn: &HtmlElement, start_x: f64) {
             apply_column_layout(&c);
             save_columns(&c);
         },
+    );
+}
+
+/// Show exactly `visible` (plus Subject / In Folder) and save the choice.
+pub fn set_visible_columns(ctx: &ShellCtx, visible: Vec<String>) {
+    let mut next = effective_visible(&visible);
+    if next.iter().map(String::as_str).eq(DEFAULT_VISIBLE.iter().copied()) {
+        next.clear(); // the default set is saved as "no choice"
+    }
+    ctx.borrow_mut().list_visible_columns = next.clone();
+    apply_column_layout(ctx);
+    persist_ui_state(json!({ "list_visible_columns": next }));
+}
+
+fn fc_checkbox(key: &str) -> Option<web_sys::HtmlInputElement> {
+    doc()?
+        .query_selector(&format!("#fc-list input[data-fc-key=\"{key}\"]"))
+        .ok()
+        .flatten()?
+        .dyn_into::<web_sys::HtmlInputElement>()
+        .ok()
+}
+
+fn fill_field_chooser(visible: &[String], order: &[String]) {
+    let (Some(d), Some(list)) = (doc(), get_el::<web_sys::Element>("fc-list")) else {
+        return;
+    };
+    list.set_inner_html("");
+    for key in order.iter().filter(|k| k.as_str() != "folder") {
+        let (Ok(label), Ok(cb)) = (d.create_element("label"), d.create_element("input")) else {
+            continue;
+        };
+        label.set_class_name("fc-item");
+        let Ok(cb) = cb.dyn_into::<web_sys::HtmlInputElement>() else {
+            continue;
+        };
+        cb.set_type("checkbox");
+        let _ = cb.set_attribute("data-fc-key", key);
+        cb.set_checked(key == "subject" || visible.contains(key));
+        cb.set_disabled(key == "subject");
+        let _ = label.append_child(&cb);
+        if let Ok(span) = d.create_element("span") {
+            span.set_text_content(Some(col_label(key)));
+            let _ = label.append_child(&span);
+        }
+        let _ = list.append_child(&label);
+    }
+}
+
+/// Open the Field Chooser with the current columns ticked.
+pub fn open_field_chooser(ctx: &ShellCtx) {
+    let (visible, order) = {
+        let g = ctx.borrow();
+        (effective_visible(&g.list_visible_columns), effective_order(&g.list_columns))
+    };
+    fill_field_chooser(&visible, &order);
+    reset_modal_position_by_id("field-chooser-modal");
+    set_hidden("field-chooser-modal", false);
+}
+
+pub fn close_field_chooser() {
+    set_hidden("field-chooser-modal", true);
+}
+
+/// Wire the Field Chooser dialog and its View ribbon button.
+pub fn init_field_chooser(ctx: &ShellCtx) {
+    let on = |id: &str, f: Box<dyn FnMut()>| {
+        if let Some(el) = get_el::<web_sys::Element>(id) {
+            let mut f = f;
+            let cl = Closure::<dyn FnMut(MouseEvent)>::new(move |_| f());
+            let _ = el.add_event_listener_with_callback("click", cl.as_ref().unchecked_ref());
+            cl.forget();
+        }
+    };
+    let c = Rc::clone(ctx);
+    on("rib-field-chooser", Box::new(move || open_field_chooser(&c)));
+    on("btn-fc-x", Box::new(close_field_chooser));
+    on("btn-fc-cancel", Box::new(close_field_chooser));
+    let c = Rc::clone(ctx);
+    on(
+        "btn-fc-reset",
+        Box::new(move || {
+            let order = effective_order(&c.borrow().list_columns);
+            let defaults: Vec<String> = DEFAULT_VISIBLE.iter().map(|k| k.to_string()).collect();
+            fill_field_chooser(&defaults, &order);
+        }),
+    );
+    let c = Rc::clone(ctx);
+    on(
+        "btn-fc-ok",
+        Box::new(move || {
+            let chosen: Vec<String> = COL_KEYS
+                .iter()
+                .filter(|k| **k == "folder" || fc_checkbox(k).map(|cb| cb.checked()).unwrap_or(false))
+                .map(|k| k.to_string())
+                .collect();
+            set_visible_columns(&c, chosen);
+            close_field_chooser();
+        }),
     );
 }
 

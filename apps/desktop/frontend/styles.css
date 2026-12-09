@@ -1087,6 +1087,63 @@ body.resizing-panes iframe {
   box-shadow: inset -2px 0 0 var(--accent);
 }
 
+/* Field Chooser columns and dialog */
+.col-to,
+.col-cc,
+.col-sent,
+.col-conversation,
+.col-msgclass {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 4px;
+}
+
+.col-importance {
+  text-align: center;
+  font-weight: 700;
+}
+
+.col-importance.imp-high {
+  color: var(--danger);
+}
+
+.col-importance.imp-low {
+  color: var(--accent);
+}
+
+.fc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.fc-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 3px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.fc-item:hover {
+  background: var(--bg-hover);
+}
+
+.fc-item input {
+  accent-color: var(--accent);
+}
+
+.fc-note {
+  margin-top: 10px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
 .message-list {
   flex: 1;
   overflow-y: auto;

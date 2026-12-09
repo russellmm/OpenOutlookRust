@@ -14,8 +14,23 @@ use crate::paths::ensure_private_dir;
 
 const MAX_UI_STATE_BYTES: u64 = 1024 * 1024;
 
-/// Message-list columns that can be reordered and resized, in default order.
-pub const LIST_COLUMN_KEYS: [&str; 5] = ["sender", "subject", "folder", "date", "size"];
+/// Message-list columns that can be reordered and resized, in default order:
+/// the five standard columns, then the Field Chooser columns.
+pub const LIST_COLUMN_KEYS: [&str; 11] = [
+    "sender",
+    "subject",
+    "folder",
+    "date",
+    "size",
+    "to",
+    "cc",
+    "sent",
+    "importance",
+    "conversation",
+    "message_class",
+];
+/// Columns shown when the user has not used the Field Chooser.
+pub const LIST_DEFAULT_VISIBLE: [&str; 5] = ["sender", "subject", "folder", "date", "size"];
 /// Width limits (px) for a resized message-list column.
 pub const LIST_COLUMN_MIN_WIDTH: u32 = 40;
 pub const LIST_COLUMN_MAX_WIDTH: u32 = 1200;
@@ -39,6 +54,9 @@ pub struct UiState {
     pub list_columns: Vec<String>,
     /// Message-list column widths in px, for columns the user resized.
     pub list_column_widths: BTreeMap<String, u32>,
+    /// Columns chosen in the Field Chooser; empty = [`LIST_DEFAULT_VISIBLE`].
+    /// Always includes `subject` and `folder` (shown only in search results).
+    pub list_visible_columns: Vec<String>,
 }
 
 impl Default for UiState {
@@ -58,6 +76,7 @@ impl Default for UiState {
             people_mode: "people".into(),
             list_columns: Vec::new(),
             list_column_widths: BTreeMap::new(),
+            list_visible_columns: Vec::new(),
         }
     }
 }
@@ -80,6 +99,7 @@ pub struct UiStatePatch {
     pub people_mode: Option<String>,
     pub list_columns: Option<Vec<String>>,
     pub list_column_widths: Option<BTreeMap<String, u32>>,
+    pub list_visible_columns: Option<Vec<String>>,
 }
 
 impl UiState {
@@ -93,7 +113,8 @@ impl UiState {
             _ => "grid".into(),
         };
         self.sort_field = match self.sort_field.as_str() {
-            "date" | "sender" | "subject" | "folder" | "size" | "unread" | "flagged" => {
+            "date" | "sender" | "subject" | "folder" | "size" | "unread" | "flagged" | "sent"
+            | "to" | "cc" | "importance" | "conversation" | "message_class" => {
                 self.sort_field
             }
             _ => "date".into(),
@@ -120,6 +141,7 @@ impl UiState {
             .filter(|(k, _)| LIST_COLUMN_KEYS.contains(&k.as_str()))
             .map(|(k, w)| (k, w.clamp(LIST_COLUMN_MIN_WIDTH, LIST_COLUMN_MAX_WIDTH)))
             .collect();
+        self.list_visible_columns = sanitize_visible_columns(&self.list_visible_columns);
         self
     }
 
@@ -165,6 +187,9 @@ impl UiState {
         }
         if let Some(v) = patch.list_column_widths {
             self.list_column_widths = v;
+        }
+        if let Some(v) = patch.list_visible_columns {
+            self.list_visible_columns = v;
         }
         *self = self.clone().sanitized();
     }
@@ -278,6 +303,19 @@ mod tests {
     }
 }
 
+/// Known keys once each, in [`LIST_COLUMN_KEYS`] order, always with `subject`
+/// and `folder`. An empty list stays empty (meaning the default set).
+pub fn sanitize_visible_columns(cols: &[String]) -> Vec<String> {
+    if !cols.iter().any(|c| LIST_COLUMN_KEYS.contains(&c.as_str())) {
+        return Vec::new();
+    }
+    LIST_COLUMN_KEYS
+        .iter()
+        .filter(|k| matches!(**k, "subject" | "folder") || cols.iter().any(|c| c == *k))
+        .map(|k| k.to_string())
+        .collect()
+}
+
 #[cfg(test)]
 mod list_column_tests {
     use super::*;
@@ -290,7 +328,10 @@ mod list_column_tests {
             "sender".into(),
             "date".into(),
         ]);
-        assert_eq!(got, ["date", "sender", "subject", "folder", "size"]);
+        assert_eq!(
+            got,
+            ["date", "sender", "subject", "folder", "size", "to", "cc", "sent", "importance", "conversation", "message_class"]
+        );
         assert!(sanitize_list_columns(&[]).is_empty());
         assert!(sanitize_list_columns(&["bogus".into()]).is_empty());
     }
@@ -304,7 +345,8 @@ mod list_column_tests {
         }))
         .unwrap();
         st.apply_patch(patch);
-        assert_eq!(st.list_columns, ["size", "sender", "subject", "folder", "date"]);
+        assert_eq!(&st.list_columns[..5], ["size", "sender", "subject", "folder", "date"]);
+        assert_eq!(st.list_columns.len(), LIST_COLUMN_KEYS.len());
         assert_eq!(st.list_column_widths.get("subject"), Some(&LIST_COLUMN_MIN_WIDTH));
         assert_eq!(st.list_column_widths.get("date"), Some(&300));
         assert!(!st.list_column_widths.contains_key("nope"));
@@ -320,5 +362,23 @@ mod list_column_tests {
         .unwrap();
         st.apply_patch(reset);
         assert!(st.list_columns.is_empty() && st.list_column_widths.is_empty());
+    }
+
+    #[test]
+    fn field_chooser_visible_columns() {
+        // Chosen fields keep subject and folder, drop unknown keys, use column-key order.
+        let got = sanitize_visible_columns(&["importance".into(), "sender".into(), "bogus".into(), "sender".into()]);
+        assert_eq!(got, ["sender", "subject", "folder", "importance"]);
+        assert!(sanitize_visible_columns(&[]).is_empty());
+        assert!(sanitize_visible_columns(&["bogus".into()]).is_empty());
+
+        let mut st = UiState::default();
+        st.apply_patch(serde_json::from_value(serde_json::json!({
+            "list_visible_columns": ["to", "date"], "sort_field": "importance"
+        })).unwrap());
+        assert_eq!(st.list_visible_columns, ["subject", "folder", "date", "to"]);
+        assert_eq!(st.sort_field, "importance");
+        st.apply_patch(serde_json::from_value(serde_json::json!({ "list_visible_columns": [] })).unwrap());
+        assert!(st.list_visible_columns.is_empty(), "reset to the default set");
     }
 }

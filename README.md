@@ -8,11 +8,11 @@
 
 ---
 
-## Highlights (`v0.1.30 / Rev 55`)
+## Highlights (`v0.1.31 / Rev 56`)
 
 ### Mail, Tray/Dock Notifications & Multi-Store Management
 - **Microsoft 365 / Outlook.com / Hotmail (Graph API)** and **Google Gmail (REST API)** offline mirrors (`<email>.pst` + SQLite WAL `.sync`) that replicate the online mailbox within a chosen window (**Mail to keep offline**: 1–24 months or All, default 12; Graph delta per folder, Gmail history with one copy per label like Outlook), mounted simultaneously alongside read-only-by-default `.pst`/`.ost` archives (with opt-in editing for Unicode-512 `.pst` files).
-- **100% Pure Rust-WASM Classic Microsoft Outlook 3-Pane UI (`oo-ui-wasm`):** Office Light & Dark themes, Ribbon (`File`, `Home`, `Send / Receive`, `Folder`, `View`, `Help`), Backstage `File` menu, 4-tab Account Settings, full `File → Options` dialog, Single-Line Grid & Compact 2-Line views, date grouping, column sorting, resizable and drag-to-reorder columns (right-click the header to reset), search **In Folder** column, reading-pane zoom controls (`50%–200%`), and popout message reader — all compiled to one shared Leptos 0.7 Rust-WASM bundle (`oo_ui_wasm_bg.wasm`), with **99.9% of handwritten JS eliminated** (only 13 lines / 491 bytes of ES module `boot-*.js` loaders remain across all 4 windows).
+- **100% Pure Rust-WASM Classic Microsoft Outlook 3-Pane UI (`oo-ui-wasm`):** Office Light & Dark themes, Ribbon (`File`, `Home`, `Send / Receive`, `Folder`, `View`, `Help`), Backstage `File` menu, 4-tab Account Settings, full `File → Options` dialog, Single-Line Grid & Compact 2-Line views, date grouping, column sorting, resizable and drag-to-reorder columns plus a **Field Chooser** (View → Field Chooser or right-click the header) that adds To, Cc, Sent, Importance, Conversation and Message Class or removes From, Received and Size, search **In Folder** column, reading-pane zoom controls (`50%–200%`), and popout message reader — all compiled to one shared Leptos 0.7 Rust-WASM bundle (`oo_ui_wasm_bg.wasm`), with **99.9% of handwritten JS eliminated** (only 13 lines / 491 bytes of ES module `boot-*.js` loaders remain across all 4 windows).
 - **System Tray New-Mail Indicator & Taskbar/Dock Unread Badge:** Tauri v2 tray icon with anti-aliased red new-mail badge, dynamic tooltip, and tray menu (`Open Inbox`, `Send / Receive All`, `Clear New Mail Indicator`, `Quit OpenOutlook`), plus persistent Linux Unity D-Bus dock unread count badge (`com.canonical.Unity.LauncherEntry.Update` via pure-Rust `zbus`), macOS dock badge, and Windows taskbar overlay icon — tied live to **File → Options → Mail → Message arrival → Show an envelope icon in the taskbar**.
 - **Linux Multi-GPU WebKitGTK Binding:** Slot-independent GPU selector under **File → Options → Advanced → Display & GPU Rendering** (`Automatic — Default display GPU`, per-GPU `pci:vvvv:dddd` / `uuid:GPU-...`, or `System default`) with automatic fallback to the active display GPU and multi-GPU NVIDIA / XWayland safe rendering (`WEBKIT_DISABLE_DMABUF_RENDERER=1` + `GDK_BACKEND=x11`) so headless compute/LLM GPUs remain at `0 MiB`.
 - **Cross-Store Move / Copy & Drag-and-Drop:** Outlook-style Move/Copy Items modal (`Ctrl+Shift+V` with live `New…` folder creation), right-drag **Move Here / Copy Here**, lossless PST↔PST & cross-cloud RFC 2822 MIME transfers, and child folder drag-to-reorder.
@@ -49,7 +49,7 @@
 - `crates/openpst-rs/` — **The app's PST engine** in pure Rust: reader, journaled writer, folder/message ops, cross-PST copy, search, RTF→HTML, check/verify/fix ([README](crates/openpst-rs/README.md)).
 - `crates/openpst-text/` — Unicode search folding & HTML5 entity lookup, used by the engine and message-list sorting.
 - `crates/pstlab/` — Engine test bench: `pstop` operation scripts, PST Lab GUI with headless tests, >8 GB and SCANPST scripts ([README](crates/pstlab/README.md)).
-- `crates/oo-domain/` — Domain models, `AppSettings`, `OutlookOptions`, `TrustCenterSettings`, `UiState` (atomic UI preferences replacing `localStorage`, including message-list column order and widths), shared display formatters (`display.rs`), message-list arrangement (`message_view.rs`), calendar grid & overlap layout engine (`calendar_view.rs`), contacts filtering/sorting/A–Z jump (`contacts_view.rs`), and recipient/folder-order/reminders stores.
+- `crates/oo-domain/` — Domain models, `AppSettings`, `OutlookOptions`, `TrustCenterSettings`, `UiState` (atomic UI preferences replacing `localStorage`, including message-list column order, widths and chosen fields), shared display formatters (`display.rs`), message-list arrangement (`message_view.rs`), calendar grid & overlap layout engine (`calendar_view.rs`), contacts filtering/sorting/A–Z jump (`contacts_view.rs`), and recipient/folder-order/reminders stores.
 - `crates/oo-auth/` — OAuth 2.0 PKCE + loopback redirect + OS Credential Store (`oo7` / Win32 CredMan).
 - `crates/oo-graph/` — Microsoft Graph Mail, Calendar, Reminders & Contacts client.
 - `crates/oo-gmail/` — Gmail REST API client & RFC 2822 MIME builder.
@@ -93,7 +93,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-daily-driver.ps
 cargo run -p openoutlook-desktop
 ```
 
-`test-daily-driver.ps1` runs Layer 1 (`daily_driver_e2e.rs`, 6 Rust scenarios on real PSTs with mock Graph/Gmail servers) and Layer 2 (`scripts/test-frontend-headless.ps1`, 37 headless Edge tests across 6 suites: `main`, `shortcuts`, `compose`, `compose-forward`, `reader`, `reminders`). Run one suite with `-Only <name>`; the `shortcuts` suite presses every key in the table above and checks the result.
+`test-daily-driver.ps1` runs Layer 1 (`daily_driver_e2e.rs`, 6 Rust scenarios on real PSTs with mock Graph/Gmail servers) and Layer 2 (`scripts/test-frontend-headless.ps1`, 38 headless Edge tests across 6 suites: `main`, `shortcuts`, `compose`, `compose-forward`, `reader`, `reminders`). Run one suite with `-Only <name>`; the `shortcuts` suite presses every key in the table above and checks the result.
 
 ---
 

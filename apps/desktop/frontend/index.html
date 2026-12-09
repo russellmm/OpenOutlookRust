@@ -317,6 +317,10 @@
                   <svg class="ic ic-lg ic-amber" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2"/></svg>
                   <span>Switch<br>Theme</span>
                 </button>
+                <button id="rib-field-chooser" class="rib-lg" title="Field Chooser: choose which columns the message list shows">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="1"/><line x1="9" y1="4" x2="9" y2="20"/><line x1="15" y1="4" x2="15" y2="20"/><polyline points="4.5 12 6 13.5 8 11"/></svg>
+                  <span>Field<br>Chooser</span>
+                </button>
               </div>
               <div class="ribbon-group-label">Current View</div>
             </div>
@@ -569,6 +573,12 @@
             <button id="col-hdr-folder" class="msg-col-btn hidden" data-col-sort="folder">In Folder <span class="col-sort-ind"></span></button>
             <button class="msg-col-btn sorted" data-col-sort="date">Received <span class="col-sort-ind">↓</span></button>
             <button class="msg-col-btn" data-col-sort="size" style="justify-content:flex-end;">Size <span class="col-sort-ind"></span></button>
+            <button class="msg-col-btn" data-col-sort="to">To <span class="col-sort-ind"></span></button>
+            <button class="msg-col-btn" data-col-sort="cc">Cc <span class="col-sort-ind"></span></button>
+            <button class="msg-col-btn" data-col-sort="sent">Sent <span class="col-sort-ind"></span></button>
+            <button class="msg-col-btn" data-col-sort="importance" title="Importance">! <span class="col-sort-ind"></span></button>
+            <button class="msg-col-btn" data-col-sort="conversation">Conversation <span class="col-sort-ind"></span></button>
+            <button class="msg-col-btn" data-col-sort="message_class">Message Class <span class="col-sort-ind"></span></button>
           </div>
 
           <div id="message-list" class="message-list">
@@ -1079,6 +1089,28 @@
       <div class="modal-footer">
         <button id="btn-about-copy" class="btn">Copy Version Info</button>
         <button id="btn-about-ok" class="btn btn-primary">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FIELD CHOOSER (message-list columns; mail_shell/columns.rs) -->
+  <div id="field-chooser-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Field Chooser">
+    <div class="modal-card" style="width:380px;">
+      <div class="modal-header">
+        <div>
+          <div class="about-title">Field Chooser</div>
+          <div class="about-subtitle">Choose the columns the message list shows.</div>
+        </div>
+        <button id="btn-fc-x" class="search-icon-btn" title="Close (Esc)">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="fc-list" class="fc-list"></div>
+        <div class="fc-note">Subject is always shown. In Folder appears automatically in search results. Drag a column header to move it.</div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-fc-reset" class="btn" style="margin-right:auto;">Reset</button>
+        <button id="btn-fc-cancel" class="btn">Cancel</button>
+        <button id="btn-fc-ok" class="btn btn-primary">OK</button>
       </div>
     </div>
   </div>

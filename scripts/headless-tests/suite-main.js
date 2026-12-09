@@ -68,7 +68,7 @@ window.addEventListener("load", () => {
         assert(T.text("bs-mailbox-storage-summary").includes("2 cloud mailbox(es)"), `Unexpected storage summary: ${T.text("bs-mailbox-storage-summary")}`);
 
         await openBackstage("officeaccount");
-        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.30") && T.text("bs-office-ver-line").includes("Rev 55"), 3000, "Version line");
+        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.31") && T.text("bs-office-ver-line").includes("Rev 56"), 3000, "Version line");
         const officeUsers = T.text("bs-office-users");
         assert(officeUsers.includes("alice.tester@outlook.com") && officeUsers.includes("alice.work@gmail.com"), "Missing signed-in users");
 
@@ -325,10 +325,10 @@ window.addEventListener("load", () => {
         await T.ribbon("help");
         $("rib-about").click();
         await waitFor(() => T.visible("about-modal"), 4000, "About modal open");
-        assert(T.text("about-version-line") === "Version 0.1.30 (Rev 55)", `About header "${T.text("about-version-line")}"`);
+        assert(T.text("about-version-line") === "Version 0.1.31 (Rev 56)", `About header "${T.text("about-version-line")}"`);
         // Every detail row is filled from get_env_info (null Linux fields must not blank them).
-        const about = { "about-ver": "0.1.30", "about-rev": "Rev 55", "about-time": "2026-12-09 01:45 UTC",
-          "about-openpst": "openpst-rs 0.1.30 (Rust engine)", "about-platform": "windows / x86_64", "about-session": "native" };
+        const about = { "about-ver": "0.1.31", "about-rev": "Rev 56", "about-time": "2026-12-09 01:45 UTC",
+          "about-openpst": "openpst-rs 0.1.31 (Rust engine)", "about-platform": "windows / x86_64", "about-session": "native" };
         for (const [id, want] of Object.entries(about)) {
           assert(T.text(id) === want, `About ${id}: "${T.text(id)}", expected "${want}"`);
         }
@@ -385,7 +385,7 @@ window.addEventListener("load", () => {
         const sx = box(size).left + box(size).width / 2;
         const fx = box(from).left + 6;
         const ro = await T.expectIpc("update_ui_state", () => drag(size, sx, fx), (a) => Array.isArray(a.patch?.list_columns));
-        assert(ro.args.patch.list_columns.join() === "size,sender,subject,folder,date", `Saved order ${ro.args.patch.list_columns}`);
+        assert(ro.args.patch.list_columns.join().startsWith("size,sender,subject,folder,date,"), `Saved order ${ro.args.patch.list_columns}`);
         assert(box(size).right <= box(from).left + 1, "Size header now left of From");
         assert(box(row().querySelector(".col-size")).right <= box(row().querySelector(".col-from")).left + 1, "Row Size cell now left of From");
         assert(!document.querySelector(".msg-col-btn.col-dragging, .msg-col-btn.drop-before, .msg-col-btn.drop-after"), "Drag marks cleared");
@@ -403,6 +403,77 @@ window.addEventListener("load", () => {
         assert(rr.args.patch.list_columns.length === 0 && Object.keys(rr.args.patch.list_column_widths).length === 0, "Reset saves empty order and widths");
         assert(box(hdr("size")).left > box(hdr("sender")).left, "Size back on the right");
         assert(Math.abs(box(hdr("sender")).width - w0) <= 2, `From width back to ${w0} (got ${box(hdr("sender")).width})`);
+      },
+    ],
+    [
+      "Field Chooser: View ribbon opens it; add To / Sent / Importance, remove Size; cells fill; new column sorts; header menu removes; Esc; Reset",
+      async () => {
+        const hdr = (k) => document.querySelector(`#msg-col-header .msg-col-btn[data-col-sort="${k}"]`);
+        const shown = (el) => !!el && el.offsetWidth > 0;
+        const cb = (k) => document.querySelector(`#fc-list input[data-fc-key="${k}"]`);
+        const q4 = () => T.rows().find((r) => r.textContent.includes("Rust 1.90"));
+        const openChooser = async () => {
+          await T.ribbon("view");
+          $("rib-field-chooser").click();
+          await waitFor(() => T.visible("field-chooser-modal"), 3000, "Field Chooser open");
+        };
+        await waitFor(() => q4() && T.rows().length >= 2, 4000, () => `Rust 1.90 row listed (rows: ${T.rowSubjects().join(" | ")})`);
+        assert(!shown(hdr("to")) && !shown(q4().querySelector(".col-to")), "To is hidden by default");
+
+        await openChooser();
+        assert(document.querySelectorAll("#fc-list input").length === 10, "10 fields (In Folder is automatic)");
+        assert(cb("subject").checked && cb("subject").disabled, "Subject is always on");
+        assert(cb("sender").checked && cb("date").checked && cb("size").checked && !cb("to").checked, "Default fields ticked");
+        cb("to").checked = true;
+        cb("sent").checked = true;
+        cb("importance").checked = true;
+        cb("size").checked = false;
+        const ok = await T.expectIpc("update_ui_state", () => $("btn-fc-ok").click(), (a) => Array.isArray(a.patch?.list_visible_columns));
+        assert(ok.args.patch.list_visible_columns.join() === "sender,subject,folder,date,to,sent,importance",
+          `Saved fields ${ok.args.patch.list_visible_columns}`);
+        await waitFor(() => T.hidden("field-chooser-modal"), 2000, "Field Chooser closed on OK");
+
+        // Header and every row follow without a reload.
+        assert(shown(hdr("to")) && shown(hdr("sent")) && shown(hdr("importance")) && !shown(hdr("size")), "Header shows the chosen columns");
+        const row = q4();
+        assert(row.querySelector(".col-to").textContent === "Rust Users", "To cell filled");
+        assert(row.querySelector(".col-sent").textContent === "12/8/2026 6:14 PM", "Sent cell filled");
+        const imp = row.querySelector(".col-importance");
+        assert(imp.textContent === "↓" && imp.classList.contains("imp-low"), "Low importance shows a blue down arrow");
+        assert(!shown(row.querySelector(".col-size")), "Size cell hidden");
+        const lefts = (k, cls) => [row.querySelector(cls).getBoundingClientRect().left, hdr(k).getBoundingClientRect().left];
+        const [tl, th] = lefts("to", ".col-to"), [fl, fh] = lefts("sender", ".col-from");
+        // Rows carry a 3px unread/selection border, so compare each column's offset with From's.
+        assert(Math.abs((tl - th) - (fl - fh)) <= 2, `To cell lines up with its header (to ${tl}/${th}, from ${fl}/${fh})`);
+
+        // A Field Chooser column sorts like any other.
+        await T.expectIpc("update_ui_state", () => hdr("importance").click(), (a) => a.patch?.sort_field === "importance" && a.patch?.sort_dir === "desc");
+        await waitFor(() => T.rows().at(-1)?.textContent.includes("Rust 1.90"), 3000, "Low importance last when sorted high to low");
+        await T.expectIpc("update_ui_state", () => hdr("importance").click(), (a) => a.patch?.sort_field === "importance" && a.patch?.sort_dir === "asc");
+        await waitFor(() => T.rows()[0]?.textContent.includes("Rust 1.90"), 3000, "Low importance first when reversed");
+        await T.expectIpc("update_ui_state", () => hdr("date").click(), (a) => a.patch?.sort_field === "date");
+
+        // Right-click a header: Remove "To" Column.
+        hdr("to").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 300, clientY: 100 }));
+        const rm = [...document.querySelectorAll("#popup-menu .popup-menu-item")].find((b) => b.textContent === 'Remove "To" Column');
+        assert(rm, "Header menu offers Remove \"To\" Column");
+        assert([...document.querySelectorAll("#popup-menu .popup-menu-item")].some((b) => b.textContent === "Field Chooser…"), "Header menu offers Field Chooser…");
+        const rmIpc = await T.expectIpc("update_ui_state", () => rm.click(), (a) => Array.isArray(a.patch?.list_visible_columns));
+        assert(!rmIpc.args.patch.list_visible_columns.includes("to"), "To removed from saved fields");
+        assert(!shown(hdr("to")) && shown(hdr("sent")), "To hidden, Sent still shown");
+
+        // Esc closes without saving.
+        await openChooser();
+        await T.expectNoIpc("update_ui_state", () => T.key("Escape"), 300);
+        assert(T.hidden("field-chooser-modal"), "Esc closes the Field Chooser");
+
+        // Reset puts the default fields back.
+        await openChooser();
+        $("btn-fc-reset").click();
+        assert(cb("size").checked && !cb("sent").checked && !cb("importance").checked, "Reset ticks the defaults");
+        const rs = await T.expectIpc("update_ui_state", () => $("btn-fc-ok").click(), (a) => Array.isArray(a.patch?.list_visible_columns));
+        assert(rs.args.patch.list_visible_columns.length === 0, "Default set saved as no choice");
+        assert(shown(hdr("size")) && !shown(hdr("sent")) && !shown(hdr("importance")), "Default columns back");
       },
     ],
     [

@@ -246,6 +246,12 @@
           sender_email: "carol@example.org",
           received_iso: "2026-12-09T07:30:00Z",
           display_date: "12/9/2026 7:30 AM",
+          display_sent: "12/9/2026 7:29 AM",
+          to: "Alice Tester",
+          cc: "Bob Lead",
+          importance: 2,
+          topic: "Q4 Budget Proposal",
+          message_class: "IPM.Note",
           size: 48200,
           size_text: "47.1 KB",
           flags: 0, // unread
@@ -262,6 +268,12 @@
           sender_email: "news@rust-lang.org",
           received_iso: "2026-12-08T18:15:00Z",
           display_date: "12/8/2026 6:15 PM",
+          display_sent: "12/8/2026 6:14 PM",
+          to: "Rust Users",
+          cc: "",
+          importance: 0,
+          topic: "Rust 1.90 Release Notes",
+          message_class: "IPM.Note",
           size: 19400,
           size_text: "18.9 KB",
           flags: 1, // read
@@ -543,6 +555,10 @@
       if (field === "subject") cmp = (a.r.subject || "").localeCompare(b.r.subject || "");
       else if (field === "sender") cmp = (a.r.sender_name || "").localeCompare(b.r.sender_name || "");
       else if (field === "size") cmp = (a.r.size || 0) - (b.r.size || 0);
+      else if (field === "to" || field === "cc" || field === "message_class") cmp = (a.r[field] || "").localeCompare(b.r[field] || "");
+      else if (field === "conversation") cmp = (a.r.topic || "").localeCompare(b.r.topic || "");
+      else if (field === "importance") cmp = (a.r.importance ?? 1) - (b.r.importance ?? 1);
+      else if (field === "sent") cmp = (a.r.display_sent || "").localeCompare(b.r.display_sent || "");
       else cmp = (a.r.received_iso || "").localeCompare(b.r.received_iso || "");
       return cmp * dir;
     });
@@ -550,6 +566,7 @@
       items: indexed.map(({ r, i }) => ({
         i,
         date_text: r.display_date || "",
+        sent_text: r.display_sent || "",
         size_text: r.size_text || "",
         location: "Inbox",
       })),
@@ -574,12 +591,12 @@
         // Exactly what the Windows backend sends (commands/settings.rs): the
         // revision is a string and the Linux-only fields are null.
         return {
-          app_version: "0.1.30",
-          build_revision: "55",
+          app_version: "0.1.31",
+          build_revision: "56",
           build_timestamp: "2026-12-09 01:45 UTC",
           os: "windows",
           arch: "x86_64",
-          openpst_version: "0.1.30",
+          openpst_version: "0.1.31",
           image_scheme_origin: "http://oo-img.localhost",
           xdg_session_type: null,
           wayland_display: null,

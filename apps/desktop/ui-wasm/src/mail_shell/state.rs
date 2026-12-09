@@ -104,9 +104,24 @@ pub struct MessageRow {
     pub has_attachments: bool,
     #[serde(default)]
     pub flag_status: u32,
+    /// Field Chooser columns.
+    #[serde(default, deserialize_with = "crate::tauri::null_as_default")]
+    pub to: String,
+    #[serde(default, deserialize_with = "crate::tauri::null_as_default")]
+    pub cc: String,
+    #[serde(default = "normal_importance")]
+    pub importance: i32,
+    #[serde(default, deserialize_with = "crate::tauri::null_as_default")]
+    pub topic: String,
+    #[serde(default, deserialize_with = "crate::tauri::null_as_default")]
+    pub message_class: String,
     /// Client-side resolved store id (`row.store_id || active_store_id`).
     #[serde(skip)]
     pub resolved_store_id: String,
+}
+
+fn normal_importance() -> i32 {
+    1
 }
 
 impl MessageRow {
@@ -138,6 +153,8 @@ pub struct ArrangedItem {
     pub i: usize,
     #[serde(default)]
     pub date_text: String,
+    #[serde(default, deserialize_with = "crate::tauri::null_as_default")]
+    pub sent_text: String,
     #[serde(default)]
     pub location: String,
     #[serde(default)]
@@ -300,6 +317,8 @@ pub struct UiStateDto {
     pub list_columns: Vec<String>,
     #[serde(default)]
     pub list_column_widths: BTreeMap<String, u32>,
+    #[serde(default)]
+    pub list_visible_columns: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -353,6 +372,7 @@ pub struct AppShellState {
     pub saved_list_width: Option<u32>,
     pub list_columns: Vec<String>,
     pub list_column_widths: BTreeMap<String, u32>,
+    pub list_visible_columns: Vec<String>,
     pub suppress_col_click_until: f64,
     pub active_folder_junk_role: Option<String>,
 
@@ -416,6 +436,7 @@ impl Default for AppShellState {
             saved_list_width: None,
             list_columns: Vec::new(),
             list_column_widths: BTreeMap::new(),
+            list_visible_columns: Vec::new(),
             suppress_col_click_until: 0.0,
             active_folder_junk_role: None,
             checked_nids: BTreeSet::new(),

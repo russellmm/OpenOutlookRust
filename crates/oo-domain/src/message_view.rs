@@ -41,6 +41,14 @@ pub struct ListRow {
     /// Store display name, for the "In Folder" column of search results.
     pub store_name: String,
     pub folder_path: String,
+    /// Display To / Cc lines (Field Chooser columns).
+    pub to: String,
+    pub cc: String,
+    /// MAPI importance: 0 low, 1 normal, 2 high.
+    pub importance: i32,
+    /// Conversation topic.
+    pub topic: String,
+    pub message_class: String,
 }
 
 impl ListRow {
@@ -85,6 +93,14 @@ pub enum SortField {
     Size,
     Unread,
     Flagged,
+    /// Field Chooser columns.
+    Sent,
+    To,
+    Cc,
+    Importance,
+    Conversation,
+    #[serde(rename = "message_class")]
+    MessageClass,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
@@ -118,6 +134,8 @@ pub struct ArrangeOptions {
 pub struct ArrangedItem {
     pub i: u32,
     pub date_text: String,
+    /// The Sent column: submission time, empty when unknown (drafts).
+    pub sent_text: String,
     pub location: String,
     pub size_text: String,
 }
@@ -158,6 +176,10 @@ pub fn arrange_messages<Tz: TimeZone>(
             SortField::Sender => r.sender.clone(),
             SortField::Subject => r.subject.clone(),
             SortField::Folder => r.location(),
+            SortField::To => r.to.clone(),
+            SortField::Cc => r.cc.clone(),
+            SortField::Conversation => r.topic.clone(),
+            SortField::MessageClass => r.message_class.clone(),
             _ => return None,
         };
         Some((openpst_text::fold_str(&s), s.to_lowercase()))
@@ -168,7 +190,15 @@ pub fn arrange_messages<Tz: TimeZone>(
     keyed.sort_by(|(a, ka), (b, kb)| {
         let primary = match opts.sort_field {
             SortField::Date => Ordering::Equal,
-            SortField::Sender | SortField::Subject | SortField::Folder => ka.cmp(kb),
+            SortField::Sender
+            | SortField::Subject
+            | SortField::Folder
+            | SortField::To
+            | SortField::Cc
+            | SortField::Conversation
+            | SortField::MessageClass => ka.cmp(kb),
+            SortField::Sent => a.sent.total_cmp(&b.sent),
+            SortField::Importance => a.importance.cmp(&b.importance),
             SortField::Size => a.size.total_cmp(&b.size),
             SortField::Unread => a.is_unread().cmp(&b.is_unread()),
             SortField::Flagged => a.is_flagged().cmp(&b.is_flagged()),
@@ -200,6 +230,10 @@ pub fn arrange_messages<Tz: TimeZone>(
         out.items.push(ArrangedItem {
             i: r.i,
             date_text: local.as_ref().map(format_list_date).unwrap_or_default(),
+            sent_text: filetime_to_datetime(r.sent as i64, &tz)
+                .as_ref()
+                .map(format_list_date)
+                .unwrap_or_default(),
             location: r.location(),
             size_text: format_bytes(if r.size.is_finite() && r.size > 0.0 {
                 r.size as u64
@@ -627,5 +661,28 @@ mod tests {
             names.iter().map(|n| n.1).collect::<Vec<_>>(),
             ["Beta", "Zeta", "Inbox", "Sent Items", "alpha"]
         );
+    }
+
+    #[test]
+    fn field_chooser_sorts_and_sent_text() {
+        let mut a = row(1, ft(2026, 12, 15, 9, 0), "a", "a");
+        a.to = "Zed".into();
+        a.importance = 2;
+        a.sent = ft(2026, 12, 15, 8, 0);
+        let mut b = row(2, ft(2026, 12, 14, 9, 0), "b", "b");
+        b.to = "amy".into();
+        b.importance = 0;
+        b.sent = ft(2026, 12, 14, 8, 30);
+        let rows = vec![a, b];
+        let by = |f: SortField, d: SortDir| ArrangeOptions { sort_field: f, sort_dir: d, ..Default::default() };
+        assert_eq!(order(&arrange_messages(&rows, &by(SortField::To, SortDir::Asc), &now())), [2, 1]);
+        assert_eq!(order(&arrange_messages(&rows, &by(SortField::Importance, SortDir::Desc), &now())), [1, 2]);
+        assert_eq!(order(&arrange_messages(&rows, &by(SortField::Sent, SortDir::Asc), &now())), [2, 1]);
+        let out = arrange_messages(&rows, &by(SortField::Sent, SortDir::Desc), &now());
+        assert_eq!(out.items[0].sent_text, "12/15/2026 8:00 AM");
+        let none = arrange_messages(&[row(3, ft(2026, 12, 1, 9, 0), "c", "c")], &ArrangeOptions::default(), &now());
+        assert_eq!(none.items[0].sent_text, "", "no sent time -> empty");
+        let f: SortField = serde_json::from_str("\"message_class\"").unwrap();
+        assert_eq!(f, SortField::MessageClass);
     }
 }

@@ -52,6 +52,12 @@ pub(crate) struct CachedMessageRow {
     pub flag_status: i64,
     pub folder_nid: Option<u32>,
     pub folder_path: String,
+    /// Field Chooser columns (empty / 1 for search hits, which carry only `to`).
+    pub to: String,
+    pub cc: String,
+    pub importance: i32,
+    pub topic: String,
+    pub message_class: String,
 }
 
 impl CachedMessageRow {
@@ -71,6 +77,11 @@ impl CachedMessageRow {
             flag_status: i64::from(r.flag_status),
             folder_nid: Some(folder_nid),
             folder_path: String::new(),
+            to: r.to,
+            cc: r.cc,
+            importance: r.importance,
+            topic: r.topic,
+            message_class: r.message_class,
         }
     }
 
@@ -90,6 +101,11 @@ impl CachedMessageRow {
             flag_status: 0,
             folder_nid: Some(h.hit.folder),
             folder_path: h.hit.folder_path,
+            to: h.hit.to,
+            cc: String::new(),
+            importance: 1,
+            topic: String::new(),
+            message_class: String::new(),
         }
     }
 
@@ -106,6 +122,11 @@ impl CachedMessageRow {
             flag_status: self.flag_status,
             store_name: self.store_name.clone(),
             folder_path: self.folder_path.clone(),
+            to: self.to.clone(),
+            cc: self.cc.clone(),
+            importance: self.importance,
+            topic: self.topic.clone(),
+            message_class: self.message_class.clone(),
         }
     }
 }

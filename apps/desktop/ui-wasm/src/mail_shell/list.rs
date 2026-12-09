@@ -170,7 +170,7 @@ pub fn set_sort(ctx: &ShellCtx, field: &str) {
             };
         } else {
             g.sort_field = field.to_string();
-            g.sort_dir = if matches!(field, "date" | "size" | "unread" | "flagged") {
+            g.sort_dir = if matches!(field, "date" | "size" | "unread" | "flagged" | "sent" | "importance") {
                 "desc".to_string()
             } else {
                 "asc".to_string()
@@ -513,6 +513,7 @@ pub fn render_message_list(ctx: &ShellCtx, pre_arranged: Option<ArrangedList>) {
                         .map(|i| ArrangedItem {
                             i,
                             date_text: String::new(),
+                            sent_text: String::new(),
                             location: String::new(),
                             size_text: None,
                         })
@@ -894,6 +895,30 @@ fn build_message_row_element(
                 .unwrap_or_else(|| format_bytes_mail(row.size));
             col_size.set_text_content(Some(&sz));
             let _ = el.append_child(&col_size);
+        }
+        // Field Chooser columns: always built, shown or hidden by the column
+        // layout style (mail_shell/columns.rs), so toggling never re-renders.
+        let (imp_txt, imp_cls) = match row.importance {
+            i if i >= 2 => ("!", "col-importance imp-high"),
+            0 => ("↓", "col-importance imp-low"),
+            _ => ("", "col-importance"),
+        };
+        for (cls, txt, tip) in [
+            ("col-to", row.to.as_str(), true),
+            ("col-cc", row.cc.as_str(), true),
+            ("col-sent", meta.sent_text.as_str(), false),
+            (imp_cls, imp_txt, false),
+            ("col-conversation", row.topic.as_str(), true),
+            ("col-msgclass", row.message_class.as_str(), true),
+        ] {
+            if let Ok(cell) = d.create_element("div") {
+                cell.set_class_name(cls);
+                cell.set_text_content(Some(txt));
+                if tip && !txt.is_empty() {
+                    let _ = cell.set_attribute("title", txt);
+                }
+                let _ = el.append_child(&cell);
+            }
         }
     }
 
