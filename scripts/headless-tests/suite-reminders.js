@@ -16,13 +16,19 @@ window.addEventListener("load", () => {
         const text = document.body.textContent || "";
         assert(text.includes("Quarterly Review") && text.includes("Call Dentist"), "Missing dummy reminders");
 
+        // Open Item focuses calendar date
+        const openBtn = Array.from(document.querySelectorAll("button")).find((b) => b.textContent.trim() === "Open Item");
+        assert(openBtn && !openBtn.disabled, "Open Item button missing or disabled");
+        openBtn.click();
+        await waitFor(() => lastIpc("focus_calendar_date"), 4000, "focus_calendar_date IPC");
+
         // Snooze first reminder
         const snoozeBtn = Array.from(document.querySelectorAll("button")).find((b) => b.textContent.trim() === "Snooze");
         assert(snoozeBtn && !snoozeBtn.disabled, "Snooze button missing or disabled");
         snoozeBtn.click();
         await waitFor(() => lastIpc("snooze_reminders"), 4000, "snooze_reminders IPC");
 
-        // Dismiss remaining reminder
+        // Dismiss remaining reminder -> triggers empty auto-close
         await waitFor(() => document.querySelectorAll(".rem-row").length === 1, 4000, "1 reminder left");
         const dismissBtn = Array.from(document.querySelectorAll("button")).find((b) => b.textContent.trim() === "Dismiss");
         assert(dismissBtn && !dismissBtn.disabled, "Dismiss button missing or disabled");

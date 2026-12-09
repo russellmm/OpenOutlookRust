@@ -38,13 +38,14 @@ $mimeTypes = @{
 }
 
 $suiteMap = @{
-  "main"      = @{ path = "/index.html"; suite = "suite-main.js" }
-  "compose"   = @{ path = "/compose.html?mode=new&storeId=acct:acct-ms-1"; suite = "suite-compose.js" }
-  "reader"    = @{ path = "/reader.html?store=acct:acct-ms-1&nid=1001"; suite = "suite-reader.js" }
-  "reminders" = @{ path = "/reminders.html"; suite = "suite-reminders.js" }
+  "main"            = @{ path = "/index.html"; suite = "suite-main.js" }
+  "compose"         = @{ path = "/compose.html?mode=new&storeId=acct:acct-ms-1"; suite = "suite-compose.js" }
+  "compose-forward" = @{ path = "/compose.html?mode=forward&store=acct:acct-ms-1&source=1001"; suite = "suite-compose-forward.js" }
+  "reader"          = @{ path = "/reader.html?store=acct:acct-ms-1&nid=1001"; suite = "suite-reader.js" }
+  "reminders"       = @{ path = "/reminders.html"; suite = "suite-reminders.js" }
 }
 
-$selectedKeys = if ($Only) { @($Only) } else { @("main", "compose", "reader", "reminders") }
+$selectedKeys = if ($Only) { @($Only) } else { @("main", "compose", "compose-forward", "reader", "reminders") }
 
 # Find a free loopback TCP port
 $probe = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)

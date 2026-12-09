@@ -75,6 +75,7 @@ cargo run -p openoutlook-desktop
 ```powershell
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-daily-driver.ps1
 cargo run -p openoutlook-desktop
 ```
 

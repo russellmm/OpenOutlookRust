@@ -31,5 +31,23 @@ window.addEventListener("load", () => {
         );
       },
     ],
+    [
+      "Popout Reader actions: Download Pictures, Reply, Reply All, Forward, Export EML & Delete",
+      async () => {
+        const lastIpc = (cmd) => [...window.__OO_IPC_LOG].reverse().find((x) => x.cmd === cmd);
+        document.getElementById("r-load-ext").click();
+        await waitFor(() => lastIpc("read_message")?.args?.loadExternal === true, 4000, "Reader Download Pictures");
+        document.getElementById("r-reply").click();
+        await waitFor(() => lastIpc("open_compose_window")?.args?.mode === "reply", 4000, "Reader Reply");
+        document.getElementById("r-reply-all").click();
+        await waitFor(() => lastIpc("open_compose_window")?.args?.mode === "reply_all", 4000, "Reader Reply All");
+        document.getElementById("r-forward").click();
+        await waitFor(() => lastIpc("open_compose_window")?.args?.mode === "forward", 4000, "Reader Forward");
+        document.getElementById("r-export-eml").click();
+        await waitFor(() => lastIpc("export_message_eml"), 4000, "Reader Export EML");
+        document.getElementById("r-delete").click();
+        await waitFor(() => lastIpc("delete_messages"), 4000, "Reader Delete");
+      },
+    ],
   ]);
 });

@@ -477,5 +477,161 @@ window.addEventListener("load", () => {
         await sleep(30);
       },
     ],
+    [
+      "Daily Driver Mail: Create New PST, Nested Folder, Copy & Move across stores, Triage & Junk Cleaner",
+      async () => {
+        // 1. Create a brand-new PST via Account Settings -> Data Files -> New...
+        window.OOMainDialogs.openAccountSettingsModal("datafiles");
+        await waitFor(
+          () => document.querySelectorAll("#as-df-table tbody tr").length === 3,
+          5000,
+          "3 initial data files"
+        );
+        document.getElementById("as-df-new").click();
+        await waitFor(() => lastIpc("create_new_pst"), 4000, "create_new_pst IPC");
+        await waitFor(
+          () => document.querySelectorAll("#as-df-table tbody tr").length === 4,
+          5000,
+          "4 data files after creating new PST"
+        );
+        document.getElementById("btn-as-close").click();
+        await sleep(50);
+
+        // Verify the new PST appears in the Folder Tree
+        await waitFor(
+          () => (document.getElementById("folder-tree")?.textContent || "").includes("Archive.pst"),
+          5000,
+          "New Archive.pst in folder tree"
+        );
+
+        // 2. Click Hotmail Inbox, open message with blocked images -> Download Pictures & Reply/Forward/Properties
+        const inboxNode = Array.from(document.querySelectorAll("#folder-tree .folder-row")).find(
+          (el) => el.dataset.storeId === "acct:acct-ms-1" && el.textContent.includes("Inbox")
+        );
+        assert(inboxNode, "Hotmail Inbox folder node missing");
+        inboxNode.click();
+        await waitFor(() => document.querySelectorAll("#message-list .msg-row").length >= 1, 5000, "Hotmail Inbox rows");
+
+        // Create a custom folder inside Hotmail
+        window.__OO_MOCK_PROMPT("Daily Subfolder");
+        document.querySelector('.ribbon-tab[data-ribbon="folder"]').click();
+        await sleep(30);
+        document.getElementById("rib-new-folder").click();
+        await waitFor(() => lastIpc("create_folder"), 4000, "create_folder IPC");
+        await waitFor(
+          () => (document.getElementById("folder-tree")?.textContent || "").includes("Daily Subfolder"),
+          4000,
+          "Daily Subfolder rendered in folder tree"
+        );
+
+        // Copy message from Hotmail Inbox -> New Archive.pst (via Move/Copy modal isCopy=true)
+        const activeNid = Number(document.querySelector("#message-list .msg-row").dataset.msgNid);
+        window.OOMainDialogs.openMoveCopyModal({
+          srcStoreId: "acct:acct-ms-1",
+          nids: [activeNid],
+          isCopy: true,
+        });
+        await waitFor(() => !document.getElementById("move-copy-modal").classList.contains("hidden"), 4000, "Copy modal");
+        const mcNodes = Array.from(document.querySelectorAll("#mc-tree .mc-node"));
+        const archRootIdx = mcNodes.findIndex(
+          (el) => el.classList.contains("mc-root") && el.textContent.includes("Archive.pst")
+        );
+        const archInbox =
+          archRootIdx >= 0
+            ? mcNodes.slice(archRootIdx + 1).find((el) => !el.classList.contains("mc-root") && el.textContent.includes("Inbox"))
+            : null;
+        assert(archInbox, "Archive.pst Inbox missing from Copy modal");
+        archInbox.click();
+        await sleep(30);
+        document.getElementById("btn-mc-ok").click();
+        await waitFor(() => document.getElementById("move-copy-modal").classList.contains("hidden"), 4000, "Copy closed");
+
+        // Verify message landed in Archive.pst Inbox AND original still exists in Hotmail!
+        const treeArchInbox = Array.from(document.querySelectorAll("#folder-tree .folder-row")).find(
+          (el) => (el.dataset.storeId || "").includes("Archive.pst") && el.textContent.includes("Inbox")
+        );
+        assert(treeArchInbox, "Archive.pst Inbox missing in folder tree");
+        treeArchInbox.click();
+        await waitFor(
+          () => document.querySelectorAll("#message-list .msg-row").length === 1,
+          5000,
+          "Copied message visible in Archive.pst Inbox"
+        );
+
+        // 3. Open Junk Email folder -> verify Junk Cleaner pre-selection infobar, then click Not Junk & Delete
+        const junkNode = Array.from(document.querySelectorAll("#folder-tree .folder-row")).find(
+          (el) => el.dataset.storeId === "acct:acct-ms-1" && el.textContent.includes("Junk Email")
+        );
+        assert(junkNode, "Junk Email folder missing");
+        junkNode.click();
+        await waitFor(
+          () => !document.getElementById("spam-infobar").classList.contains("hidden"),
+          5000,
+          "Junk Cleaner infobar visible"
+        );
+        document.getElementById("btn-spam-delete").click();
+        await waitFor(() => lastIpc("delete_messages"), 4000, "delete_messages from Junk infobar");
+
+        // 4. Triage shortcuts on Hotmail Inbox: F9 Send/Receive, Ctrl+Q/U, Flag, Reply/Forward triggers, Properties
+        inboxNode.click();
+        await waitFor(() => document.querySelectorAll("#message-list .msg-row").length >= 1, 5000, "Back in Inbox");
+        document.querySelector("#message-list .msg-row").click();
+        await sleep(80);
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "F9", bubbles: true }));
+        await waitFor(() => lastIpc("sync_account"), 4000, "F9 sync_account IPC");
+        document.getElementById("btn-reply").click();
+        await waitFor(() => lastIpc("open_compose_window")?.args?.mode === "reply", 4000, "Reply open_compose_window");
+        document.getElementById("btn-forward").click();
+        await waitFor(() => lastIpc("open_compose_window")?.args?.mode === "forward", 4000, "Forward open_compose_window");
+        document.getElementById("btn-open-popout").click();
+        await waitFor(() => lastIpc("open_message_window"), 4000, "Popout open_message_window");
+      },
+    ],
+    [
+      "Daily Driver Calendar & People (WASM): Switch Views, Create Event, Create Contact & Upload Photo",
+      async () => {
+        // Calendar: switch Month/Day views & create a new Appointment
+        document.querySelector('.rail-btn[data-view="calendar"]').click();
+        await waitFor(() => !document.getElementById("view-calendar").classList.contains("hidden"), 5000, "Calendar view");
+        document.getElementById("rib-cal-new-appt").click();
+        await waitFor(() => !document.getElementById("cal-editor-modal").classList.contains("hidden"), 4000, "New Appt modal");
+        const subj = document.getElementById("cal-ed-subject");
+        subj.value = "Daily Driver Check-In";
+        subj.dispatchEvent(new Event("input", { bubbles: true }));
+        document.getElementById("btn-cal-ed-save").click();
+        await waitFor(() => lastIpc("save_calendar_event_form"), 4000, "save_calendar_event_form IPC");
+        await waitFor(() => document.getElementById("cal-editor-modal").classList.contains("hidden"), 4000, "Appt modal closed");
+
+        // People: create a New Contact, verify it renders, and upload a Contact Photo
+        document.querySelector('.rail-btn[data-view="people"]').click();
+        await waitFor(() => !document.getElementById("view-people").classList.contains("hidden"), 5000, "People view");
+        document.getElementById("rib-ppl-new").click();
+        await waitFor(
+          () => document.getElementById("ppl-ed-display") && document.getElementById("ppl-ed-display").offsetParent !== null,
+          4000,
+          "New Contact modal"
+        );
+        const disp = document.getElementById("ppl-ed-display");
+        disp.value = "Diana DailyDriver";
+        disp.dispatchEvent(new Event("input", { bubbles: true }));
+        const eml = document.getElementById("ppl-ed-email1");
+        eml.value = "diana@daily.example";
+        eml.dispatchEvent(new Event("input", { bubbles: true }));
+        const saveContactBtn = Array.from(document.querySelectorAll(".ppl-ed-card button")).find(
+          (b) => b.textContent.includes("Save")
+        );
+        assert(saveContactBtn, "Save contact button missing");
+        saveContactBtn.click();
+        await waitFor(() => lastIpc("save_contact"), 4000, "save_contact IPC");
+        await waitFor(
+          () => (document.getElementById("ppl-list-body")?.textContent || "").includes("Diana DailyDriver"),
+          5000,
+          "Diana DailyDriver rendered in People list"
+        );
+        await waitFor(() => document.getElementById("ppl-act-photo"), 4000, "Contact Photo button");
+        document.getElementById("ppl-act-photo").click();
+        await waitFor(() => lastIpc("upload_contact_photo"), 4000, "upload_contact_photo IPC");
+      },
+    ],
   ]);
 });

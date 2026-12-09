@@ -269,6 +269,22 @@
           has_attachments: false,
           flag_status: 2,
         },
+        {
+          nid: 1003,
+          store_id: "acct:acct-ms-1",
+          folder_nid: 101,
+          subject: "Weekly Design Review",
+          sender_name: "Dave Lead",
+          sender_email: "dave@example.org",
+          received_iso: "2026-12-09T06:00:00Z",
+          display_date: "12/9/2026 6:00 AM",
+          size: 15200,
+          size_text: "14.8 KB",
+          flags: 0, // unread
+          is_read: false,
+          has_attachments: false,
+          flag_status: 0,
+        },
       ],
       "acct:acct-ms-1:104": [
         {
@@ -322,7 +338,9 @@
         html_body: "<!doctype html><html><body><p>Hi Alice, please see the attached Q4 budget spreadsheet.</p></body></html>",
         plain_text: "Hi Alice, please see the attached Q4 budget spreadsheet.",
         text_body: "Hi Alice, please see the attached Q4 budget spreadsheet.",
-        external_images_blocked: 0,
+        remote_loaded: false,
+        stats: { remote_images_blocked: 2, inline_images_resolved: 0, remote_images_loaded: 0, phishing_warning: null },
+        external_images_blocked: 2,
         phishing_warning: null,
         is_read: false,
         attachments: [
@@ -468,6 +486,26 @@
       },
     ],
     nextFolderNid: 900,
+    nextMsgNid: 6000,
+    nextPstIdx: 1,
+    events: [
+      {
+        account_id: "acct-ms-1",
+        event_id: "ev-1",
+        calendar_id: "cal-1",
+        subject: "Weekly Standup",
+        location: "Teams",
+        start_iso: "2026-12-09T17:00:00Z",
+        end_iso: "2026-12-09T17:30:00Z",
+        is_all_day: false,
+        show_as: "busy",
+        is_reminder_on: true,
+        reminder_minutes_before_start: 15,
+        attendees: [{ name: "Carol", address: "carol@example.org" }],
+        body_preview: "Sync up",
+        body_text: "Sync up",
+      },
+    ],
     lastCachedFolderKey: "acct:acct-ms-1:101",
   };
 
@@ -665,16 +703,150 @@
         };
       case "probe_secret_store":
         return { ok: true, backend: "Windows Credential Manager", detail: "Ready" };
-      case "delete_messages":
+      case "create_new_pst": {
+        const idx = state.nextPstIdx++;
+        const dest = args.destPath || `C:\\DummyArchives\\NewArchive_${idx}.pst`;
+        const name = args.displayName || dest.split("\\").pop() || `NewArchive_${idx}.pst`;
+        const storeId = `pst:${dest}`;
+        const rootNid = 400 + idx * 10;
+        state.stores.push({
+          store_id: storeId,
+          display_name: name,
+          kind: "pst",
+          writable: true,
+          account_id: null,
+          ipm_root: rootNid,
+          path: dest,
+          size_bytes: 271360,
+          status: "editable",
+          can_enable_editing: true,
+          folders: [
+            { info: { nid: rootNid + 1, name: "Inbox", unread_count: 0, total_count: 0 }, children: [] },
+            { info: { nid: rootNid + 2, name: "Deleted Items", unread_count: 0, total_count: 0 }, children: [] },
+          ],
+        });
+        state.messagesByFolder[`${storeId}:${rootNid + 1}`] = [];
+        return { store_id: storeId, display_name: name, path: dest };
+      }
+      case "sync_account":
+        return { email: "alice.tester@outlook.com", imported: 1, updated: 0, detail: "Up to date" };
+      case "rename_folder": {
+        const st = state.stores.find((s) => s.store_id === args.storeId);
+        const renameWalk = (nodes) => {
+          for (const n of nodes || []) {
+            if (n.info.nid === args.folderNid) { n.info.name = args.newName; return true; }
+            if (renameWalk(n.children)) return true;
+          }
+          return false;
+        };
+        if (st) renameWalk(st.folders);
+        return { ok: true, message: `Renamed folder to "${args.newName}".` };
+      }
+      case "delete_folder": {
+        const st = state.stores.find((s) => s.store_id === args.storeId);
+        const delWalk = (nodes) => {
+          for (let i = 0; i < (nodes || []).length; i++) {
+            if (nodes[i].info.nid === args.folderNid) { nodes.splice(i, 1); return true; }
+            if (delWalk(nodes[i].children)) return true;
+          }
+          return false;
+        };
+        if (st) delWalk(st.folders);
+        return { ok: true, message: "Deleted folder." };
+      }
+      case "empty_deleted_items": {
+        const key = `${args.storeId}:${args.folderNid}`;
+        state.messagesByFolder[key] = [];
+        return { ok: true, message: "Emptied Deleted Items." };
+      }
+      case "delete_messages": {
+        const nids = new Set(args.msgNids || []);
+        for (const [k, list] of Object.entries(state.messagesByFolder)) {
+          if (!k.startsWith(`${args.storeId}:`)) continue;
+          const delKey = `${args.storeId}:105`;
+          const kept = [];
+          for (const r of list) {
+            if (nids.has(r.nid)) {
+              if (!args.permanent && k !== delKey) {
+                if (!state.messagesByFolder[delKey]) state.messagesByFolder[delKey] = [];
+                state.messagesByFolder[delKey].push({ ...r, folder_nid: 105 });
+              }
+            } else {
+              kept.push(r);
+            }
+          }
+          state.messagesByFolder[k] = kept;
+        }
         return { ok: true, message: `Deleted ${(args.msgNids || []).length} message(s).` };
+      }
       case "read_message": {
         const key = `${args.storeId}:${args.msgNid}`;
-        return (
-          JSON.parse(JSON.stringify(state.renderedMessages[key] || state.renderedMessages["acct:acct-ms-1:1001"]))
+        const base = JSON.parse(
+          JSON.stringify(state.renderedMessages[key] || state.renderedMessages["acct:acct-ms-1:1001"])
         );
+        const trusted = (state.settings.trust_center.trusted_senders || []).includes(base.sender_email);
+        if (args.loadExternal || trusted) {
+          base.remote_loaded = true;
+          base.external_images_blocked = 0;
+          if (base.stats) {
+            base.stats.remote_images_loaded = base.stats.remote_images_blocked || 0;
+            base.stats.remote_images_blocked = 0;
+          }
+        }
+        return base;
       }
-      case "set_message_state":
-        return { ok: true };
+      case "trust_sender":
+        if (args.email && !state.settings.trust_center.trusted_senders.includes(args.email)) {
+          state.settings.trust_center.trusted_senders.push(args.email);
+        }
+        return `Trusted sender ${args.email}`;
+      case "trust_domain":
+        if (args.domain) state.settings.trust_center.trusted_domains.push(args.domain);
+        return `Trusted domain for ${args.domain}`;
+      case "mark_sender_safe":
+      case "mark_sender_blocked":
+        return `Updated sender list for ${args.email}`;
+      case "junk_action_message": {
+        const nids = new Set(args.msgNids || []);
+        const destF = args.action === "not_junk" ? 101 : args.action === "block_sender" ? 104 : null;
+        if (destF !== null) {
+          const destKey = `${args.storeId}:${destF}`;
+          if (!state.messagesByFolder[destKey]) state.messagesByFolder[destKey] = [];
+          for (const [k, list] of Object.entries(state.messagesByFolder)) {
+            if (!k.startsWith(`${args.storeId}:`) || k === destKey) continue;
+            const kept = [];
+            for (const r of list) {
+              if (nids.has(r.nid)) {
+                state.messagesByFolder[destKey].push({ ...r, folder_nid: destF });
+              } else {
+                kept.push(r);
+              }
+            }
+            state.messagesByFolder[k] = kept;
+          }
+        }
+        return { ok: true, message: `Applied ${args.action} to ${(args.msgNids || []).length} message(s).` };
+      }
+      case "scan_folder_junk":
+        return { scanned: 2, flagged: 1, hits: [{ nid: 1401, verdict: { summary: "Blocked TLD (.xyz)" } }] };
+      case "set_message_state": {
+        const nids = new Set(args.msgNids || []);
+        for (const [k, list] of Object.entries(state.messagesByFolder)) {
+          if (!k.startsWith(`${args.storeId}:`)) continue;
+          for (const r of list) {
+            if (nids.has(r.nid)) {
+              if (typeof args.read === "boolean") {
+                r.is_read = args.read;
+                r.flags = args.read ? (r.flags | 1) : (r.flags & ~1);
+              }
+              if (typeof args.flag === "number") {
+                r.flag_status = args.flag;
+              }
+            }
+          }
+        }
+        return { ok: true, message: "Updated message state." };
+      }
       case "update_cached_message_state":
         return { ok: true };
       case "compute_neighbor_selection":
@@ -687,16 +859,61 @@
         return "Opened attachment";
       case "open_external_url":
         return "Opened URL";
+      case "open_compose_window":
+      case "open_message_window":
+        return null;
       case "transfer_messages":
       case "move_messages":
-      case "move_message":
-        return { ok: true, moved: (args.msgNids || [1]).length, message: "Transferred selected item(s)." };
+      case "move_message": {
+        const srcStore = args.srcStoreId || args.storeId;
+        const dstStore = args.destStoreId || srcStore;
+        const dstFolder = args.destFolderNid;
+        const isCopy = Boolean(args.isCopy);
+        const nids = new Set(args.msgNids || []);
+        const destKey = `${dstStore}:${dstFolder}`;
+        if (!state.messagesByFolder[destKey]) state.messagesByFolder[destKey] = [];
+        let movedCount = 0;
+        for (const [k, list] of Object.entries(state.messagesByFolder)) {
+          if (!k.startsWith(`${srcStore}:`) || k === destKey) continue;
+          const kept = [];
+          for (const r of list) {
+            if (nids.has(r.nid)) {
+              movedCount++;
+              const newNid = isCopy || dstStore !== srcStore ? state.nextMsgNid++ : r.nid;
+              const clone = { ...r, nid: newNid, store_id: dstStore, folder_nid: dstFolder };
+              state.messagesByFolder[destKey].push(clone);
+              const srcRend = state.renderedMessages[`${srcStore}:${r.nid}`];
+              if (srcRend) {
+                state.renderedMessages[`${dstStore}:${newNid}`] = { ...JSON.parse(JSON.stringify(srcRend)), nid: newNid };
+              }
+              if (isCopy) kept.push(r);
+            } else {
+              kept.push(r);
+            }
+          }
+          state.messagesByFolder[k] = kept;
+        }
+        return { ok: true, moved: movedCount, message: `${isCopy ? "Copied" : "Moved"} ${movedCount || nids.size} item(s).` };
+      }
       case "create_folder": {
         const nid = state.nextFolderNid++;
         const st = state.stores.find((s) => s.store_id === args.storeId);
+        const node = { info: { nid, name: args.name, unread_count: 0, total_count: 0 }, children: [] };
         if (st) {
-          st.folders.push({ info: { nid, name: args.name, unread_count: 0, total_count: 0 }, children: [] });
+          let inserted = false;
+          if (args.parentNid) {
+            const addUnder = (nodes) => {
+              for (const n of nodes || []) {
+                if (n.info.nid === args.parentNid) { n.children.push(node); return true; }
+                if (addUnder(n.children)) return true;
+              }
+              return false;
+            };
+            inserted = addUnder(st.folders);
+          }
+          if (!inserted) st.folders.push(node);
         }
+        state.messagesByFolder[`${args.storeId}:${nid}`] = [];
         return { ok: true, nid, name: args.name, message: `Created folder "${args.name}".` };
       }
       case "get_junk_summary":
@@ -733,8 +950,17 @@
         return `Saved ${(state.junkBundle.keywords.keywords || []).length} keyword(s).`;
       case "get_junk_cleaner_log":
         return [...state.junkLog];
-      case "run_inbox_spam_check":
+      case "run_inbox_spam_check": {
+        const role = args.folderNid === 104 ? "junk" : "inbox";
+        if (role === "junk") {
+          const rows = state.messagesByFolder[`${args.storeId}:${args.folderNid}`] || [];
+          return {
+            enabled: true,
+            hits: rows.map((r) => ({ nid: r.nid, reason: "Blocked TLD (.xyz/.top)" })),
+          };
+        }
         return { enabled: true, hits: [] };
+      }
       case "preview_clean_junk":
         return {
           store_id: args.storeId || "acct:acct-ms-1",
@@ -753,21 +979,40 @@
           { id: "cal-2", name: "Team", color: "#0b6a0b", is_default: false, can_edit: true },
         ];
       case "fetch_calendar_events":
-        return [
-          {
-            id: "ev-1",
-            calendar_id: "cal-1",
-            subject: "Weekly Standup",
-            location: "Teams",
-            start_iso: "2026-12-09T17:00:00Z",
-            end_iso: "2026-12-09T17:30:00Z",
-            is_all_day: false,
-            show_as: "busy",
-            reminder_minutes: 15,
-            attendees: ["carol@example.org"],
-            body_preview: "Sync up",
-          },
-        ];
+      case "get_calendar_events":
+        return JSON.parse(JSON.stringify(state.events));
+      case "step_calendar_view_dates":
+        return { anchor_date: args.anchorDate || "2026-12-09", mini_base_month: "2026-12-01" };
+      case "shift_calendar_mini_month":
+        return "2027-01-01";
+      case "format_calendar_event_for_editor":
+        return { start_date: "2026-12-09", start_time: "17:00", end_date: "2026-12-09", end_time: "17:30" };
+      case "save_calendar_event_form": {
+        const form = args.form || args.input || {};
+        const ev = {
+          account_id: args.accountId || "acct-ms-1",
+          event_id: args.eventId || `ev-${state.nextMsgNid++}`,
+          calendar_id: args.calendarId || "cal-1",
+          subject: form.subject || "New Event",
+          location: form.location || "",
+          start_iso: "2026-12-09T19:00:00Z",
+          end_iso: "2026-12-09T19:30:00Z",
+          is_all_day: Boolean(form.is_all_day),
+          show_as: form.show_as || "busy",
+          is_reminder_on: true,
+          reminder_minutes_before_start: 15,
+          attendees: [],
+          body_preview: form.notes || "",
+          body_text: form.notes || "",
+        };
+        const idx = state.events.findIndex((e) => e.event_id === ev.event_id);
+        if (idx >= 0) state.events[idx] = ev;
+        else state.events.push(ev);
+        return ev;
+      }
+      case "delete_calendar_event":
+        state.events = state.events.filter((e) => e.event_id !== args.eventId);
+        return "Deleted event";
       case "compute_calendar_view": {
         const anchor = args.anchorDate || "2026-12-09";
         const mkMini = (title) => ({
@@ -801,9 +1046,43 @@
       case "list_contact_folders":
         return [{ account_id: "acct-ms-1", folder_id: "", name: "Contacts", is_default: true }];
       case "fetch_contacts":
+      case "get_contacts":
         return JSON.parse(JSON.stringify(state.contacts));
+      case "save_contact": {
+        const inp = args.input || {};
+        const ct = {
+          account_id: args.accountId || "acct-ms-1",
+          contact_id: args.contactId || `ct-${state.nextMsgNid++}`,
+          display_name: inp.display_name || `${inp.given_name || ""} ${inp.surname || ""}`.trim() || "New Contact",
+          given_name: inp.given_name || "",
+          surname: inp.surname || "",
+          company: inp.company_name || "",
+          job_title: inp.job_title || "",
+          emails: inp.emails || [],
+          mobile_phone: inp.mobile_phone || "",
+          business_phones: inp.business_phones || [],
+          home_phones: inp.home_phones || [],
+          notes: inp.personal_notes || "",
+        };
+        const idx = state.contacts.findIndex((c) => c.contact_id === ct.contact_id);
+        if (idx >= 0) state.contacts[idx] = ct;
+        else state.contacts.push(ct);
+        return ct;
+      }
+      case "delete_contact":
+        state.contacts = state.contacts.filter((c) => c.contact_id !== args.contactId);
+        return "Deleted contact";
+      case "upload_contact_photo":
+        return "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR42mP8z8DwHwyZGBgAAA8BAQ/uV2nSAAAAAElFTkSuQmCC";
       case "arrange_contacts_view": {
-        const rows = state.contacts.map((c) => {
+        const q = String(args.opts?.query || "").trim().toLowerCase();
+        const filtered = state.contacts.filter((c) =>
+          !q ||
+          (c.display_name || "").toLowerCase().includes(q) ||
+          (c.company || "").toLowerCase().includes(q) ||
+          (c.emails || []).some((e) => e.toLowerCase().includes(q))
+        );
+        const rows = filtered.map((c) => {
           const primary_email = (c.emails || [])[0] || "";
           const primary_phone = c.mobile_phone || (c.business_phones || [])[0] || "";
           return {
@@ -874,6 +1153,26 @@
           unresolved: [],
           resolved_count: 1,
         };
+      case "load_reply_forward_data": {
+        const isFwd = args.mode === "forward";
+        const isAll = args.mode === "reply_all";
+        return {
+          to: isFwd ? "" : "carol@example.org",
+          cc: isAll ? "team@example.org" : "",
+          bcc: "",
+          subject: isFwd ? "Fwd: Q4 Budget Proposal" : "Re: Q4 Budget Proposal",
+          html: "<hr><p><b>From:</b> Carol Designer &lt;carol@example.org&gt;</p><p>Hi Alice, please see the attached Q4 budget spreadsheet.</p><img src=\"http://oo-img.localhost/proxy-1\" data-oo-remote-src=\"https://cdn.example.org/banner.png\">",
+          in_reply_to: "<q4-budget@example.org>",
+          references: "<q4-budget@example.org>",
+          attachments: isFwd
+            ? [{ id: "att-fwd-0", filename: "budget.xlsx", size_bytes: 42100, mime_type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", base64_data: "UEsDBAo=", source_store_id: "acct:acct-ms-1", source_msg_nid: 1001, source_att_index: 0 }]
+            : [],
+        };
+      }
+      case "inspect_attach_file":
+        return { name: "report.pdf", size: 14200, mime_type: "application/pdf", path: args.path || "C:\\DummyFiles\\report.pdf" };
+      case "convert_compose_body":
+        return args.toPlain ? "Plain body text" : "<div>Plain body text</div>";
       case "build_compose_table_html":
         return "<table border=\"1\"><tr><td>&nbsp;</td><td>&nbsp;</td></tr></table>";
       case "build_compose_signature_html":

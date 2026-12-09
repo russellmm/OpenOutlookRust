@@ -265,8 +265,8 @@ cargo build --release -p openoutlook-desktop
 - Linux: native build inside WSL Ubuntu, then `scripts/build-linux-deb.sh` → `dist/openoutlook-rust_<version>_amd64.deb`.
 - Every build bumps the version (`Cargo.toml`, `tauri.conf.json`) and `BUILD_REVISION` (`build.rs`); README, this file and HANDOFF carry the version line.
 
-### PST Engine Verification
-Engine changes are verified with the tests in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing): unit tests, the PST Lab GUI tests, the app-path test on real PST copies, and headless SCANPST runs (`crates/pstlab/scripts/run_scanpst.ps1`).
+### PST Engine & Full-Stack Daily-Driver Verification
+Engine changes are verified with the tests in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing): unit tests, the PST Lab GUI tests, the app-path test on real PST copies, and headless SCANPST runs (`crates/pstlab/scripts/run_scanpst.ps1`). Full daily-driver end-to-end regression coverage runs via `scripts/test-daily-driver.ps1`, combining Layer 1 (`apps/desktop/src-tauri/tests/daily_driver_e2e.rs` — real PSTs, `AccountMirror` SQLite WAL + PST, live loopback Mock Graph & Gmail HTTP servers, `opst_check` + `opst_verify`) with Layer 2 (`scripts/test-frontend-headless.ps1` — 18 headless Microsoft Edge tests driving the compiled 100% Rust-WASM UI across all 4 windows).
 
 ---
 
