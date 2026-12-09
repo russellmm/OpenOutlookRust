@@ -490,6 +490,38 @@ pub fn oo_open_new_meeting_with(email: &str) {
     }
 }
 
+pub fn oo_switch_main_view(view: &str) {
+    if let Some(oo) = oo_obj() {
+        if let Ok(f) = Reflect::get(&oo, &JsValue::from_str("switchMainView")) {
+            if let Ok(func) = f.dyn_into::<Function>() {
+                let _ = func.call1(&oo, &JsValue::from_str(view));
+            }
+        }
+    }
+}
+
+pub fn oo_default_calendar_reminder_mins() -> u32 {
+    let Some(oo) = oo_obj() else {
+        return 15;
+    };
+    let Ok(f) = Reflect::get(&oo, &JsValue::from_str("getAppSettings")) else {
+        return 15;
+    };
+    let Ok(func) = f.dyn_into::<Function>() else {
+        return 15;
+    };
+    let Ok(settings) = func.call0(&oo) else {
+        return 15;
+    };
+    let Ok(opts) = Reflect::get(&settings, &JsValue::from_str("options")) else {
+        return 15;
+    };
+    let Ok(val) = Reflect::get(&opts, &JsValue::from_str("calendar_default_reminder_mins")) else {
+        return 15;
+    };
+    val.as_f64().map(|n| n.max(0.0) as u32).unwrap_or(15)
+}
+
 pub fn register_window_object(name: &str, obj: &Object) {
     if let Some(win) = web_sys::window() {
         let _ = Reflect::set(&win, &JsValue::from_str(name), obj);

@@ -3,6 +3,7 @@
 //! All migrated windows and views compile into a single `.wasm` bundle so the
 //! Leptos runtime overhead is paid only once across the entire application.
 
+mod calendar;
 mod people;
 mod reader;
 mod reminders;
@@ -23,4 +24,9 @@ pub fn mount_reader() {
 #[wasm_bindgen]
 pub fn mount_people() {
     people::mount_people();
+}
+
+#[wasm_bindgen]
+pub fn mount_calendar() {
+    calendar::mount_calendar();
 }

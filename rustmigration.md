@@ -4,18 +4,18 @@ This document tracks the systematic migration of business logic, state managemen
 
 ---
 
-## Frontend Inventory & Progress (v0.1.22 / Rev 45)
+## Frontend Inventory & Progress (v0.1.23 / Rev 46)
 
 | File | Baseline Lines (KB) | Current Lines (KB) | Delta | Status |
 |---|---:|---:|---:|---|
-| `apps/desktop/frontend/calendar.js` | 1,079 (40.3 KB) | 802 (28.5 KB) | -277 (-25.7%) | Migrated to `oo-domain::calendar_view` + `UiState` (next WASM target) |
+| `apps/desktop/frontend/calendar.js` *(deleted)* | 1,079 (40.3 KB) | 0 (`boot-main-views.js`, 5 lines shared) | -1,079 (-100%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/calendar.rs`)** |
 | `apps/desktop/frontend/main.js` | 6,503 (253.7 KB) | 6,285 (241.6 KB) | -218 (-3.4%) | Migrated to Rust message cache, `UiState`, `display`, `oo-junk`, declarative `data-opt`, non-blocking reader, multi-store Delete fix |
-| `apps/desktop/frontend/compose.js` | 1,859 (62.2 KB) | 1,710 (56.8 KB) | -149 (-8.0%) | Migrated to `oo-domain::recipients` + `oo-html::compose` + `UiState` |
-| `apps/desktop/frontend/people.js` *(deleted)* | 751 (28.1 KB) | 2 (0.09 KB) (`boot-people.js`) | -749 (-99.7%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/people.rs`)** |
+| `apps/desktop/frontend/compose.js` | 1,859 (62.2 KB) | 1,710 (56.8 KB) | -149 (-8.0%) | Migrated to `oo-domain::recipients` + `oo-html::compose` + `UiState` *(next WASM target)* |
+| `apps/desktop/frontend/people.js` *(deleted)* | 751 (28.1 KB) | 5 (0.13 KB) (`boot-main-views.js` shared) | -746 (-99.3%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/people.rs`)** |
 | `apps/desktop/frontend/reminders.js` *(deleted)* | 231 (7.0 KB) | 2 (0.09 KB) (`boot-reminders.js`) | -229 (-99.1%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/reminders.rs`)** |
 | `apps/desktop/frontend/reader.js` *(deleted)* | 217 (8.0 KB) | 2 (0.09 KB) (`boot-reader.js`) | -215 (-99.1%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/reader.rs`)** |
 | `apps/desktop/frontend/email-links.js` | 46 (1.9 KB) | 46 (1.9 KB) | 0 | Thin DOM iframe click bridge (still used by `main.js`; replaced in Rust for `reader.html`) |
-| **Total (handwritten JS)** | **10,686 (401.2 KB)** | **8,849 (329.1 KB)** | **-1,837 (-72.1 KB)** | **Phases 1–3 + Shared Rust-WASM UI (Reminders, Reader, People) complete; 0 `localStorage` calls remain** |
+| **Total (handwritten JS)** | **10,686 (401.2 KB)** | **8,050 (300.7 KB)** | **-2,636 (-100.5 KB)** | **Phases 1–3 + Shared Rust-WASM UI (Reminders, Reader, People, Calendar) complete; 0 `localStorage` calls remain** |
 
 ### Backend Module Split (`apps/desktop/src-tauri/src/`)
 
@@ -112,7 +112,9 @@ Prior migration completed before this plan:
   - Upgraded `apps/desktop/wasm-reminders` into a single shared Leptos 0.7 CSR crate (`apps/desktop/ui-wasm`) exporting `mount_reminders()`, `mount_reader()`, and `mount_people()` from one `.wasm` binary (`apps/desktop/frontend/wasm/oo_ui_wasm_bg.wasm`), with unified build scripts `scripts/build-wasm-ui.{ps1,sh}`.
   - Deleted `apps/desktop/frontend/reader.js` (208 lines) and `apps/desktop/frontend/people.js` (669 lines), plus replaced `email-links.js` inside `reader.html` with pure Rust `tauri::wire_email_frame_links`.
   - **Benchmarks:** Combined `.wasm` for all 3 modules is `700,816` bytes (`684 KB` raw) + `53,127` bytes generated glue; adding **both Reader and People** grew the brotli-embedded `openoutlook-desktop.exe` by only **`+68 KB`** (`24,750,592` → `24,820,224` bytes).
-- [ ] **4.2 Migrate Calendar workspace (`calendar.js`, 802 lines) into `oo-ui-wasm`**
+- [x] **4.2 Migrate Calendar workspace (`calendar.js`, 802 lines) into `oo-ui-wasm`**
+  - Implemented `apps/desktop/ui-wasm/src/calendar.rs`, wired `index.html` to a single `wasm/boot-main-views.js` mounting both Calendar and People once, deleted `calendar.js` and `boot-people.js`, and removed 118 lines of static Calendar HTML/modal markup.
+  - **Benchmarks:** Combined `oo_ui_wasm_bg.wasm` (all 4 modules: Reminders, Reader, People, Calendar) is `964,655` bytes (`942 KB` raw); adding Calendar grew the brotli-embedded `openoutlook-desktop.exe` by only **`+40 KB`** (`24,878,592` → `24,919,552` bytes).
 - [ ] **4.3 Migrate Compose window (`compose.js`, 1,710 lines) into `oo-ui-wasm`** (keeping tiny `contenteditable` WYSIWYG interop shim)
 - [ ] **4.4 Migrate Main Mail shell & dialogs (`main.js`, 6,285 lines) into `oo-ui-wasm`**
 
@@ -143,3 +145,6 @@ Prior migration completed before this plan:
   - Added Reply/Forward remote `https://` image preservation (`sanitize_compose_html_for_editor` via SSRF-safe `oo-img://` proxy + `data-oo-remote-src` restore on send; unit test `compose_forward_preserves_remote_images_via_proxy_and_restores_on_send`).
   - Added Contact Photo upload (`GraphClient::upload_contact_photo`, `commands::people::upload_contact_photo`, and **📷 Photo** / **📷 Change Photo…** UI in `apps/desktop/ui-wasm/src/people.rs`).
   - Verified 0 warnings across `oo-ui-wasm` and all 11 workspace crates, 52/52 unit tests passing, and built/mirrored `openoutlook-desktop.exe` (`24,878,592` bytes).
+- **2026-12-08 — Phase 4.2 Calendar Workspace Migrated to `oo-ui-wasm` (`v0.1.23 / Rev 46`):**
+  - Migrated `calendar.js` (802 lines deleted) + Appointment/Meeting modal into `apps/desktop/ui-wasm/src/calendar.rs`; unified `index.html` boot into `wasm/boot-main-views.js` (5 lines); cumulative handwritten JS reduced to `8,050` lines (`300.7 KB`, **-2,636 lines / -100.5 KB**).
+  - Verified 0 warnings across `oo-ui-wasm` (`wasm32-unknown-unknown`) and all 11 native workspace crates; built and mirrored `openoutlook-desktop.exe` (`24,919,552` bytes, **+40 KB** net delta for all of Calendar).

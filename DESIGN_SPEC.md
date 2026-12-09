@@ -1,6 +1,6 @@
 # OpenOutlookRust — Comprehensive Design Specification
 
-**Version:** `v0.1.22` (`Rev 45`)  
+**Version:** `v0.1.23` (`Rev 46`)  
 **Stack:** Rust (2021) · Pure-Rust PST engine `openpst-rs` · Tauri v2 (`WebKitGTK` on Linux / `WebView2` on Windows) · Leptos 0.7 Rust-WASM (`oo-ui-wasm`) + Vanilla HTML/CSS/ES2022 Frontend  
 **License:** MIT  
 
@@ -24,7 +24,7 @@
 ```text
 ┌────────────────────────────────────────────────────────────────────────────┐
 │                   Tauri v2 Multi-Window Desktop Frontend                   │
-│  Main Window (index.html / styles.css / main.js / calendar.js / WASM People)│
+│  Main Window (index.html / styles.css / main.js / WASM Calendar & People)  │
 │  Compose Window (compose.html / compose.js)  │  Reader (WASM oo-ui-wasm)   │
 │  Reminders Popout Window (WASM oo-ui-wasm)                                 │
 └──────────────────────────────────┬─────────────────────────────────────────┘
@@ -74,8 +74,8 @@
 | `crates/oo-html` | HTML5 email sanitizer (`kuchikiki`), Trust Center image/pixel/byte validator (`validate_image`, `MAXIMUM_IMAGE_BYTES`, `MAXIMUM_IMAGE_SOURCES`), CSS tracking-beacon & `@media print` filter, `@media (prefers-color-scheme: dark)` stripper + `color-scheme: light only` injection, `cid:` → `oo-img` rewriter, compose HTML sanitizer (`sanitize_compose_html_for_editor` proxying safe remote `https://` images via `oo-img://` + `data-oo-remote-src`), outgoing compose `data:`→`cid:` extraction / remote-image restoration / `<p>` normalization / HTML↔plain-text & signature/table builders (`compose.rs`), safe link parser (`http`/`https`/`mailto` only), phishing check for hidden or mismatched link destinations (`SanitizeStats.phishing_warning`) | `src/lib.rs`, `src/image.rs`, `src/compose.rs` |
 | `crates/oo-junk` | 19-rule Hotmail Junk Cleaner & Inbox Cleaner engine, Safe Senders/Recipients & Blocked Senders/Domains/TLDs (with unified UI tab add/remove normalization), From-line keywords, Outlook `.txt` import/export, read-only `.ost` junk list importer, cleaner activity log | `config.rs`, `rules.rs`, `lists.rs`, `ost_import.rs` |
 | `apps/desktop/src-tauri` | Modular Tauri v2 backend host (`main.rs` + 9 feature modules under `commands/`), multi-store `StoreRegistry`, Rust-side active message cache, 30s spam-check result cache, dedicated reminder poller + auto-popup/auto-close, background sync scheduler, cross-store transfer engine, async `oo-img` URI scheme, single-instance lock, multi-window capabilities | `main.rs`, `commands/{accounts,calendar,compose,junk,mail,people,scheduler,settings,ui}.rs`, `sync_engine.rs`, `remote_img.rs`, `tray.rs`, `gpu_select.rs`, `sample_pst.rs`, `secret_probe.rs`, `build.rs` |
-| `apps/desktop/ui-wasm` | Shared Leptos 0.7 (CSR) Rust-WASM UI bundle (`oo_ui_wasm_bg.wasm`) powering the Reminders window, Popout Message Reader (including pure-Rust iframe link bridge), and 4-pane People workspace + Contact Editor + Photo Upload (`scripts/build-wasm-ui.{ps1,sh}`) | `src/{lib,tauri,reminders,reader,people}.rs` |
-| `apps/desktop/frontend` | Thin zero-bundler HTML/CSS/JS Classic Outlook desktop UI + compiled `wasm/` bundle (declarative `data-opt` Options binding, zero `localStorage` usage, Rust-computed ViewModels) | `index.html`, `styles.css`, `main.js`, `calendar.js`, `compose.html/.js`, `reader.html`, `reminders.html`, `email-links.js`, `wasm/oo_ui_wasm*` |
+| `apps/desktop/ui-wasm` | Shared Leptos 0.7 (CSR) Rust-WASM UI bundle (`oo_ui_wasm_bg.wasm`) powering the Reminders window, Popout Message Reader (including pure-Rust iframe link bridge), 4-pane People workspace + Contact Editor + Photo Upload, and full Calendar workspace (dual mini-months, Month/Week/Work Week/Day/Next 7 Days grids, overlap columns, Appointment/Meeting editor) (`scripts/build-wasm-ui.{ps1,sh}`) | `src/{lib,tauri,reminders,reader,people,calendar}.rs` |
+| `apps/desktop/frontend` | Thin zero-bundler HTML/CSS/JS Classic Outlook desktop UI + compiled `wasm/` bundle (declarative `data-opt` Options binding, zero `localStorage` usage, Rust-computed ViewModels) | `index.html`, `styles.css`, `main.js`, `compose.html/.js`, `reader.html`, `reminders.html`, `email-links.js`, `wasm/oo_ui_wasm*` |
 
 ---
 

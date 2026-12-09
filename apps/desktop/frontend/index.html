@@ -658,46 +658,8 @@
         </section>
       </main>
 
-      <!-- CLASSIC MICROSOFT OUTLOOK CALENDAR VIEW -->
-      <section id="view-calendar" class="cal-workspace hidden">
-        <!-- LEFT SIDEBAR: TWO MINI-MONTH CALENDARS + MY CALENDARS -->
-        <aside class="cal-sidebar">
-          <div class="cal-mini-stack">
-            <div id="cal-mini-1" class="cal-mini-month"></div>
-            <div id="cal-mini-2" class="cal-mini-month"></div>
-          </div>
-          <div class="cal-sidebar-divider"></div>
-          <div class="cal-my-section">
-            <div class="cal-section-title">My Calendars</div>
-            <select id="cal-account-select" class="cal-account-select" title="Select Microsoft account"></select>
-            <div id="cal-calendars-list" class="cal-calendars-list"></div>
-          </div>
-        </aside>
-
-        <!-- MAIN CALENDAR SURFACE -->
-        <div class="cal-main">
-          <div class="cal-toolbar">
-            <div class="cal-toolbar-left">
-              <button id="btn-cal-today" class="btn btn-small" title="Go to Today">Today</button>
-              <button id="btn-cal-prev" class="cal-nav-arrow" title="Previous">‹</button>
-              <button id="btn-cal-next" class="cal-nav-arrow" title="Next">›</button>
-              <h2 id="cal-heading" class="cal-heading">Calendar</h2>
-            </div>
-            <div class="cal-toolbar-right">
-              <div class="cal-view-pills" role="group" aria-label="Calendar view mode">
-                <button class="cal-view-pill" data-cal-mode="day">Day</button>
-                <button class="cal-view-pill" data-cal-mode="workweek">Work Week</button>
-                <button class="cal-view-pill" data-cal-mode="week">Week</button>
-                <button class="cal-view-pill active" data-cal-mode="month">Month</button>
-              </div>
-            </div>
-          </div>
-
-          <div id="cal-surface" class="cal-surface">
-            <div class="empty-state">Sign in to a Microsoft account in <strong>File → Account Information</strong> to view and manage your Calendar.</div>
-          </div>
-        </div>
-      </section>
+      <!-- CLASSIC MICROSOFT OUTLOOK CALENDAR VIEW (mounted by oo-ui-wasm) -->
+      <section id="view-calendar" class="cal-workspace hidden"></section>
 
       <!-- CLASSIC MICROSOFT OUTLOOK PEOPLE / CONTACTS VIEW (mounted by oo-ui-wasm) -->
       <section id="view-people" class="ppl-workspace hidden"></section>
@@ -2111,85 +2073,8 @@
   </div>
 
   <!-- PHASE E: APPOINTMENT / MEETING EDITOR MODAL -->
-  <div id="cal-editor-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cal-ed-title">
-    <div class="modal-card cal-ed-card">
-      <div class="modal-header">
-        <div class="about-title" id="cal-ed-title">New Appointment</div>
-        <button id="btn-cal-ed-x" class="search-icon-btn" title="Close (Esc)">✕</button>
-      </div>
-      <div class="modal-body cal-ed-body">
-        <div class="cal-ed-row">
-          <label for="cal-ed-subject">Title</label>
-          <input id="cal-ed-subject" type="text" placeholder="Add a title" autocomplete="off">
-        </div>
-        <div id="cal-ed-attendees-row" class="cal-ed-row">
-          <label for="cal-ed-attendees">Required</label>
-          <input id="cal-ed-attendees" type="text" placeholder="Invite attendees (e.g. alice@example.com; bob@example.com)" autocomplete="off">
-        </div>
-        <div class="cal-ed-row">
-          <label for="cal-ed-location">Location</label>
-          <input id="cal-ed-location" type="text" placeholder="Add a location or online meeting link" autocomplete="off">
-        </div>
-        <div class="cal-ed-row cal-ed-datetime-row">
-          <label for="cal-ed-start-date">Start time</label>
-          <div class="cal-ed-dt-controls">
-            <input id="cal-ed-start-date" type="date">
-            <input id="cal-ed-start-time" type="time" step="900">
-            <label class="cal-ed-allday-lbl"><input id="cal-ed-allday" type="checkbox"> All day event</label>
-          </div>
-        </div>
-        <div class="cal-ed-row cal-ed-datetime-row">
-          <label for="cal-ed-end-date">End time</label>
-          <div class="cal-ed-dt-controls">
-            <input id="cal-ed-end-date" type="date">
-            <input id="cal-ed-end-time" type="time" step="900">
-          </div>
-        </div>
-        <div class="cal-ed-row cal-ed-two-col">
-          <div class="cal-ed-sub">
-            <label for="cal-ed-reminder">Reminder</label>
-            <select id="cal-ed-reminder">
-              <option value="none">None</option>
-              <option value="0">0 minutes</option>
-              <option value="5">5 minutes</option>
-              <option value="10">10 minutes</option>
-              <option value="15" selected>15 minutes</option>
-              <option value="30">30 minutes</option>
-              <option value="60">1 hour</option>
-              <option value="120">2 hours</option>
-              <option value="1440">1 day</option>
-              <option value="10080">1 week</option>
-            </select>
-          </div>
-          <div class="cal-ed-sub">
-            <label for="cal-ed-showas">Show As</label>
-            <select id="cal-ed-showas">
-              <option value="busy" selected>Busy</option>
-              <option value="free">Free</option>
-              <option value="tentative">Tentative</option>
-              <option value="workingElsewhere">Working Elsewhere</option>
-              <option value="oof">Out of Office</option>
-            </select>
-          </div>
-        </div>
-        <div class="cal-ed-notes-wrap">
-          <label for="cal-ed-notes">Notes</label>
-          <textarea id="cal-ed-notes" rows="5" placeholder="Add agenda, notes, or dial-in details…"></textarea>
-        </div>
-        <div id="cal-ed-error" class="cal-ed-error hidden"></div>
-      </div>
-      <div class="modal-footer">
-        <button id="btn-cal-ed-delete" class="btn btn-danger hidden" type="button">Delete</button>
-        <span style="flex:1;"></span>
-        <button id="btn-cal-ed-save" class="btn btn-primary" type="button" style="min-width:110px;">Save &amp; Close</button>
-        <button id="btn-cal-ed-cancel" class="btn" type="button" style="min-width:82px;">Cancel</button>
-      </div>
-    </div>
-  </div>
-
   <script src="email-links.js"></script>
   <script src="main.js"></script>
-  <script src="calendar.js"></script>
-  <script type="module" src="wasm/boot-people.js"></script>
+  <script type="module" src="wasm/boot-main-views.js"></script>
 </body>
 </html>
