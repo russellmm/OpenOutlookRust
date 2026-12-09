@@ -470,6 +470,15 @@ impl JunkEngine {
             }
         }
 
+        // 16b. Microsoft rated as spam (SCL >= 5)
+        if rules.delete_spam_score {
+            if let Some(scl) = spam_confidence_level(&headers) {
+                if scl >= SPAM_SCL_THRESHOLD {
+                    push_rule(&mut matched, "SpamScore", &format!("Microsoft rated as spam (SCL {scl})"), 100);
+                }
+            }
+        }
+
         // 17. Free email address
         if rules.delete_free_mail && is_free_mail(&from_addr_owned) {
             push_rule(&mut matched, "FreeMail", "Free email address", 100);
@@ -877,6 +886,31 @@ pub fn bulk_level(headers: &[(String, String)]) -> Option<u32> {
         if let Some(caps) = bcl_re().captures(val) {
             if let Ok(n) = caps[1].parse::<u32>() {
                 return Some(n);
+            }
+        }
+    }
+    None
+}
+
+/// Microsoft's spam verdict threshold: SCL 5 and 6 are "spam", 9 is "high confidence spam".
+pub const SPAM_SCL_THRESHOLD: i32 = 5;
+
+/// Microsoft Spam Confidence Level from `X-MS-Exchange-Organization-SCL`, falling back to the
+/// `SCL:` field of `X-Forefront-Antispam-Report`. `-1` (trusted / bypassed) is returned as-is.
+pub fn spam_confidence_level(headers: &[(String, String)]) -> Option<i32> {
+    for val in header_values(headers, "X-MS-Exchange-Organization-SCL") {
+        if let Ok(n) = val.trim().parse::<i32>() {
+            return Some(n);
+        }
+    }
+    for val in header_values(headers, "X-Forefront-Antispam-Report") {
+        for part in val.split(';') {
+            if let Some((k, v)) = part.split_once(':') {
+                if k.trim().eq_ignore_ascii_case("SCL") {
+                    if let Ok(n) = v.trim().parse::<i32>() {
+                        return Some(n);
+                    }
+                }
             }
         }
     }

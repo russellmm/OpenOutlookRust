@@ -8,7 +8,7 @@
 
 ---
 
-## Highlights (`v0.1.31 / Rev 56`)
+## Highlights (`v0.1.32 / Rev 57`)
 
 ### Mail, Tray/Dock Notifications & Multi-Store Management
 - **Microsoft 365 / Outlook.com / Hotmail (Graph API)** and **Google Gmail (REST API)** offline mirrors (`<email>.pst` + SQLite WAL `.sync`) that replicate the online mailbox within a chosen window (**Mail to keep offline**: 1–24 months or All, default 12; Graph delta per folder, Gmail history with one copy per label like Outlook), mounted simultaneously alongside read-only-by-default `.pst`/`.ost` archives (with opt-in editing for Unicode-512 `.pst` files).
@@ -55,7 +55,7 @@
 - `crates/oo-gmail/` — Gmail REST API client & RFC 2822 MIME builder.
 - `crates/oo-mirror/` — Offline PST + SQLite WAL mirror engine.
 - `crates/oo-html/` — HTML5 sanitizer, Trust Center validator, dark-mode CSS filter, CSP generator, and compose HTML/plain-text/CID extraction (`compose.rs`).
-- `crates/oo-junk/` — 19-rule Hotmail Junk Cleaner & Inbox Cleaner engine, Safe/Blocked list mutators.
+- `crates/oo-junk/` — 20-rule Hotmail Junk Cleaner & Inbox Cleaner engine (incl. Microsoft spam score and an adjustable bulk cutoff), Safe/Blocked list mutators, From-line junk keywords (also added from the message right-click menu).
 - `apps/desktop/` — Modular Tauri v2 desktop host (`src-tauri/src/commands/*`), shared Leptos 0.7 Rust-WASM UI crate (`ui-wasm/` powering 100% of the UI across all 4 windows: Core 3-Pane Mail Shell, Dialogs & Backstage, Calendar, People, Compose, Popout Reader, and Reminders), and thin zero-bundler HTML/CSS shell (`frontend/` with only 13 lines of `boot-*.js` loaders).
 
 ---

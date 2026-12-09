@@ -1138,6 +1138,32 @@ body.resizing-panes iframe {
   accent-color: var(--accent);
 }
 
+.ajk-label {
+  display: block;
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+
+.ajk-phrases {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 8px;
+  resize: vertical;
+  background: var(--bg-surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+
+.ajk-status {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--danger);
+}
+
 .fc-note {
   margin-top: 10px;
   font-size: 11.5px;

@@ -1791,6 +1791,10 @@ pub fn wire_all_events(ctx: &ShellCtx) {
                     call_window_method("OOPeople", "closeEditor", &[]);
                     return;
                 }
+                if is_modal_open("add-junk-keyword-modal") {
+                    super::junk_keyword::close_add_junk_keyword();
+                    return;
+                }
                 if is_modal_open("field-chooser-modal") {
                     super::columns::close_field_chooser();
                     return;
@@ -2659,6 +2663,7 @@ pub fn boot_app(ctx: &ShellCtx) {
         init_resizable_panes(&c);
         super::columns::init_column_header(&c);
         super::columns::init_field_chooser(&c);
+        super::junk_keyword::init_add_junk_keyword(&c);
         sync_sort_ui(&c);
         sync_filter_tabs_ui(&c);
 

@@ -283,6 +283,43 @@ pub fn save_junk_keywords(
     Ok("Saved junk keywords & score threshold.".into())
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct AddJunkKeywordsResult {
+    pub added: usize,
+    pub total: usize,
+    pub message: String,
+}
+
+/// Message list right-click → "Add Junk Keyword…": append sender phrases to the shared
+/// From-line keyword list (duplicates are skipped) and save it.
+#[tauri::command]
+pub fn add_junk_keywords(
+    phrases: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<AddJunkKeywordsResult, String> {
+    let (added, total) = {
+        let mut kw = lock_recover(&state.junk_keywords);
+        let mut next = kw.clone();
+        let added = next.add_new_phrases(&phrases);
+        if added > 0 {
+            next.save_atomic(&state.config_files.junk_keywords)
+                .map_err(|e| e.to_string())?;
+            *kw = next;
+        }
+        (added, kw.keywords.len())
+    };
+    if added > 0 {
+        lock_recover(&state.spam_check_cache).clear();
+        state.bump_render_epoch();
+    }
+    let message = match added {
+        0 => "Those junk keywords are already on the list.".to_string(),
+        1 => "Added 1 junk keyword.".to_string(),
+        n => format!("Added {n} junk keywords."),
+    };
+    Ok(AddJunkKeywordsResult { added, total, message })
+}
+
 #[tauri::command]
 pub fn import_junk_list_txt(
     list_kind: String,
@@ -668,7 +705,7 @@ pub async fn run_inbox_spam_check(
         }
 
         // Phase 2: read in tiny 10-message chunks, releasing `stores_arc` BEFORE running
-        // `html_to_text` and the 19-rule junk engine so reading-pane clicks never stall!
+        // `html_to_text` and the junk rule engine so reading-pane clicks never stall!
         let mut hits = Vec::new();
         for chunk in rows.chunks(10) {
             let mut batch = Vec::with_capacity(chunk.len());

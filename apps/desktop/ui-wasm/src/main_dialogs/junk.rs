@@ -1,5 +1,5 @@
 //! 5-Tab Junk E-mail Options modal, Clean Junk Now preview modal, and Backstage
-//! Junk Cleaner / 19-rules / Keywords / Cleaner Log controller.
+//! Junk Cleaner / 20 rules / Keywords / Cleaner Log controller.
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -37,6 +37,7 @@ pub fn rule_id_to_field(id: &str) -> Option<&'static str> {
         "UsernameInSubject" => Some("delete_username_in_subject"),
         "EmojiSubject" => Some("delete_emoji_subject"),
         "Bulk" => Some("delete_bulk"),
+        "SpamScore" => Some("delete_spam_score"),
         "FreeMail" => Some("delete_free_mail"),
         "RandomCode" => Some("delete_random_code"),
         "RandomMailer" => Some("delete_random_mailer"),
@@ -61,6 +62,7 @@ pub const ALL_RULE_FIELDS: &[&str] = &[
     "delete_username_in_subject",
     "delete_emoji_subject",
     "delete_bulk",
+    "delete_spam_score",
     "delete_free_mail",
     "delete_random_code",
     "delete_random_mailer",
@@ -884,7 +886,7 @@ pub fn init(shared: SharedState) -> JunkDialogsApi {
         })
     };
 
-    // ---- Save Cleaner & 19-Rule Settings ----
+    // ---- Save Cleaner & Rule Settings ----
     let save_cleaner_from_ui: Rc<dyn Fn()> = {
         let shared = Rc::clone(&shared);
         let jc_working_cleaner = Rc::clone(&jc_working_cleaner);
@@ -941,7 +943,7 @@ pub fn init(shared: SharedState) -> JunkDialogsApi {
                                 obj.insert("cleaner".to_string(), saved);
                             }
                         }
-                        tauri::oo_log("Saved Junk Cleaner & 19-rule settings.", "ok");
+                        tauri::oo_log("Saved Junk Cleaner & rule settings.", "ok");
                     }
                     Err(e) => {
                         tauri::oo_log(&format!("Save cleaner settings failed: {e}"), "err");

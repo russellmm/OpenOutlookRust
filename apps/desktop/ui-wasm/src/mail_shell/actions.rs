@@ -748,7 +748,7 @@ pub fn run_junk_scan(ctx: &ShellCtx) {
     let (Some(store_id), Some(folder_nid)) = (sid, fnid) else {
         return;
     };
-    set_status("Scanning folder with 19-rule Hotmail Junk Cleaner…");
+    set_status("Scanning folder with the Hotmail Junk Cleaner rules…");
     let c = Rc::clone(ctx);
     spawn_local(async move {
         match tauri::invoke::<_, ScanJunkResp>(

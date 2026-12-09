@@ -25,7 +25,8 @@ pub struct RuleMeta {
     pub default_inbox_on: bool,
 }
 
-/// Exact 19 rules ported from OpenOutlook.JunkCleaner (`Class1.cs` + `JunkSignals.cs` + `InboxSpamCheckStore.cs`).
+/// The 19 rules ported from OpenOutlook.JunkCleaner (`Class1.cs` + `JunkSignals.cs` + `InboxSpamCheckStore.cs`),
+/// plus `SpamScore` (Microsoft's own spam verdict).
 pub const RULE_CATALOG: &[RuleMeta] = &[
     // --- 6 Core JunkMatcher rules ---
     RuleMeta {
@@ -158,6 +159,14 @@ pub const RULE_CATALOG: &[RuleMeta] = &[
         default_inbox_on: false,
     },
     RuleMeta {
+        id: "SpamScore",
+        category: "Header",
+        name: "Microsoft rated as spam (SCL)",
+        description: "Microsoft's Spam Confidence Level (X-MS-Exchange-Organization-SCL or X-Forefront-Antispam-Report SCL) is 5 or higher",
+        default_junk_on: true,
+        default_inbox_on: true,
+    },
+    RuleMeta {
         id: "FreeMail",
         category: "Header",
         name: "Free email address",
@@ -203,6 +212,7 @@ pub struct JunkRuleOptions {
     pub delete_username_in_subject: bool,
     pub delete_emoji_subject: bool,
     pub delete_bulk: bool,
+    pub delete_spam_score: bool,
     pub delete_free_mail: bool,
     pub delete_random_code: bool,
     pub delete_random_mailer: bool,
@@ -236,6 +246,7 @@ impl JunkRuleOptions {
             delete_username_in_subject: true,
             delete_emoji_subject: true,
             delete_bulk: true,
+            delete_spam_score: true,
             delete_free_mail: false,
             delete_random_code: true,
             delete_random_mailer: true,
@@ -263,6 +274,7 @@ impl JunkRuleOptions {
             delete_username_in_subject: true,
             delete_emoji_subject: false,
             delete_bulk: false,
+            delete_spam_score: true,
             delete_free_mail: false,
             delete_random_code: true,
             delete_random_mailer: false,
@@ -305,6 +317,7 @@ impl JunkRuleOptions {
             "UsernameInSubject" => self.delete_username_in_subject,
             "EmojiSubject" => self.delete_emoji_subject,
             "Bulk" => self.delete_bulk,
+            "SpamScore" => self.delete_spam_score,
             "FreeMail" => self.delete_free_mail,
             "RandomCode" => self.delete_random_code,
             "RandomMailer" => self.delete_random_mailer,
@@ -330,6 +343,7 @@ impl JunkRuleOptions {
             "UsernameInSubject" => self.delete_username_in_subject = enabled,
             "EmojiSubject" => self.delete_emoji_subject = enabled,
             "Bulk" => self.delete_bulk = enabled,
+            "SpamScore" => self.delete_spam_score = enabled,
             "FreeMail" => self.delete_free_mail = enabled,
             "RandomCode" => self.delete_random_code = enabled,
             "RandomMailer" => self.delete_random_mailer = enabled,
@@ -536,6 +550,7 @@ pub fn import_legacy_cleaner_file(path: &Path) -> Result<LegacyImportBundle> {
         get_bool(&["deleteUsernameInSubject", "DeleteUsernameInSubject"], &mut r.delete_username_in_subject);
         get_bool(&["deleteEmojiSubject", "DeleteEmojiSubject"], &mut r.delete_emoji_subject);
         get_bool(&["deleteBulk", "DeleteBulk"], &mut r.delete_bulk);
+        get_bool(&["deleteSpamScore", "DeleteSpamScore"], &mut r.delete_spam_score);
         get_bool(&["deleteFreeMail", "DeleteFreeMail"], &mut r.delete_free_mail);
         get_bool(&["deleteRandomCode", "DeleteRandomCode"], &mut r.delete_random_code);
         get_bool(&["deleteRandomMailer", "DeleteRandomMailer"], &mut r.delete_random_mailer);

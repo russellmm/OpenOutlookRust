@@ -462,6 +462,24 @@ impl JunkKeywords {
         write_json_atomic(path, self)
     }
 
+    /// Add each phrase not already on the list (case-insensitive) with the default weight.
+    /// Existing entries keep their weight. Returns how many were new.
+    pub fn add_new_phrases<S: AsRef<str>>(&mut self, phrases: &[S]) -> usize {
+        let mut added = 0;
+        for p in phrases {
+            let clean = p.as_ref().trim().to_ascii_lowercase();
+            if clean.is_empty() || self.keywords.iter().any(|k| k.phrase.eq_ignore_ascii_case(&clean)) {
+                continue;
+            }
+            self.keywords.push(KeywordEntry {
+                phrase: clean,
+                weight: default_kw_weight(),
+            });
+            added += 1;
+        }
+        added
+    }
+
     pub fn add_keyword(&mut self, phrase: &str, weight: u32) {
         let clean = phrase.trim().to_ascii_lowercase();
         if clean.is_empty() {

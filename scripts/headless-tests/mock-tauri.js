@@ -60,6 +60,7 @@
     { id: "UsernameInSubject", name: "Username in Subject", category: "Subject", description: "Local mailbox name in subject", default_junk_on: true, default_inbox_on: false },
     { id: "EmojiSubject", name: "Emoji in Subject", category: "Subject", description: "Promotional emojis in subject", default_junk_on: false, default_inbox_on: false },
     { id: "Bulk", name: "Bulk Mail (BCL)", category: "Header", description: "High Bulk Complaint Level", default_junk_on: true, default_inbox_on: false },
+    { id: "SpamScore", name: "Microsoft rated as spam (SCL)", category: "Header", description: "Spam Confidence Level 5 or higher", default_junk_on: true, default_inbox_on: true },
     { id: "FreeMail", name: "Free Webmail Sender", category: "Header", description: "Bulk from freemail domain", default_junk_on: false, default_inbox_on: false },
     { id: "RandomCode", name: "Random Code Subject", category: "Subject", description: "Obfuscated random codes", default_junk_on: true, default_inbox_on: false },
     { id: "RandomMailer", name: "Suspicious X-Mailer", category: "Header", description: "Randomised mailer header", default_junk_on: true, default_inbox_on: false },
@@ -84,6 +85,7 @@
       UsernameInSubject: "delete_username_in_subject",
       EmojiSubject: "delete_emoji_subject",
       Bulk: "delete_bulk",
+      SpamScore: "delete_spam_score",
       FreeMail: "delete_free_mail",
       RandomCode: "delete_random_code",
       RandomMailer: "delete_random_mailer",
@@ -591,12 +593,12 @@
         // Exactly what the Windows backend sends (commands/settings.rs): the
         // revision is a string and the Linux-only fields are null.
         return {
-          app_version: "0.1.31",
-          build_revision: "56",
+          app_version: "0.1.32",
+          build_revision: "57",
           build_timestamp: "2026-12-09 01:45 UTC",
           os: "windows",
           arch: "x86_64",
-          openpst_version: "0.1.31",
+          openpst_version: "0.1.32",
           image_scheme_origin: "http://oo-img.localhost",
           xdg_session_type: null,
           wayland_display: null,
@@ -1016,6 +1018,19 @@
       case "save_junk_keywords":
         state.junkBundle.keywords = JSON.parse(JSON.stringify(args.keywords || state.junkBundle.keywords));
         return `Saved ${(state.junkBundle.keywords.keywords || []).length} keyword(s).`;
+      case "add_junk_keywords": {
+        // Mirrors commands::junk::add_junk_keywords: lowercase, skip blanks and duplicates.
+        const kws = state.junkBundle.keywords.keywords || (state.junkBundle.keywords.keywords = []);
+        let added = 0;
+        for (const raw of args.phrases || []) {
+          const p = String(raw).trim().toLowerCase();
+          if (!p || kws.some((k) => k.phrase.toLowerCase() === p)) continue;
+          kws.push({ phrase: p, weight: 35 });
+          added++;
+        }
+        const message = added === 0 ? "Those junk keywords are already on the list." : added === 1 ? "Added 1 junk keyword." : `Added ${added} junk keywords.`;
+        return { added, total: kws.length, message };
+      }
       case "get_junk_cleaner_log":
         return [...state.junkLog];
       case "run_inbox_spam_check": {

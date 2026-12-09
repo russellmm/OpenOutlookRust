@@ -359,7 +359,7 @@ pub fn create_sample_pst_file() -> Result<(PathBuf, Pst), openpst_rs::Error> {
                 "Simulated phishing/junk test message for oo-junk.\n\nClick 'Scan Folder Junk' or inspect the Junk Verdict bar above to see R01/R02/R03/R04/R06/R07/R08/R09/R11/R12/R13/KW fire!",
             ),
             body_html: Some(
-                "<!doctype html><html><body><h3>Simulated Phishing / Junk Test</h3><p>Please verify your banking details immediately or your account will be closed.</p><p style=\"color:#605e5c;font-size:12px;\"><em>Synthetic test sample for OpenOutlookRust's <code>oo-junk</code> 19-rule Hotmail Junk Cleaner.</em></p></body></html>",
+                "<!doctype html><html><body><h3>Simulated Phishing / Junk Test</h3><p>Please verify your banking details immediately or your account will be closed.</p><p style=\"color:#605e5c;font-size:12px;\"><em>Synthetic test sample for OpenOutlookRust's <code>oo-junk</code> Hotmail Junk Cleaner.</em></p></body></html>",
             ),
             transport_headers: Some(
                 "Authentication-Results: spf=fail dkim=fail dmarc=fail\r\nX-Forefront-Antispam-Report: SCL:7\r\nReply-To: scammer@gmail.com\r\n",

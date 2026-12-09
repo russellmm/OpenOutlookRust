@@ -1030,6 +1030,9 @@ fn build_message_row_element(
             let c_j4 = Rc::clone(&c);
             let s_j4 = rsid.clone();
             let n_j4 = target_nids.clone();
+            let c_kw = Rc::clone(&c);
+            let row_kw = row_c.clone();
+            let n_kw = target_nids.clone();
             let c_nj = Rc::clone(&c);
             let s_nj = rsid.clone();
             let n_nj = target_nids.clone();
@@ -1146,6 +1149,9 @@ fn build_message_row_element(
                 })
                 .disabled(!writable)
                 .danger(),
+                MenuItem::action("Junk: Add Junk Keyword…", move || {
+                    super::junk_keyword::open_add_junk_keyword(&c_kw, &row_kw, &n_kw);
+                }),
                 MenuItem::action("Junk: Never Block Sender", move || {
                     perform_junk_action(&c_j2, s_j2.clone(), n_j2.clone(), "never_block_sender", false);
                 }),

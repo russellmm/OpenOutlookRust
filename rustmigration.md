@@ -4,7 +4,7 @@ This document tracks the systematic migration of business logic, state managemen
 
 ---
 
-## Frontend Inventory & Progress (v0.1.31 / Rev 56 — MIGRATION COMPLETE!)
+## Frontend Inventory & Progress (v0.1.32 / Rev 57 — MIGRATION COMPLETE!)
 
 | File | Baseline Lines (KB) | Current Lines (KB) | Delta | Status |
 |---|---:|---:|---:|---|
@@ -26,7 +26,7 @@ This document tracks the systematic migration of business logic, state managemen
 | `main.rs` | 1,430 | `AppState`, `StoreRegistry`, `ImageCache`, `RenderedMessageCache`, async `oo-img` URI scheme, tray/window bootstrap & `generate_handler!` |
 | `commands/mail.rs` | 2,408 | Non-blocking mail reading & caching, folder tree CRUD, search, async message state, delete/move/transfer, EML & attachments |
 | `commands/compose.rs` | 1,494 | Compose window, draft/reply/forward loading, recipient directory/Check Names, send/save draft |
-| `commands/junk.rs` | 1,062 | 19-rule Junk Cleaner, Safe/Blocked lists, Trust Center, chunked inbox spam check, Clean Junk Now |
+| `commands/junk.rs` | 1,062 | 20-rule Junk Cleaner (+ `add_junk_keywords`), Safe/Blocked lists, Trust Center, chunked inbox spam check, Clean Junk Now |
 | `commands/accounts.rs` | 1,023 | Accounts, OAuth config/sign-in, store mounting/reordering, PST data files & repair |
 | `commands/ui.rs` | 736 | Rust UI state, cached message arrangement, calendar/contacts view models, compose/junk UI helpers |
 | `commands/scheduler.rs` | 471 | Background outbox push, periodic sync & chunked `spawn_blocking` junk maintenance |
@@ -170,5 +170,5 @@ Prior migration completed before this plan:
 - **2026-12-09 — Phase 4.4B Core 3-Pane Mail Shell Migrated to `oo-ui-wasm` (`v0.1.26 / Rev 51` — JS → Rust Migration Complete!):**
   - Migrated the entire remaining Core 3-Pane Mail Shell (`main.js`, 4,076 lines) and iframe link bridge (`email-links.js`, 46 lines) into `apps/desktop/ui-wasm/src/mail_shell/{mod,state,drag,tree,list,reader,actions,events}.rs` and `tauri::wire_email_frame_links_dyn`, and deleted both `main.js` and `email-links.js`.
   - Cumulative handwritten JS across all 4 windows reduced from **`10,686` lines (`401.2 KB`) → `13` lines (`491 bytes`)** (**`-10,673` lines / `-99.9%`** — only the 4 `wasm/boot-*.js` ES module loaders remain).
-  - Expanded headless Microsoft Edge E2E suite (`scripts/test-frontend-headless.ps1`) to **18/18 PASS** across 5 suites (0 console/WASM errors) and added full-stack Rust daily-driver integration suite (`apps/desktop/src-tauri/tests/daily_driver_e2e.rs`, **6/6 PASS** in 0.32s with real PST creation/folder CRUD/cross-store Move & Copy/`opst_check`+`opst_verify` and live loopback Mock Graph & Gmail HTTP servers), unified under `scripts/test-daily-driver.ps1` (since `v0.1.31` Layer 2 is **38/38** across 6 suites, adding the strict mock, `suite-shortcuts.js`, the column tests and the Field Chooser test). Caught and fixed a `leptos::task::spawn_local` executor startup-ordering bug (`wasm_bindgen_futures::spawn_local` in `mail_shell/*`) and an instant Backstage Info header sync polish.
+  - Expanded headless Microsoft Edge E2E suite (`scripts/test-frontend-headless.ps1`) to **18/18 PASS** across 5 suites (0 console/WASM errors) and added full-stack Rust daily-driver integration suite (`apps/desktop/src-tauri/tests/daily_driver_e2e.rs`, **6/6 PASS** in 0.32s with real PST creation/folder CRUD/cross-store Move & Copy/`opst_check`+`opst_verify` and live loopback Mock Graph & Gmail HTTP servers), unified under `scripts/test-daily-driver.ps1` (since `v0.1.32` Layer 2 is **39/39** across 6 suites, adding the strict mock, `suite-shortcuts.js`, the column tests, the Field Chooser test and the Add Junk Keyword test). Caught and fixed a `leptos::task::spawn_local` executor startup-ordering bug (`wasm_bindgen_futures::spawn_local` in `mail_shell/*`) and an instant Backstage Info header sync polish.
   - Verified `cargo clippy --target wasm32-unknown-unknown -- -D warnings` (0 warnings), `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings across all 11 crates), and built/mirrored `openoutlook-desktop.exe` (`25,144,832` bytes, **+84 KB** net delta for the entire Mail Shell) to `C:\my_programs\OpenOutlookRust\openoutlook-desktop.exe`.

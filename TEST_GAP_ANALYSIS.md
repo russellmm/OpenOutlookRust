@@ -22,7 +22,7 @@ Beyond that, about **60% of the clickable controls and most keyboard, drag-and-d
 | L1 S2 | Graph/Gmail folder and label sync, ingest, forward with remote-image preservation, self-send dedup regression, Gmail MIME reply and draft | `oo_graph`/`oo_gmail`/`oo_mirror` against an in-process mock server |
 | L1 S3 | Cross-PST copy, copy from a read-only PST, optimistic state/move + `$batch` outbox drain, permanent-delete guard, tombstones | mirror + Graph mock |
 | L1 S4 | Sanitizer: script/handler stripping, tracking pixels, dark-mode CSS, phishing warning, link scheme allowlist | `oo_html` |
-| L1 S5 | Junk lists (mutual exclusion, .txt round-trip), 4 of the 19 rules | `oo_junk` |
+| L1 S5 | Junk lists (mutual exclusion, .txt round-trip), 4 of the 20 rules | `oo_junk` |
 | L1 S6 | Accent-folded search, arrange/neighbour, Graph calendar and contacts CRUD, reminders snooze/dismiss, recipient autocomplete, 5 persistence stores | domain + Graph mock |
 | L2 main | Boot, Backstage (Info/Office/Save As/Attachments/Security), Account Settings 4 tabs, Options + 3 sub-dialogs, Junk Options, Clean Junk, Move/Copy modal, People→Meeting, filter/density/search/plain-text/zoom/theme/About/Verify, new PST, new folder, copy to PST, Junk infobar delete, F9, Reply/Forward/Popout, new appointment, new contact + photo | headless Edge + `mock-tauri.js` |
 | L2 compose | Account list, ribbon tab switch, To autocomplete, partial-word font-resize regression, Select Names (cancel only), Save Draft, Send | ″ |
@@ -117,7 +117,7 @@ There are also a few misleading or no-op checks:
 - Rules: All On, Restore Defaults, Junk tab switch back, Save Rules in Backstage. ❌
 - Spam infobar's other actions: Not Junk (`btn-spam-primary`), Dismiss, Block + Delete, menu. ❌
 - Folder "Scan for Junk", Inbox spam check end-to-end (`run_inbox_spam_check` → row moves) and `record_spam_check_exception`. ❌
-- Layer 1: only 4 of the 19 junk rules are asserted, and none of the inbox-cleaner rules. Add a table-driven test with one positive and one negative case per rule.
+- Layer 1: only 4 of the 20 junk rules are asserted, and none of the inbox-cleaner rules. Add a table-driven test with one positive and one negative case per rule.
 
 ### Compose window
 - **Attach file** (button, drag-and-drop onto the window with Tauri `onDragDropEvent`, **paste image** from the clipboard), remove an attachment chip. ❌
@@ -185,6 +185,7 @@ There are also a few misleading or no-op checks:
 - **Still untested keys:** `Ctrl+A`, `↑` / `↓`, `Shift+↑` / `Shift+↓` range, `Space` paging. Multi-select by mouse (Ctrl/Shift+click) is also still untested.
 - **v0.1.30 (Rev 55):** the mock's `get_env_info` sent a string where the backend sends `null`, so a broken About dialog passed. This is the step-3 contract-drift risk in practice; the mock now matches for `get_env_info`, `get_message_properties` and `preview_clean_junk`, but other commands are still unchecked until the contract replay (step 3) exists.
 - **v0.1.31 (Rev 56):** Field Chooser covered by `suite-main.js` (open, choose, cells, sort, header-menu remove, Esc, reset); the mock's list rows and arranger gained the new fields.
+- **v0.1.32 (Rev 57):** the Backstage junk test checks 20 rules, the Microsoft spam score rule on by default, and the 1–9 bulk cutoff picker saving `bulk_level`; a new test covers message right-click → Add Junk Keyword (prefill, edit, Add, Esc, empty input). `oo-junk` unit tests cover `SpamScore` (both headers, below threshold, `-1`, switched off, old configs), the bulk cutoff at 4, and `add_new_phrases`.
 - **Status of section 6:** steps 1–2 done; the keyboard part of step 5 is done with synthetic events. Steps 3, 4, 6, 7 and 8 are still open.
 
 ## 6. Suggested order of work

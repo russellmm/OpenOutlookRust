@@ -103,7 +103,7 @@
             <div class="ribbon-group">
               <div class="ribbon-group-body">
                 <div class="rib-stack">
-                  <button id="rib-scan-junk" class="rib-sm" title="Scan current folder with 19-rule Hotmail Junk Cleaner">
+                  <button id="rib-scan-junk" class="rib-sm" title="Scan current folder with the Hotmail Junk Cleaner rules">
                     <svg class="ic ic-sm ic-red" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>
                     <span>Junk Scan</span>
                   </button>
@@ -997,8 +997,18 @@
             <label style="font-size:12px;color:var(--text-secondary);">Crowd size (To+Cc ≥):
               <input id="jc-crowd-size" type="number" min="2" max="100" value="10" style="width:60px;height:26px;margin-left:4px;">
             </label>
-            <label style="font-size:12px;color:var(--text-secondary);">Bulk rating (BCL ≥):
-              <input id="jc-bulk-level" type="number" min="1" max="9" value="5" style="width:54px;height:26px;margin-left:4px;">
+            <label style="font-size:12px;color:var(--text-secondary);" title="Microsoft Bulk Complaint Level: a lower cutoff catches more marketing mail">Bulk cutoff (BCL ≥):
+              <select id="jc-bulk-level" style="height:26px;margin-left:4px;">
+                <option value="1">1 – catch nearly all bulk mail</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4 – catch most marketing mail</option>
+                <option value="5" selected>5 – default</option>
+                <option value="6">6</option>
+                <option value="7">7 – only mail with many complaints</option>
+                <option value="8">8</option>
+                <option value="9">9 – only the worst offenders</option>
+              </select>
             </label>
           </div>
           <div id="jc-rules-grid" class="jc-rules-grid"></div>
@@ -1111,6 +1121,29 @@
         <button id="btn-fc-reset" class="btn" style="margin-right:auto;">Reset</button>
         <button id="btn-fc-cancel" class="btn">Cancel</button>
         <button id="btn-fc-ok" class="btn btn-primary">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ADD JUNK KEYWORD (message list right-click) -->
+  <div id="add-junk-keyword-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Add Junk Keyword">
+    <div class="modal-card" style="width:440px;">
+      <div class="modal-header">
+        <div>
+          <div class="about-title">Add Junk Keyword</div>
+          <div class="about-subtitle">Mail whose sender name or address contains a keyword is treated as junk.</div>
+        </div>
+        <button id="btn-ajk-x" class="search-icon-btn" title="Close (Esc)">✕</button>
+      </div>
+      <div class="modal-body">
+        <label for="ajk-phrases" class="ajk-label">Keywords, one per line:</label>
+        <textarea id="ajk-phrases" class="ajk-phrases" rows="5" spellcheck="false"></textarea>
+        <div class="fc-note">Edit or delete lines before adding. The keywords are shared by the Junk Cleaner and the Inbox spam check, and can be changed later under File → Junk &amp; Security.</div>
+        <div id="ajk-status" class="ajk-status"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-ajk-cancel" class="btn">Cancel</button>
+        <button id="btn-ajk-add" class="btn btn-primary">Add</button>
       </div>
     </div>
   </div>

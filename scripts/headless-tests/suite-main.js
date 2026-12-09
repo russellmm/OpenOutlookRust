@@ -68,7 +68,7 @@ window.addEventListener("load", () => {
         assert(T.text("bs-mailbox-storage-summary").includes("2 cloud mailbox(es)"), `Unexpected storage summary: ${T.text("bs-mailbox-storage-summary")}`);
 
         await openBackstage("officeaccount");
-        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.31") && T.text("bs-office-ver-line").includes("Rev 56"), 3000, "Version line");
+        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.32") && T.text("bs-office-ver-line").includes("Rev 57"), 3000, "Version line");
         const officeUsers = T.text("bs-office-users");
         assert(officeUsers.includes("alice.tester@outlook.com") && officeUsers.includes("alice.work@gmail.com"), "Missing signed-in users");
 
@@ -82,10 +82,14 @@ window.addEventListener("load", () => {
       },
     ],
     [
-      "File Backstage: Junk & Security (19 rules, Junk/Inbox tabs, keyword add+save, cleaner config, log)",
+      "File Backstage: Junk & Security (20 rules incl. Microsoft spam score, bulk cutoff picker, Junk/Inbox tabs, keyword add+save, cleaner config, log)",
       async () => {
         await openBackstage("security");
-        await waitFor(() => document.querySelectorAll("#jc-rules-grid .jc-rule-item").length === 19, 6000, "19 rules in Backstage grid");
+        await waitFor(() => document.querySelectorAll("#jc-rules-grid .jc-rule-item").length === 20, 6000, "20 rules in Backstage grid");
+        const scl = document.querySelector('#jc-rules-grid input[data-rule-id="SpamScore"]');
+        assert(scl && scl.checked, "Microsoft spam score rule missing or not on by default");
+        assert($("jc-bulk-level").tagName === "SELECT" && $("jc-bulk-level").options.length === 9, "Bulk cutoff should be a 1-9 picker");
+        assert($("jc-bulk-level").value === "5", `Bulk cutoff default ${$("jc-bulk-level").value}`);
         $("btn-rules-tab-inbox").click();
         await waitFor(() => T.text("jc-rules-tab-desc").includes("Inbox"), 3000, "Inbox rules tab description");
         $("btn-rules-tab-junk").click();
@@ -97,7 +101,12 @@ window.addEventListener("load", () => {
         const kw = await T.expectIpc("save_junk_keywords", () => $("btn-jk-save").click());
         assert(JSON.stringify(kw.args).includes("crypto-scam"), `Saved keywords missing new phrase: ${JSON.stringify(kw.args)}`);
 
-        await T.expectIpc("save_junk_cleaner_config", () => $("btn-save-cleaner-cfg").click());
+        T.setInput("jc-bulk-level", "4");
+        document.querySelector('#jc-rules-grid input[data-rule-id="SpamScore"]').click(); // grid was redrawn by the tab switches
+        const cfgSave = await T.expectIpc("save_junk_cleaner_config", () => $("btn-save-cleaner-cfg").click());
+        const jr = cfgSave.args.config?.junk_rules || {};
+        assert(jr.bulk_level === 4, `Bulk cutoff not saved: ${JSON.stringify(jr)}`);
+        assert(jr.delete_spam_score === false, `Spam score toggle not saved: ${JSON.stringify(jr)}`);
         assert(T.text("jc-log-box").includes("Junk Cleaner initialized"), "Cleaner log did not render");
         await closeBackstage();
       },
@@ -129,8 +138,8 @@ window.addEventListener("load", () => {
         $("btn-dfs-close").click();
         await waitFor(() => T.hidden("datafile-settings-modal"), 3000, "Data File Settings closed");
 
-        await asTab("junk", () => document.querySelectorAll("#as-junk-rules-grid .jc-rule-item").length === 19, "19 Junk rules");
-        await asTab("inbox", () => document.querySelectorAll("#as-inbox-rules-grid .jc-rule-item").length === 19, "19 Inbox rules");
+        await asTab("junk", () => document.querySelectorAll("#as-junk-rules-grid .jc-rule-item").length === 20, "20 Junk rules");
+        await asTab("inbox", () => document.querySelectorAll("#as-inbox-rules-grid .jc-rule-item").length === 20, "20 Inbox rules");
         await T.expectIpc("save_junk_cleaner_config", () => $("as-inbox-save-rules").click());
         $("btn-as-close").click();
         await waitFor(() => T.hidden("account-settings-modal"), 3000, "Account Settings closed");
@@ -325,10 +334,10 @@ window.addEventListener("load", () => {
         await T.ribbon("help");
         $("rib-about").click();
         await waitFor(() => T.visible("about-modal"), 4000, "About modal open");
-        assert(T.text("about-version-line") === "Version 0.1.31 (Rev 56)", `About header "${T.text("about-version-line")}"`);
+        assert(T.text("about-version-line") === "Version 0.1.32 (Rev 57)", `About header "${T.text("about-version-line")}"`);
         // Every detail row is filled from get_env_info (null Linux fields must not blank them).
-        const about = { "about-ver": "0.1.31", "about-rev": "Rev 56", "about-time": "2026-12-09 01:45 UTC",
-          "about-openpst": "openpst-rs 0.1.31 (Rust engine)", "about-platform": "windows / x86_64", "about-session": "native" };
+        const about = { "about-ver": "0.1.32", "about-rev": "Rev 57", "about-time": "2026-12-09 01:45 UTC",
+          "about-openpst": "openpst-rs 0.1.32 (Rust engine)", "about-platform": "windows / x86_64", "about-session": "native" };
         for (const [id, want] of Object.entries(about)) {
           assert(T.text(id) === want, `About ${id}: "${T.text(id)}", expected "${want}"`);
         }
@@ -474,6 +483,38 @@ window.addEventListener("load", () => {
         const rs = await T.expectIpc("update_ui_state", () => $("btn-fc-ok").click(), (a) => Array.isArray(a.patch?.list_visible_columns));
         assert(rs.args.patch.list_visible_columns.length === 0, "Default set saved as no choice");
         assert(shown(hdr("size")) && !shown(hdr("sent")) && !shown(hdr("importance")), "Default columns back");
+      },
+    ],
+    [
+      "Add Junk Keyword: message right-click prefills sender name / address / @domain, edit, Add saves, Esc and empty input",
+      async () => {
+        const rustRow = () => T.rows().find((r) => r.textContent.includes("Rust 1.90"));
+        const openFromMenu = async () => {
+          rustRow().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 300, clientY: 200 }));
+          const item = [...document.querySelectorAll("#popup-menu .popup-menu-item")].find((b) => b.textContent === "Junk: Add Junk Keyword…");
+          assert(item && !item.disabled, "Message menu offers Junk: Add Junk Keyword…");
+          item.click();
+          await waitFor(() => T.visible("add-junk-keyword-modal"), 2000, "Add Junk Keyword dialog open");
+        };
+        await openFromMenu();
+        assert($("ajk-phrases").value === ["Rust Team", "news@rust-lang.org", "@rust-lang.org"].join("\n"), `Prefill was ${JSON.stringify($("ajk-phrases").value)}`);
+
+        // Esc closes without saving.
+        await T.expectNoIpc("add_junk_keywords", () => T.key("Escape"), 300);
+        assert(T.hidden("add-junk-keyword-modal"), "Esc closes the dialog");
+
+        // Empty input is refused with a message.
+        await openFromMenu();
+        T.setInput("ajk-phrases", ["  ", " "].join("\n"));
+        await T.expectNoIpc("add_junk_keywords", () => $("btn-ajk-add").click(), 300);
+        assert(T.text("ajk-status").includes("at least one"), "Empty input explains itself");
+
+        // Edited lines are what gets saved.
+        T.setInput("ajk-phrases", ["@rust-lang.org", "  Weekly Promo  ", ""].join("\n"));
+        const add = await T.expectIpc("add_junk_keywords", () => $("btn-ajk-add").click());
+        assert(JSON.stringify(add.args.phrases) === JSON.stringify(["@rust-lang.org", "Weekly Promo"]), `Sent ${JSON.stringify(add.args.phrases)}`);
+        await waitFor(() => T.hidden("add-junk-keyword-modal"), 2000, "Dialog closes after Add");
+        await waitFor(() => T.text("status-left").includes("Added 2 junk keywords"), 2000, "Status reports the keywords added");
       },
     ],
     [

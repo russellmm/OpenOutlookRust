@@ -1219,6 +1219,7 @@ fn main() {
             commands::junk::save_junk_options,
             commands::junk::save_junk_cleaner_config,
             commands::junk::save_junk_keywords,
+            commands::junk::add_junk_keywords,
             commands::junk::import_junk_list_txt,
             commands::junk::export_junk_list_txt,
             commands::junk::import_legacy_cleaner_config,

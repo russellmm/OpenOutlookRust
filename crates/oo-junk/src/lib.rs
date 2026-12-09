@@ -190,6 +190,109 @@ mod tests {
         assert!(eids.contains(&"Invitations"));
     }
 
+    /// Mirrors the bulk mail found in a real Hotmail Junk Email folder: authenticated,
+    /// addressed only to the user, BCL 4, and rated spam by Microsoft (SCL 6).
+    #[test]
+    fn spam_score_rule_and_bulk_cutoff_level() {
+        let engine = JunkEngine::new(JunkLists::default(), JunkKeywords::default());
+        let headers = |scl_line: &str, bcl: u32| {
+            format!(
+                "Authentication-Results: spf=pass smtp.mailfrom=amazonses.com; dkim=pass; dmarc=pass action=none; compauth=pass reason=100\r\n\
+                 X-Microsoft-Antispam: BCL:{bcl};\r\n{scl_line}"
+            )
+        };
+        let eval = |hdrs: &str, rules: &JunkRuleOptions| {
+            engine.evaluate_with_rules(
+                &MessageInspectInput {
+                    sender_name: "West Capital Lending",
+                    sender_email: "reply@premiermortgageoptions.com",
+                    to: "alice@example.com",
+                    subject: "Your home equity notice",
+                    transport_headers: Some(hdrs),
+                    own_address: Some("alice@example.com"),
+                    ..Default::default()
+                },
+                rules,
+                true,
+                None,
+                None,
+            )
+        };
+        let defaults = JunkRuleOptions::default_junk_rules();
+        assert!(defaults.delete_spam_score);
+        assert!(JunkRuleOptions::default_inbox_rules().delete_spam_score);
+
+        // Organization SCL header
+        let v = eval(&headers("X-MS-Exchange-Organization-SCL: 6\r\n", 4), &defaults);
+        assert_eq!(v.action, JunkAction::MarkJunk);
+        assert_eq!(v.matched_rules.len(), 1, "{:?}", v.matched_rules);
+        assert_eq!(v.matched_rules[0].id, "SpamScore");
+        assert!(v.summary.contains("SCL 6"));
+
+        // Forefront report fallback
+        let v = eval(
+            &headers("X-Forefront-Antispam-Report: CIP:1.2.3.4;CTRY:US;SFV:SPM;SCL:5;SRVR:X;\r\n", 0),
+            &defaults,
+        );
+        assert_eq!(v.action, JunkAction::MarkJunk);
+
+        // Below threshold, trusted (-1), or absent: clean
+        for scl in ["X-MS-Exchange-Organization-SCL: 1\r\n", "X-MS-Exchange-Organization-SCL: -1\r\n", ""] {
+            assert_eq!(eval(&headers(scl, 4), &defaults).action, JunkAction::Keep, "{scl}");
+        }
+
+        // Rule switched off
+        let mut off = defaults.clone();
+        off.delete_spam_score = false;
+        assert_eq!(
+            eval(&headers("X-MS-Exchange-Organization-SCL: 9\r\n", 4), &off).action,
+            JunkAction::Keep
+        );
+
+        // Bulk cutoff: BCL 4 is caught only when the level is lowered to 4
+        assert_eq!(eval(&headers("", 4), &off).action, JunkAction::Keep);
+        let mut bulk4 = off.clone();
+        bulk4.bulk_level = 4;
+        let v = eval(&headers("", 4), &bulk4);
+        assert_eq!(v.action, JunkAction::MarkJunk);
+        assert_eq!(v.matched_rules[0].id, "Bulk");
+
+        // Catalog, toggles and legacy JSON know the new rule
+        assert!(RULE_CATALOG.iter().any(|r| r.id == "SpamScore"));
+        let mut t = defaults.clone();
+        t.set_rule_enabled("SpamScore", false);
+        assert!(!t.is_rule_enabled("SpamScore"));
+        // Older saved configs without the field keep the rule on.
+        let old: JunkRuleOptions = serde_json::from_str(r#"{"delete_bulk":true,"bulk_level":4}"#).unwrap();
+        assert!(old.delete_spam_score);
+        assert_eq!(old.bulk_level, 4);
+    }
+
+    #[test]
+    fn add_new_phrases_skips_blanks_and_duplicates_and_keeps_weights() {
+        let mut kw = JunkKeywords::default();
+        kw.add_keyword("promo", 80);
+        let before = kw.keywords.len();
+        let added = kw.add_new_phrases(&["  @PremierMortgageOptions.com ", "", "PROMO", "West Capital Lending", "@premiermortgageoptions.com"]);
+        assert_eq!(added, 2);
+        assert_eq!(kw.keywords.len(), before + 2);
+        assert_eq!(kw.keywords.iter().find(|k| k.phrase == "promo").unwrap().weight, 80);
+        assert!(kw.keywords.iter().any(|k| k.phrase == "@premiermortgageoptions.com"));
+
+        // A keyword added this way matches the sender line.
+        let engine = JunkEngine::new(JunkLists::default(), kw);
+        let v = engine.evaluate(&MessageInspectInput {
+            sender_name: "Home Coverage",
+            sender_email: "reply@premiermortgageoptions.com",
+            to: "alice@example.com",
+            subject: "Coverage Review Available",
+            own_address: Some("alice@example.com"),
+            ..Default::default()
+        });
+        assert_eq!(v.action, JunkAction::MarkJunk);
+        assert!(v.summary.contains("@premiermortgageoptions.com"), "{}", v.summary);
+    }
+
     #[test]
     fn phase_b_safe_recipients_blocked_tlds_txt_io_and_openoutlook_legacy_import() {
         let mut lists = JunkLists::default();
