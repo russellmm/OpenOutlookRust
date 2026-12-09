@@ -4,6 +4,8 @@
 //! Leptos runtime overhead is paid only once across the entire application.
 
 mod calendar;
+mod compose;
+mod compose_dom;
 mod people;
 mod reader;
 mod reminders;
@@ -29,4 +31,9 @@ pub fn mount_people() {
 #[wasm_bindgen]
 pub fn mount_calendar() {
     calendar::mount_calendar();
+}
+
+#[wasm_bindgen]
+pub fn mount_compose() {
+    compose::mount_compose();
 }

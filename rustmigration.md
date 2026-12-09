@@ -4,18 +4,18 @@ This document tracks the systematic migration of business logic, state managemen
 
 ---
 
-## Frontend Inventory & Progress (v0.1.23 / Rev 46)
+## Frontend Inventory & Progress (v0.1.24 / Rev 48)
 
 | File | Baseline Lines (KB) | Current Lines (KB) | Delta | Status |
 |---|---:|---:|---:|---|
 | `apps/desktop/frontend/calendar.js` *(deleted)* | 1,079 (40.3 KB) | 0 (`boot-main-views.js`, 5 lines shared) | -1,079 (-100%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/calendar.rs`)** |
-| `apps/desktop/frontend/main.js` | 6,503 (253.7 KB) | 6,285 (241.6 KB) | -218 (-3.4%) | Migrated to Rust message cache, `UiState`, `display`, `oo-junk`, declarative `data-opt`, non-blocking reader, multi-store Delete fix |
-| `apps/desktop/frontend/compose.js` | 1,859 (62.2 KB) | 1,710 (56.8 KB) | -149 (-8.0%) | Migrated to `oo-domain::recipients` + `oo-html::compose` + `UiState` *(next WASM target)* |
+| `apps/desktop/frontend/compose.js` *(deleted)* | 1,859 (62.2 KB) | 2 (0.09 KB) (`boot-compose.js`) | -1,857 (-99.9%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/{compose,compose_dom}.rs`)** |
+| `apps/desktop/frontend/main.js` | 6,503 (253.7 KB) | 6,285 (241.6 KB) | -218 (-3.4%) | Migrated to Rust message cache, `UiState`, `display`, `oo-junk`, declarative `data-opt`, non-blocking reader, multi-store Delete fix *(final WASM target)* |
 | `apps/desktop/frontend/people.js` *(deleted)* | 751 (28.1 KB) | 5 (0.13 KB) (`boot-main-views.js` shared) | -746 (-99.3%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/people.rs`)** |
 | `apps/desktop/frontend/reminders.js` *(deleted)* | 231 (7.0 KB) | 2 (0.09 KB) (`boot-reminders.js`) | -229 (-99.1%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/reminders.rs`)** |
 | `apps/desktop/frontend/reader.js` *(deleted)* | 217 (8.0 KB) | 2 (0.09 KB) (`boot-reader.js`) | -215 (-99.1%) | **Migrated to Leptos 0.7 Rust-WASM (`apps/desktop/ui-wasm/src/reader.rs`)** |
 | `apps/desktop/frontend/email-links.js` | 46 (1.9 KB) | 46 (1.9 KB) | 0 | Thin DOM iframe click bridge (still used by `main.js`; replaced in Rust for `reader.html`) |
-| **Total (handwritten JS)** | **10,686 (401.2 KB)** | **8,050 (300.7 KB)** | **-2,636 (-100.5 KB)** | **Phases 1–3 + Shared Rust-WASM UI (Reminders, Reader, People, Calendar) complete; 0 `localStorage` calls remain** |
+| **Total (handwritten JS)** | **10,686 (401.2 KB)** | **6,342 (243.9 KB)** | **-4,344 (-157.3 KB)** | **Phases 1–3 + Shared Rust-WASM UI (Reminders, Reader, People, Calendar, Compose) complete; 0 `localStorage` calls remain** |
 
 ### Backend Module Split (`apps/desktop/src-tauri/src/`)
 
@@ -115,7 +115,9 @@ Prior migration completed before this plan:
 - [x] **4.2 Migrate Calendar workspace (`calendar.js`, 802 lines) into `oo-ui-wasm`**
   - Implemented `apps/desktop/ui-wasm/src/calendar.rs`, wired `index.html` to a single `wasm/boot-main-views.js` mounting both Calendar and People once, deleted `calendar.js` and `boot-people.js`, and removed 118 lines of static Calendar HTML/modal markup.
   - **Benchmarks:** Combined `oo_ui_wasm_bg.wasm` (all 4 modules: Reminders, Reader, People, Calendar) is `964,655` bytes (`942 KB` raw); adding Calendar grew the brotli-embedded `openoutlook-desktop.exe` by only **`+40 KB`** (`24,878,592` → `24,919,552` bytes).
-- [ ] **4.3 Migrate Compose window (`compose.js`, 1,710 lines) into `oo-ui-wasm`** (keeping tiny `contenteditable` WYSIWYG interop shim)
+- [x] **4.3 Migrate Compose window (`compose.js`, 1,710 lines) into `oo-ui-wasm`**
+  - Implemented `apps/desktop/ui-wasm/src/compose.rs` (2,973 lines) + `apps/desktop/ui-wasm/src/compose_dom.rs` (412 lines) with pure Rust-WASM `contenteditable` helpers (including partial-selection preservation on font resize), Leptos reactive islands (attachments bar, recipient autocomplete popup, Select Names list, Check Names modal, inline image resizer overlay), and 2-line `wasm/boot-compose.js`; deleted `apps/desktop/frontend/compose.js`.
+  - **Benchmarks:** Combined `oo_ui_wasm_bg.wasm` (all 5 modules: Reminders, Reader, People, Calendar, Compose) is `1,270,734` bytes (`1,241 KB` raw); adding Compose grew the brotli-embedded `openoutlook-desktop.exe` by only **`+68 KB`** (`24,919,552` → `24,989,184` bytes).
 - [ ] **4.4 Migrate Main Mail shell & dialogs (`main.js`, 6,285 lines) into `oo-ui-wasm`**
 
 ---
@@ -148,3 +150,8 @@ Prior migration completed before this plan:
 - **2026-12-08 — Phase 4.2 Calendar Workspace Migrated to `oo-ui-wasm` (`v0.1.23 / Rev 46`):**
   - Migrated `calendar.js` (802 lines deleted) + Appointment/Meeting modal into `apps/desktop/ui-wasm/src/calendar.rs`; unified `index.html` boot into `wasm/boot-main-views.js` (5 lines); cumulative handwritten JS reduced to `8,050` lines (`300.7 KB`, **-2,636 lines / -100.5 KB**).
   - Verified 0 warnings across `oo-ui-wasm` (`wasm32-unknown-unknown`) and all 11 native workspace crates; built and mirrored `openoutlook-desktop.exe` (`24,919,552` bytes, **+40 KB** net delta for all of Calendar).
+- **2026-12-08 — Phase 4.3 Compose Window Migrated to `oo-ui-wasm` + People → Meeting & Partial Font-Resize Fixes (`v0.1.24 / Rev 47–48`):**
+  - Migrated `compose.js` (1,710 lines deleted) into `apps/desktop/ui-wasm/src/compose.rs` + `compose_dom.rs` + 2-line `wasm/boot-compose.js`, keeping WebView2/WebKitGTK `contenteditable` WYSIWYG editing with pure-Rust formatting, inline image resize/paste, attachments, autocomplete, Select Names, Check Names, Insert Table, Save Draft, and Send.
+  - Fixed partial-word/partial-line font grow/shrink selection loss (`compose_dom::apply_font_size_pt` now re-selects the replacement `<span>` nodes, strips nested `font-size` overrides, and refreshes `saved_range`) and enabled the People **Meeting** button for contacts without an email address.
+  - Cumulative handwritten JS reduced to **`6,342` lines (`243.9 KB`, `-4,344` lines / `-157.3 KB` / `-40.7%` from baseline)**.
+  - Verified 0 warnings across `oo-ui-wasm` (`wasm32-unknown-unknown`) and all 11 native workspace crates; built and mirrored `openoutlook-desktop.exe` (`24,989,184` bytes, **+68 KB** net delta for all of Compose).

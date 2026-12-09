@@ -308,7 +308,7 @@ fn PeopleWorkspace() -> impl IntoView {
             }
         };
         set_disabled("rib-ppl-email", !has_email);
-        set_disabled("rib-ppl-meeting", !has_email);
+        set_disabled("rib-ppl-meeting", !has_sel);
         set_disabled("rib-ppl-edit", !has_sel);
         set_disabled("rib-ppl-delete", !has_sel);
     });
@@ -806,9 +806,8 @@ fn PeopleWorkspace() -> impl IntoView {
             "rib-ppl-meeting",
             Box::new(move || {
                 if let Some(sel) = selected_row.get_untracked() {
-                    if !sel.primary_email.is_empty() {
-                        tauri::oo_open_new_meeting_with(&sel.primary_email);
-                    }
+                    let lbl = contact_label(&sel.contact, &sel.primary_email);
+                    tauri::oo_open_new_meeting_with(&sel.primary_email, &lbl);
                 }
             }),
         );
@@ -1172,6 +1171,7 @@ fn PeopleWorkspace() -> impl IntoView {
                         let email_primary = sel.primary_email.clone();
                         let email_for_send = email_primary.clone();
                         let email_for_meet = email_primary.clone();
+                        let name_for_meet = name.clone();
                         let sel_for_edit = sel.clone();
                         let cid_for_photo = c.contact_id.clone();
                         let pk_for_photo = sel.photo_key.clone();
@@ -1235,11 +1235,11 @@ fn PeopleWorkspace() -> impl IntoView {
                                             type="button"
                                             id="ppl-act-meeting"
                                             class="btn btn-small"
-                                            disabled=email_primary.is_empty()
                                             on:click=move |_| {
-                                                if !email_for_meet.is_empty() {
-                                                    tauri::oo_open_new_meeting_with(&email_for_meet);
-                                                }
+                                                tauri::oo_open_new_meeting_with(
+                                                    &email_for_meet,
+                                                    &name_for_meet,
+                                                );
                                             }
                                         >
                                             "📅 Meeting"

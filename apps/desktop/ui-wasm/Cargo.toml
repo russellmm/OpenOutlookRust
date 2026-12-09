@@ -2,7 +2,7 @@
 
 [package]
 name = "oo-ui-wasm"
-version = "0.1.23"
+version = "0.1.24"
 edition = "2021"
 license = "MIT"
 description = "Shared Leptos Rust-WASM UI bundle for OpenOutlookRust windows and views"
@@ -16,17 +16,32 @@ wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 serde-wasm-bindgen = "0.6"
 web-sys = { version = "0.3", features = [
+    "Blob",
+    "CanvasRenderingContext2d",
+    "ClipboardEvent",
     "CssStyleDeclaration",
+    "DataTransfer",
+    "DataTransferItem",
+    "DataTransferItemList",
     "Document",
     "DomRect",
+    "DomStringList",
+    "DragEvent",
     "Element",
     "Event",
     "EventTarget",
+    "File",
+    "FileList",
+    "FileReader",
     "HtmlButtonElement",
+    "HtmlCanvasElement",
+    "HtmlDocument",
     "HtmlElement",
     "HtmlIFrameElement",
+    "HtmlImageElement",
     "HtmlInputElement",
     "HtmlSelectElement",
     "HtmlTextAreaElement",
@@ -35,8 +50,12 @@ web-sys = { version = "0.3", features = [
     "MouseEvent",
     "Node",
     "NodeList",
+    "PointerEvent",
+    "Range",
+    "Response",
     "ScrollIntoViewOptions",
     "ScrollLogicalPosition",
+    "Selection",
     "UrlSearchParams",
     "Window",
 ] }

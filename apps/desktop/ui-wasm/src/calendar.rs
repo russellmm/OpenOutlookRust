@@ -332,6 +332,7 @@ struct NewEditorOpts {
     all_day: bool,
     is_meeting: bool,
     attendee_email: String,
+    subject: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -680,7 +681,7 @@ fn CalendarWorkspace() -> impl IntoView {
             editing_event: None,
             is_meeting_mode: opts.is_meeting,
             show_attendees_row: opts.is_meeting || !opts.attendee_email.is_empty(),
-            subject: String::new(),
+            subject: opts.subject,
             attendees: opts.attendee_email,
             location: String::new(),
             start_date: fallback_date.clone(),
@@ -923,15 +924,24 @@ fn CalendarWorkspace() -> impl IntoView {
         });
     };
 
-    let open_new_meeting_with = move |email: String| {
+    let open_new_meeting_with = move |email: String, contact_name: String| {
         tauri::oo_switch_main_view("calendar");
         let has_acct = populate_accounts();
         if has_acct && calendars.get_untracked().is_empty() {
             load_calendars_and_refresh();
         }
+        let prefill_subject = if email.trim().is_empty()
+            && !contact_name.trim().is_empty()
+            && contact_name != "(Unnamed)"
+        {
+            format!("Meeting with {}", contact_name.trim())
+        } else {
+            String::new()
+        };
         open_new_editor(NewEditorOpts {
             is_meeting: true,
             attendee_email: email,
+            subject: prefill_subject,
             ..NewEditorOpts::default()
         });
     };
@@ -1015,10 +1025,13 @@ fn CalendarWorkspace() -> impl IntoView {
         let is_open_cb = Closure::<dyn Fn() -> bool>::new(move || editor.get_untracked().open);
         let close_cb = Closure::<dyn FnMut()>::new(close_editor);
         let jump_cb = Closure::<dyn FnMut(String)>::new(jump_to_iso_date);
-        let meet_cb = Closure::<dyn FnMut(JsValue)>::new(move |val: JsValue| {
-            let email = val.as_string().unwrap_or_default();
-            open_new_meeting_with(email);
-        });
+        let meet_cb = Closure::<dyn FnMut(JsValue, JsValue)>::new(
+            move |email_val: JsValue, name_val: JsValue| {
+                let email = email_val.as_string().unwrap_or_default();
+                let name = name_val.as_string().unwrap_or_default();
+                open_new_meeting_with(email, name);
+            },
+        );
         let _ = Reflect::set(&api, &JsValue::from_str("onActivate"), on_act_cb.as_ref());
         let _ = Reflect::set(&api, &JsValue::from_str("refreshEvents"), refresh_cb.as_ref());
         let _ = Reflect::set(&api, &JsValue::from_str("isEditorOpen"), is_open_cb.as_ref());

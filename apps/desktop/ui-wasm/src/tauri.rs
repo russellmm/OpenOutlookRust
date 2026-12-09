@@ -183,6 +183,49 @@ pub async fn dialog_open_file(opts: &OpenDialogOptions<'_>) -> Result<Option<Str
     Ok(val.as_string())
 }
 
+/// Open a native multi-file picker dialog via `window.__TAURI__.dialog.open`.
+pub async fn dialog_open_files(opts: &OpenDialogOptions<'_>) -> Result<Vec<String>, String> {
+    let dialog = Reflect::get(&tauri_root()?, &JsValue::from_str("dialog"))
+        .map_err(|e| format!("Missing __TAURI__.dialog: {}", format_js_err(e)))?;
+    let open_fn = Reflect::get(&dialog, &JsValue::from_str("open"))
+        .map_err(|e| format!("Missing __TAURI__.dialog.open: {}", format_js_err(e)))?
+        .dyn_into::<Function>()
+        .map_err(|_| "__TAURI__.dialog.open is not a function".to_string())?;
+
+    let js_opts =
+        serde_wasm_bindgen::to_value(opts).map_err(|e| format!("dialog.open encode: {e}"))?;
+    let promise = open_fn
+        .call1(&dialog, &js_opts)
+        .map_err(format_js_err)?
+        .dyn_into::<Promise>()
+        .map_err(|_| "dialog.open did not return a Promise".to_string())?;
+
+    let val = JsFuture::from(promise).await.map_err(format_js_err)?;
+    if val.is_null() || val.is_undefined() {
+        return Ok(Vec::new());
+    }
+    if let Some(single) = val.as_string() {
+        return Ok(vec![single]);
+    }
+    if js_sys::Array::is_array(&val) {
+        let arr = js_sys::Array::from(&val);
+        let mut out = Vec::new();
+        for item in arr.iter() {
+            if let Some(s) = item.as_string() {
+                out.push(s);
+            }
+        }
+        return Ok(out);
+    }
+    Ok(Vec::new())
+}
+
+pub fn prompt_dialog(message: &str, default_val: &str) -> Option<String> {
+    web_sys::window()
+        .and_then(|w| w.prompt_with_message_and_default(message, default_val).ok())
+        .flatten()
+}
+
 /// Subscribe to a Tauri backend event for the lifetime of this window.
 pub async fn listen_forever<F>(event_name: &str, mut handler: F) -> Result<(), String>
 where
@@ -473,7 +516,7 @@ pub fn oo_open_compose_to(email: &str, account_id: Option<&str>) {
     }
 }
 
-pub fn oo_open_new_meeting_with(email: &str) {
+pub fn oo_open_new_meeting_with(email: &str, contact_name: &str) {
     let Some(win) = web_sys::window() else {
         return;
     };
@@ -485,7 +528,11 @@ pub fn oo_open_new_meeting_with(email: &str) {
     }
     if let Ok(f) = Reflect::get(&cal, &JsValue::from_str("openNewMeetingWith")) {
         if let Ok(func) = f.dyn_into::<Function>() {
-            let _ = func.call1(&cal, &JsValue::from_str(email));
+            let _ = func.call2(
+                &cal,
+                &JsValue::from_str(email),
+                &JsValue::from_str(contact_name),
+            );
         }
     }
 }

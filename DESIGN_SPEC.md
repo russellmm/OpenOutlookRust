@@ -1,6 +1,6 @@
 # OpenOutlookRust — Comprehensive Design Specification
 
-**Version:** `v0.1.23` (`Rev 46`)  
+**Version:** `v0.1.24` (`Rev 48`)  
 **Stack:** Rust (2021) · Pure-Rust PST engine `openpst-rs` · Tauri v2 (`WebKitGTK` on Linux / `WebView2` on Windows) · Leptos 0.7 Rust-WASM (`oo-ui-wasm`) + Vanilla HTML/CSS/ES2022 Frontend  
 **License:** MIT  
 
@@ -25,7 +25,7 @@
 ┌────────────────────────────────────────────────────────────────────────────┐
 │                   Tauri v2 Multi-Window Desktop Frontend                   │
 │  Main Window (index.html / styles.css / main.js / WASM Calendar & People)  │
-│  Compose Window (compose.html / compose.js)  │  Reader (WASM oo-ui-wasm)   │
+│  Compose Window (WASM oo-ui-wasm)            │  Reader (WASM oo-ui-wasm)   │
 │  Reminders Popout Window (WASM oo-ui-wasm)                                 │
 └──────────────────────────────────┬─────────────────────────────────────────┘
                                    │ Tauri IPC Commands + Events + oo-img://
@@ -74,8 +74,8 @@
 | `crates/oo-html` | HTML5 email sanitizer (`kuchikiki`), Trust Center image/pixel/byte validator (`validate_image`, `MAXIMUM_IMAGE_BYTES`, `MAXIMUM_IMAGE_SOURCES`), CSS tracking-beacon & `@media print` filter, `@media (prefers-color-scheme: dark)` stripper + `color-scheme: light only` injection, `cid:` → `oo-img` rewriter, compose HTML sanitizer (`sanitize_compose_html_for_editor` proxying safe remote `https://` images via `oo-img://` + `data-oo-remote-src`), outgoing compose `data:`→`cid:` extraction / remote-image restoration / `<p>` normalization / HTML↔plain-text & signature/table builders (`compose.rs`), safe link parser (`http`/`https`/`mailto` only), phishing check for hidden or mismatched link destinations (`SanitizeStats.phishing_warning`) | `src/lib.rs`, `src/image.rs`, `src/compose.rs` |
 | `crates/oo-junk` | 19-rule Hotmail Junk Cleaner & Inbox Cleaner engine, Safe Senders/Recipients & Blocked Senders/Domains/TLDs (with unified UI tab add/remove normalization), From-line keywords, Outlook `.txt` import/export, read-only `.ost` junk list importer, cleaner activity log | `config.rs`, `rules.rs`, `lists.rs`, `ost_import.rs` |
 | `apps/desktop/src-tauri` | Modular Tauri v2 backend host (`main.rs` + 9 feature modules under `commands/`), multi-store `StoreRegistry`, Rust-side active message cache, 30s spam-check result cache, dedicated reminder poller + auto-popup/auto-close, background sync scheduler, cross-store transfer engine, async `oo-img` URI scheme, single-instance lock, multi-window capabilities | `main.rs`, `commands/{accounts,calendar,compose,junk,mail,people,scheduler,settings,ui}.rs`, `sync_engine.rs`, `remote_img.rs`, `tray.rs`, `gpu_select.rs`, `sample_pst.rs`, `secret_probe.rs`, `build.rs` |
-| `apps/desktop/ui-wasm` | Shared Leptos 0.7 (CSR) Rust-WASM UI bundle (`oo_ui_wasm_bg.wasm`) powering the Reminders window, Popout Message Reader (including pure-Rust iframe link bridge), 4-pane People workspace + Contact Editor + Photo Upload, and full Calendar workspace (dual mini-months, Month/Week/Work Week/Day/Next 7 Days grids, overlap columns, Appointment/Meeting editor) (`scripts/build-wasm-ui.{ps1,sh}`) | `src/{lib,tauri,reminders,reader,people,calendar}.rs` |
-| `apps/desktop/frontend` | Thin zero-bundler HTML/CSS/JS Classic Outlook desktop UI + compiled `wasm/` bundle (declarative `data-opt` Options binding, zero `localStorage` usage, Rust-computed ViewModels) | `index.html`, `styles.css`, `main.js`, `compose.html/.js`, `reader.html`, `reminders.html`, `email-links.js`, `wasm/oo_ui_wasm*` |
+| `apps/desktop/ui-wasm` | Shared Leptos 0.7 (CSR) Rust-WASM UI bundle (`oo_ui_wasm_bg.wasm`) powering the Reminders window, Popout Message Reader (including pure-Rust iframe link bridge), 4-pane People workspace + Contact Editor + Photo Upload, full Calendar workspace (dual mini-months, Month/Week/Work Week/Day/Next 7 Days grids, overlap columns, Appointment/Meeting editor), and full 4-tab Compose window (`compose.rs` + `compose_dom.rs`) (`scripts/build-wasm-ui.{ps1,sh}`) | `src/{lib,tauri,reminders,reader,people,calendar,compose,compose_dom}.rs` |
+| `apps/desktop/frontend` | Thin zero-bundler HTML/CSS/JS Classic Outlook desktop UI + compiled `wasm/` bundle (declarative `data-opt` Options binding, zero `localStorage` usage, Rust-computed ViewModels) | `index.html`, `styles.css`, `main.js`, `compose.html`, `reader.html`, `reminders.html`, `email-links.js`, `wasm/oo_ui_wasm*` |
 
 ---
 
@@ -187,25 +187,25 @@ Implements an exact 19-rule inspection suite with separate rule configurations f
 - **Reading Pane & Popout Reader:** Utility bar (`Plain text`, `Open window`, `Edit draft`, `More ▾`), Respond buttons (`Reply`, `Reply All`, `Forward`), attachment chips (`Save As…`, `Open` blocking 29 risky executable extensions), phishing, Trust Center & Junk infobars, and standalone `reader.html` popout window on double-click.
 - **Instant selection & non-blocking pipeline:** `read_message` returns immediately from local PST / `RenderedMessageCache` while approved remote images stream progressively through async `oo-img`; `set_message_state` runs asynchronously off the UI thread; `reconcile_tray_indicator` uses `Pst::unread_nids` (zero message-node opens); background spam/junk scans chunk `state.stores` locks (10–20 messages per slice, rule evaluation outside the lock); and `openMessage` uses O(1) active-row toggling plus a `readSeq` stale-response guard with no serializing queue. "Mark as read when selection changes" applies only to messages that were shown.
 
-### 6.3 Compose Window (`compose.html` / `compose.js`)
+### 6.3 Compose Window (`compose.html`, Rust-WASM `oo-ui-wasm/src/compose.rs`)
 - **4-Tab Classic Ribbon:** `Message`, `Insert` (Table, Pictures, Link, Horizontal Line, Date & Time, Signature), `Format Text` (HTML / Plain Text toggle, Font/Size/Color/Highlight, Alignment/Indent/Lists, Quick Styles, HTML Source), and `Options` (Bcc toggle, High/Low Importance).
 - **Single-Spaced Default Editor:** `defaultParagraphSeparator = div` with zero default `<p>`/`<div>` margins in both editor and outgoing HTML.
 - **Inline Image Handling:** Clipboard paste (`Ctrl+V` including WebKitGTK `blob:` normalization to `data:`/`cid:`), click-to-select corner resize handle + `25% / 50% / 75% / 100%` presets.
 - **Attachments:** Native multi-file picker, drag-and-drop overlay, Graph `createUploadSession` automatic chunking (> 3 MiB), Gmail 25 MB MIME cap warning, and lossless attachment preservation on **Forward** and **Edit Draft**.
 - **Recipient Intelligence:** Live autocomplete dropdown on `To`/`Cc`/`Bcc` (Contacts + Recent Recipients), draggable **Select Names: Contacts** modal, and **Check Names** (`Ctrl+K` + pre-Send resolution modal).
 
-### 6.4 Calendar & Reminders (`calendar.js`, `reminders.html/.js`)
+### 6.4 Calendar & Reminders (`oo-ui-wasm/src/calendar.rs`, `reminders.html` + `reminders.rs`)
 - **Left Sidebar (`248px`):** Two stacked mini-month calendars (`‹`/`›` month navigation, bold event days, Today ring & active range highlight) + **My Calendars** (account picker + color-coded calendars).
 - **Main Surface:** `Today`, `‹`, `›`, dynamic heading, view switcher (`Day`, `Work Week`, `Week`, `Month`), Month 7-column grid, and 24-hour timed grids with sticky day headers, All-Day strip, work-hours shading (`calendar_work_start`–`calendar_work_end`), live red current-time line, overlap side-by-side column layout, click-to-edit, and double-click-to-create.
 - **Appointment / Meeting Modal (`#cal-editor-modal`):** Full Graph CRUD (`subject`, `attendees`, `location`, `start`/`end` UTC normalized, `is_all_day`, `reminder`, `show_as`, `notes`).
 - **Popout Reminders Window (`reminders.html`):** Always-on-top `540×430` singleton window showing selected reminder header, Subject / Due-in table with live 1-minute overdue refresh, **Dismiss All**, **Open Item** (focuses main window & jumps Calendar to that date), **Dismiss**, and **Snooze** (`5 minutes` to `1 week`). Closing with `X` hides the popup without dismissing reminders.
 
-### 6.5 People / Contacts (`people.js`)
+### 6.5 People / Contacts (`oo-ui-wasm/src/people.rs`)
 - **4-Column Classic Layout:**
   1. **My Contacts Pane (`210px`):** Microsoft account picker + Contact Folders tree (`list_contact_folders`).
   2. **A–Z Jump Bar (`26px`):** `123`, `a`–`z` vertical jump controls.
   3. **Contact List (`310px` in People mode / full width in List mode):** Live `Search People` filter, count badge, lazily loaded Graph contact photos (`get_contact_photo` with concurrency 4 & `validate_image` check, falling back to colored initials), or sortable 5-column table (`Full Name | Company | Job Title | E-mail | Phone`).
-  4. **Contact Details Card (People mode):** `82px` avatar, `24px` Display Name, Job Title / Company, quick-action buttons (**Send Email** → opens Compose with `?to=`, **Meeting** → opens Calendar New Meeting modal prefilled with contact, **Edit**, **Delete**), clickable email addresses, phone breakdown, and Notes.
+  4. **Contact Details Card (People mode):** `82px` avatar, `24px` Display Name, Job Title / Company, quick-action buttons (**Send Email** → opens Compose with `?to=`, **Meeting** → opens Calendar New Meeting modal prefilled with attendee email or `"Meeting with <Name>"` when no email is stored, **Edit**, **Delete**), clickable email addresses, phone breakdown, and Notes.
 - **Contact Editor Modal (`#contact-editor-modal`):** Full Graph CRUD (`given_name`, `surname`, `display_name`, `company`, `job_title`, `emails`, `mobile_phone`, `business_phones`, `home_phones`, `notes`), automatically syncing the in-memory Compose autocomplete directory.
 
 ### 6.6 File Backstage, Account Settings & Outlook Options
