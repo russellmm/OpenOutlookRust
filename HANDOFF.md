@@ -78,7 +78,7 @@ The Docker build runs:
 - Statically linked C `openpst` (replaced by `openpst-rs` in `v0.1.9`) + pure-Rust TLS + Tauri v2 multi-window desktop shell. The spike's platform findings now live in DESIGN_SPEC §10; `SPIKE_STATUS.md` was removed in `v0.1.16`.
 - Embedded `openoutlook-oauth.json` (gitignored, compiled into `OUT_DIR/embedded_oauth.json` with local override support).
 - Simultaneous mounting of all connected Microsoft (Hotmail/Outlook.com) and Google (Gmail) offline mirrors plus user `.pst`/`.ost` files via `StoreRegistry`, with drag-to-reorder stores.
-- Classic Microsoft Outlook 3-pane workspace, Office Light & Dark themes, Ribbon (`File`, `Home`, `Send / Receive`, `Folder`, `View`, `Help`), Single-Line Grid & Compact 2-Line views, date grouping, column sorting, zoom slider, sandboxed `<iframe>` reading pane, and WYSIWYG compose window with inline image resize.
+- Classic Microsoft Outlook 3-pane workspace, Office Light & Dark themes, Ribbon (`File`, `Home`, `Send / Receive`, `Folder`, `View`, `Help`), Single-Line Grid & Compact 2-Line views, date grouping, column sorting, resizable and drag-to-reorder columns, zoom slider, sandboxed `<iframe>` reading pane, and WYSIWYG compose window with inline image resize.
 
 ### Phase A — Daily-Driver Mail, Sync, Popout Reader, Attachments, EML & Properties (`v0.1.2`, `Rev 4 – 5`)
 - **Detached 4-second silent outbox push** (`sync_engine::push_pending_ops_detached`) for Microsoft Graph and Gmail — local deletes/moves/read/flag push silently without unmounting mirrors, triggering full syncs, or flickering the UI.
@@ -407,14 +407,15 @@ The Docker build runs:
 
 **Phase 4.4B — Core 3-Pane Mail Shell Migrated to `oo-ui-wasm` (100% Rust-WASM UI Complete!) (`v0.1.26`, `Rev 51`, 2026-12-09):**
 - Migrated the entire remaining Core 3-Pane Classic Outlook Mail Shell (`apps/desktop/frontend/main.js`, 4,076 lines + `apps/desktop/frontend/email-links.js`, 46 lines — **both deleted!**) into 8 modular pure-Rust WASM files under `apps/desktop/ui-wasm/src/mail_shell/`:
-  - [mail_shell/state.rs](apps/desktop/ui-wasm/src/mail_shell/state.rs) (`1,388` lines): `AppShellState` (`ShellCtx`), DTOs, Office Light/Dark theme, Reading Pane zoom (`50%–200%`), resizable split panes, floating popup/context menus, classic ribbon/Backstage/module switching.
+  - [mail_shell/state.rs](apps/desktop/ui-wasm/src/mail_shell/state.rs) (`1,408` lines): `AppShellState` (`ShellCtx`), DTOs, Office Light/Dark theme, Reading Pane zoom (`50%–200%`), resizable split panes, floating popup/context menus, classic ribbon/Backstage/module switching.
   - [mail_shell/drag.rs](apps/desktop/ui-wasm/src/mail_shell/drag.rs) (`828` lines): Shift-drag range selection with auto-scroll, left/Ctrl/right-drag message Move/Copy pointer DnD, folder drag-to-reorder, and store root drag-to-reorder.
   - [mail_shell/tree.rs](apps/desktop/ui-wasm/src/mail_shell/tree.rs) (`1,207` lines): Multi-account + pinned PST folder tree, collapse persistence, automatic Inbox/Junk spam check, and folder CRUD prompts.
+  - [mail_shell/columns.rs](apps/desktop/ui-wasm/src/mail_shell/columns.rs) (`406` lines): Message-list column resize (header dividers), drag-to-reorder and right-click reset; writes one generated `<style id="oo-col-layout">` (grid tracks + CSS `order`) so rows are never rebuilt; saved as `list_columns` / `list_column_widths` in `UiState`.
   - [mail_shell/list.rs](apps/desktop/ui-wasm/src/mail_shell/list.rs) (`1,224` lines): Grouped message list (Single-Line Grid & Compact 2-Line), column sort, All/Unread/Flagged filter tabs, Ctrl/Shift multi-select (plain click selects only the clicked row), spam infobar, Load More footer, and Search execution.
   - [mail_shell/reader.rs](apps/desktop/ui-wasm/src/mail_shell/reader.rs) (`1,166` lines): Sandboxed Reading Pane (`sandbox="allow-same-origin"`), mark-as-read timer & selection-change rules, attachment Save/Open, EML export, Popout Reader launch, Message/Folder Properties, PST Integrity Report, and About OpenOutlook modals.
   - [mail_shell/actions.rs](apps/desktop/ui-wasm/src/mail_shell/actions.rs) (`1,283` lines): Move/Copy transfer, Delete (incl. confirmed permanent delete), Archive, Read/Unread, Flag, Junk/Not-Junk, Scan, Compose launcher, PST mounting, OAuth sign-in, Account Sync, Backstage Accounts view, and OS Secret Store probe.
-  - [mail_shell/events.rs](apps/desktop/ui-wasm/src/mail_shell/events.rs) (`2,707` lines): All Ribbon/QAT/Reading-Pane/Backstage DOM listeners, pure-Rust `#reader-frame` link bridge (`tauri::wire_email_frame_links_dyn`), the classic Outlook keyboard map (`handle_outlook_shortcut` for global and mail keys, then the list keys `Esc`, `Ctrl+Shift+V`, `Ctrl+R/Q/U/A`, `Del`, `↑`/`↓` + Shift range, `Space` single-key reading), all 11 Tauri backend event listeners, and `boot_app`.
-  - [mail_shell/mod.rs](apps/desktop/ui-wasm/src/mail_shell/mod.rs) (`499` lines): `mount_mail_shell()` entrypoint and complete `window.OO` interop bridge (returning `Promise` via `future_to_promise` for async calls from `main_dialogs`, `calendar`, and `people`).
+  - [mail_shell/events.rs](apps/desktop/ui-wasm/src/mail_shell/events.rs) (`2,713` lines): All Ribbon/QAT/Reading-Pane/Backstage DOM listeners, pure-Rust `#reader-frame` link bridge (`tauri::wire_email_frame_links_dyn`), the classic Outlook keyboard map (`handle_outlook_shortcut` for global and mail keys, then the list keys `Esc`, `Ctrl+Shift+V`, `Ctrl+R/Q/U/A`, `Del`, `↑`/`↓` + Shift range, `Space` single-key reading), all 11 Tauri backend event listeners, and `boot_app`.
+  - [mail_shell/mod.rs](apps/desktop/ui-wasm/src/mail_shell/mod.rs) (`501` lines): `mount_mail_shell()` entrypoint and complete `window.OO` interop bridge (returning `Promise` via `future_to_promise` for async calls from `main_dialogs`, `calendar`, and `people`).
 - Updated `apps/desktop/frontend/wasm/boot-main-views.js` (7 lines) to mount `mount_mail_shell()`, `mount_calendar()`, `mount_people()`, and `mount_main_dialogs()`; removed `<script src="email-links.js">` and `<script src="main.js">` from `index.html`.
 - **JS → Rust Migration Milestone:** Handwritten JS across the entire 4-window frontend dropped from **`10,686` lines (`401.2 KB`)** → **`13` lines (`491 bytes`)** (**`-10,673` lines / `-99.9%`** — only the 4 tiny ES module `boot-*.js` loaders remain!). WebView2 / WebKitGTK remains the HTML email render and WYSIWYG compose engine.
 - **Headless E2E Verification (`14/14` PASS, 0 console/WASM errors):** Expanded `scripts/headless-tests/suite-main.js` with full Mail Shell E2E tests (Unread/All filter tabs, Compact/Grid density toggle, Search + clear, Plain Text toggle, Reading Pane zoom, Light/Dark theme, About modal, and PST Integrity report). The harness immediately caught and let us fix a Leptos `any_spawner` startup-ordering issue (switched `mail_shell/*` to `wasm_bindgen_futures::spawn_local`) and an instant Backstage Info header sync polish.
@@ -449,15 +450,16 @@ The Docker build runs:
 
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).
-2. Optional: import messages over 25 MB into Hotmail by recreating them with Graph upload sessions (attachments up to 150 MB) instead of raw MIME import.
-3. Phase F (below).
+2. Check the headless mock against the real Tauri commands (TEST_GAP_ANALYSIS step 3): `v0.1.30` showed the mock can hide a reply-shape bug (a `null` the UI could not parse).
+3. Optional: import messages over 25 MB into Hotmail by recreating them with Graph upload sessions (attachments up to 150 MB) instead of raw MIME import.
+4. Phase F (below).
 
 ---
 
 ## 5. Remaining Roadmap (What to Build Next)
 
 1. **Phase F — Power-User Polish & Installers** *(Next recommended phase!)*
-   - Resizable/movable message-list columns + **Field Chooser** (`openoutlook-rust-view-layout.json`).
+   - **Field Chooser** (add/remove message-list columns such as Categories or To). Resizing and reordering columns is done (`v0.1.30`, saved in `UiState`).
    - Configurable keyboard shortcuts (`openoutlook-rust-shortcuts.json`).
    - Persistent 2 MB rotating `openoutlook-rust.log` + **View Log** window.
    - Responsive ribbon collapse, window geometry restore, and Windows 11 MSI/NSIS installer packaging.

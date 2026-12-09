@@ -49,7 +49,7 @@
 - `crates/openpst-rs/` — **The app's PST engine** in pure Rust: reader, journaled writer, folder/message ops, cross-PST copy, search, RTF→HTML, check/verify/fix ([README](crates/openpst-rs/README.md)).
 - `crates/openpst-text/` — Unicode search folding & HTML5 entity lookup, used by the engine and message-list sorting.
 - `crates/pstlab/` — Engine test bench: `pstop` operation scripts, PST Lab GUI with headless tests, >8 GB and SCANPST scripts ([README](crates/pstlab/README.md)).
-- `crates/oo-domain/` — Domain models, `AppSettings`, `OutlookOptions`, `TrustCenterSettings`, `UiState` (atomic UI preferences replacing `localStorage`), shared display formatters (`display.rs`), message-list arrangement (`message_view.rs`), calendar grid & overlap layout engine (`calendar_view.rs`), contacts filtering/sorting/A–Z jump (`contacts_view.rs`), and recipient/folder-order/reminders stores.
+- `crates/oo-domain/` — Domain models, `AppSettings`, `OutlookOptions`, `TrustCenterSettings`, `UiState` (atomic UI preferences replacing `localStorage`, including message-list column order and widths), shared display formatters (`display.rs`), message-list arrangement (`message_view.rs`), calendar grid & overlap layout engine (`calendar_view.rs`), contacts filtering/sorting/A–Z jump (`contacts_view.rs`), and recipient/folder-order/reminders stores.
 - `crates/oo-auth/` — OAuth 2.0 PKCE + loopback redirect + OS Credential Store (`oo7` / Win32 CredMan).
 - `crates/oo-graph/` — Microsoft Graph Mail, Calendar, Reminders & Contacts client.
 - `crates/oo-gmail/` — Gmail REST API client & RFC 2822 MIME builder.

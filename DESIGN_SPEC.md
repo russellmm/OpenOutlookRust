@@ -74,7 +74,7 @@
 | `crates/oo-html` | HTML5 email sanitizer (`kuchikiki`), Trust Center image/pixel/byte validator (`validate_image`, `MAXIMUM_IMAGE_BYTES`, `MAXIMUM_IMAGE_SOURCES`), CSS tracking-beacon & `@media print` filter, `@media (prefers-color-scheme: dark)` stripper + `color-scheme: light only` injection, `cid:` → `oo-img` rewriter, compose HTML sanitizer (`sanitize_compose_html_for_editor` proxying safe remote `https://` images via `oo-img://` + `data-oo-remote-src`), outgoing compose `data:`→`cid:` extraction / remote-image restoration / `<p>` normalization / HTML↔plain-text & signature/table builders (`compose.rs`), safe link parser (`http`/`https`/`mailto` only), phishing check for hidden or mismatched link destinations (`SanitizeStats.phishing_warning`) | `src/lib.rs`, `src/image.rs`, `src/compose.rs` |
 | `crates/oo-junk` | 19-rule Hotmail Junk Cleaner & Inbox Cleaner engine, Safe Senders/Recipients & Blocked Senders/Domains/TLDs (with unified UI tab add/remove normalization), From-line keywords, Outlook `.txt` import/export, read-only `.ost` junk list importer, cleaner activity log | `config.rs`, `rules.rs`, `lists.rs`, `ost_import.rs` |
 | `apps/desktop/src-tauri` | Modular Tauri v2 backend host (`main.rs` + 9 feature modules under `commands/`), multi-store `StoreRegistry`, Rust-side active message cache, 30s spam-check result cache, dedicated reminder poller + auto-popup/auto-close, background sync scheduler, cross-store transfer engine, async `oo-img` URI scheme, single-instance lock, multi-window capabilities | `main.rs`, `commands/{accounts,calendar,compose,junk,mail,people,scheduler,settings,ui}.rs`, `sync_engine.rs`, `remote_img.rs`, `tray.rs`, `gpu_select.rs`, `sample_pst.rs`, `secret_probe.rs`, `build.rs` |
-| `apps/desktop/ui-wasm` | Shared Leptos 0.7 (CSR) Rust-WASM UI bundle (`oo_ui_wasm_bg.wasm`) powering **100% of the UI across all 4 windows**: Core 3-Pane Mail Shell (`mail_shell/{mod,state,drag,tree,list,reader,actions,events}.rs`), Main Window Dialogs & Backstage (`main_dialogs/{mod,movecopy,junk,accounts,options}.rs`), 4-tab Compose (`compose.rs` + `compose_dom.rs`), Calendar workspace (`calendar.rs`), People workspace + Photo Upload (`people.rs`), Popout Message Reader (`reader.rs`), Reminders popout (`reminders.rs`), and pure-Rust sandboxed iframe link bridge (`tauri.rs`) (`scripts/build-wasm-ui.{ps1,sh}`) | `src/{lib,tauri,reminders,reader,people,calendar,compose,compose_dom}.rs`, `src/mail_shell/*.rs`, `src/main_dialogs/*.rs` |
+| `apps/desktop/ui-wasm` | Shared Leptos 0.7 (CSR) Rust-WASM UI bundle (`oo_ui_wasm_bg.wasm`) powering **100% of the UI across all 4 windows**: Core 3-Pane Mail Shell (`mail_shell/{mod,state,drag,tree,list,columns,reader,actions,events}.rs`), Main Window Dialogs & Backstage (`main_dialogs/{mod,movecopy,junk,accounts,options}.rs`), 4-tab Compose (`compose.rs` + `compose_dom.rs`), Calendar workspace (`calendar.rs`), People workspace + Photo Upload (`people.rs`), Popout Message Reader (`reader.rs`), Reminders popout (`reminders.rs`), and pure-Rust sandboxed iframe link bridge (`tauri.rs`) (`scripts/build-wasm-ui.{ps1,sh}`) | `src/{lib,tauri,reminders,reader,people,calendar,compose,compose_dom}.rs`, `src/mail_shell/*.rs`, `src/main_dialogs/*.rs` |
 | `apps/desktop/frontend` | Thin zero-bundler HTML/CSS Classic Outlook shell + compiled `wasm/` bundle (zero `localStorage`, zero handwritten app JS — only 13 lines / 491 bytes of `wasm/boot-*.js` ES module loaders across all 4 windows) | `index.html`, `styles.css`, `compose.html`, `reader.html`, `reminders.html`, `wasm/boot-*.js`, `wasm/oo_ui_wasm*` |
 
 ---
@@ -152,7 +152,7 @@ Supports moving or copying selected messages between **any** combination of Micr
   - `openoutlook-rust-recent-recipients.json` (max 500 recent recipients per account)
   - `openoutlook-rust-folder-order.json` (per-parent child folder order)
   - `openoutlook-rust-reminders-state.json` (dismissed keys & active snooze deadlines, 120-day pruning)
-  - `openoutlook-rust-ui-state.json` (theme, list density, sort field/dir, date grouping, reader zoom, splitter widths, collapsed stores/folders, calendar/people view modes — shared live across all windows)
+  - `openoutlook-rust-ui-state.json` (theme, list density, sort field/dir, date grouping, reader zoom, splitter widths, message-list column order and widths, collapsed stores/folders, calendar/people view modes — shared live across all windows)
   - State log: `~/.local/state/OpenOutlook/openoutlook-rust-junk-cleaner.log`
 
 ---
@@ -273,7 +273,7 @@ Engine changes are verified with the tests in [crates/openpst-rs/README.md](crat
 
 ## 9. Planned Next Phase (Phase F)
 
-1. Resizable/reorderable message-list columns + **Field Chooser** (`openoutlook-rust-view-layout.json`).
+1. **Field Chooser** to add/remove message-list columns (resizing and reordering are done, `v0.1.30`).
 2. User-configurable keyboard shortcuts (`openoutlook-rust-shortcuts.json`).
 3. Persistent 2 MB rotating `openoutlook-rust.log` + **View Log** window.
 4. Responsive ribbon collapse, window geometry persistence, and Windows 11 MSI/NSIS installer packaging.
