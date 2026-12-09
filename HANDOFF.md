@@ -1,7 +1,7 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-09  
-**Current Version:** `v0.1.32 (Rev 57)`  
+**Current Version:** `v0.1.33 (Rev 58)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
 **JS-to-Rust Migration Log:** [rustmigration.md](rustmigration.md)  
@@ -460,6 +460,10 @@ The Docker build runs:
 - **Bulk cutoff picker:** File → Junk & Security now picks the `BCL ≥` level from a 1–9 list with plain-language labels (it was a number box). At 4 it catches 23 of 26 of those messages, but also 2 real Inbox messages (a hotel booking, a settlement notice), so the default stays 5.
 - **Message right-click → Junk: Add Junk Keyword…** (`mail_shell/junk_keyword.rs`): prefilled with the sender's display name, address and `@domain`, one per line (no `@domain` for shared webmail like gmail.com; checked rows each add their sender). Add calls the new `commands::junk::add_junk_keywords`, which skips blanks and duplicates, saves `openoutlook-rust-junk-keywords.json`, and clears the 30-second spam-check cache.
 - **Tests:** `oo-junk` unit tests for `SpamScore`, the bulk cutoff and `add_new_phrases`; ui-wasm unit tests for the keyword suggestions; `suite-main.js` checks 20 rules, the picker saving `bulk_level`, and the Add Junk Keyword dialog. Layer 2: `39/39`.
+
+**Arrow-key list scrolling (`v0.1.33`, `Rev 58`, 2026-12-09):**
+- **Fix:** moving through the message list with `↑` / `↓` (and `Home` / `End`) put the selected message at the top of the list on every key press, so the newest mail scrolled out of sight. Both call sites in `mail_shell/events.rs` used `Element::scroll_into_view()`, which aligns to the top. The new `mail_shell/state.rs::scroll_row_into_view` uses `block: "nearest"`: no scroll while the row is visible, and only as far as needed when it is not, as in Outlook.
+- **Tests:** a new `suite-shortcuts.js` test shrinks the list to two rows, presses `↓` twice, and checks the list does not scroll for the visible row and leaves the third row at the bottom. Layer 2: `40/40`.
 
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).

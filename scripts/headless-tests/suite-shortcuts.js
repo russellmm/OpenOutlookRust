@@ -92,6 +92,37 @@ window.addEventListener("load", () => {
       },
     ],
     [
+      "Arrow keys scroll the list only when the selected row would leave view (newest mail stays on top)",
+      async () => {
+        const list = $("message-list");
+        const rows = T.rows();
+        assert(rows.length >= 3, "Need 3 rows");
+        const subjects = T.rowSubjects();
+        const shows = (i) => () => subjects[i].includes(T.text("hdr-subject").trim());
+        // Make the list just tall enough for the first two rows so it has to scroll for the third.
+        const saved = list.getAttribute("style") || "";
+        const h = rows[1].getBoundingClientRect().bottom - list.getBoundingClientRect().top + 4;
+        list.style.flex = "none";
+        list.style.height = `${h}px`;
+        try {
+          list.scrollTop = 0;
+          T.key("Home");
+          await waitFor(shows(0), 3000, "First row selected");
+          T.key("ArrowDown");
+          await waitFor(shows(1), 3000, "Second row selected");
+          assert(list.scrollTop === 0, `Second row was already visible, list scrolled to ${list.scrollTop}`);
+          T.key("ArrowDown");
+          await waitFor(shows(2), 3000, "Third row selected");
+          const lb = list.getBoundingClientRect(), rb = rows[2].getBoundingClientRect();
+          assert(list.scrollTop > 0 && rb.bottom <= lb.bottom + 1 && rb.top > lb.top + 4,
+            `Third row should sit at the bottom, not the top (scrollTop ${list.scrollTop}, row ${rb.top}-${rb.bottom}, list ${lb.top}-${lb.bottom})`);
+        } finally {
+          list.setAttribute("style", saved);
+          list.scrollTop = 0;
+        }
+      },
+    ],
+    [
       "Reading-pane zoom: Ctrl+= in, Ctrl+- out, Ctrl+0 reset",
       async () => {
         await selectRow("Q4 Budget Proposal");

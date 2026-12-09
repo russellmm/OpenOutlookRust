@@ -2,7 +2,7 @@
 
 [package]
 name = "oo-ui-wasm"
-version = "0.1.32"
+version = "0.1.33"
 edition = "2021"
 license = "MIT"
 description = "Shared Leptos Rust-WASM UI bundle for OpenOutlookRust windows and views"

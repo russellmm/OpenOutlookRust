@@ -2045,7 +2045,7 @@ pub fn wire_all_events(ctx: &ShellCtx) {
                         if let Ok(Some(row_el)) =
                             list.query_selector(&format!(".msg-row[data-msg-nid=\"{target_nid}\"]"))
                         {
-                            row_el.scroll_into_view();
+                            super::state::scroll_row_into_view(&row_el);
                         }
                     }
                 }
@@ -2434,7 +2434,7 @@ fn handle_outlook_shortcut(c: &ShellCtx, e: &KeyboardEvent) -> bool {
         open_message(c, sid, nid, false);
         if let Some(list) = get_el::<Element>("message-list") {
             if let Ok(Some(row)) = list.query_selector(&format!(".msg-row[data-msg-nid=\"{nid}\"]")) {
-                row.scroll_into_view();
+                super::state::scroll_row_into_view(&row);
             }
         }
         return true;

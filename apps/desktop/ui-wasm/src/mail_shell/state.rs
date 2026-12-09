@@ -656,6 +656,15 @@ pub fn format_bytes_mail(n: u64) -> String {
     }
 }
 
+/// Bring a message row into view the way Outlook does: scroll only when the row is
+/// off screen, and only as far as needed. A plain `scroll_into_view()` aligns the
+/// row with the top of the list, so arrowing down pushed the newest mail out of sight.
+pub fn scroll_row_into_view(row: &web_sys::Element) {
+    let opts = web_sys::ScrollIntoViewOptions::new();
+    opts.set_block(web_sys::ScrollLogicalPosition::Nearest);
+    row.scroll_into_view_with_scroll_into_view_options(&opts);
+}
+
 pub fn set_status(msg: &str) {
     set_text("status-left", msg);
 }
