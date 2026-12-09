@@ -1,7 +1,7 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-09  
-**Current Version:** `v0.1.26 (Rev 51)`  
+**Current Version:** `v0.1.27 (Rev 52)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
 **JS-to-Rust Migration Log:** [rustmigration.md](rustmigration.md)  
@@ -48,7 +48,7 @@ The Docker build runs:
 >
 > **PST engine checks** (run after any engine change; details in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing)): `cargo test -p openpst-rs`, `cargo test -p pstlab --features gui --bin pstlab -- --include-ignored`, `OO_TEST_PST=<copy> cargo test -p openoutlook-desktop real_pst -- --ignored`, ScanPST on a file written by the change (`crates/pstlab/scripts/run_scanpst.ps1`).
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `51`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `52`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -72,7 +72,7 @@ The Docker build runs:
 
 ---
 
-## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 51`)
+## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 52`)
 
 ### Foundation & Spike (`v0.1.0 – v0.1.1`, `Rev 1 – 3`)
 - Statically linked C `openpst` (replaced by `openpst-rs` in `v0.1.9`) + pure-Rust TLS + Tauri v2 multi-window desktop shell. The spike's platform findings now live in DESIGN_SPEC §10; `SPIKE_STATUS.md` was removed in `v0.1.16`.
@@ -422,6 +422,12 @@ The Docker build runs:
   - **Layer 1 (`apps/desktop/src-tauri/tests/daily_driver_e2e.rs`, 6/6 PASS in 0.32s):** Isolated `TempDir` tests driving real `openpst-rs` Unicode-512 `.pst` creation/nested-folder CRUD/read-only safety/`opst_check`+`opst_verify`, live loopback HTTP Mock Microsoft Graph v1.0 & Google Gmail v1 servers with real `GraphClient` + `GmailClient` + `AccountMirror` (PST + SQLite WAL), compose/send/receive/reply/forward/self-send/drafts, 4-store simultaneous cross-PST Copy/Move/Delete + `$batch` outbox push + tombstone non-resurrection, `oo-html` reading-pane security/phishing/dark-mode, 19-rule `oo-junk` cleaner + `.txt` round-trip, accent-folded PST search, live Calendar/Reminders/Contacts CRUD + Contact Photo upload, and atomic config persistence.
   - **Layer 2 (`scripts/test-frontend-headless.ps1`, 18/18 PASS across 5 suites):** Real headless Microsoft Edge driving our compiled 100% Rust-WASM UI across `index.html`, `compose.html` (New + Forward mode with preserved attachments & remote image proxy), `reader.html` (Download Pictures, Reply/Reply All/Forward, Export EML, Delete), and `reminders.html` (Open Item, Snooze, Dismiss), including stateful PST creation, nested folder creation, cross-store Copy/Move, Junk Cleaner infobar triage, `F9` sync, Calendar event creation, and Contact creation + Photo upload.
 - **Benchmarks & Build Verification:** Combined `oo_ui_wasm_bg.wasm` (all 4 windows / 100% of UI) is `2,118,783` bytes (`2.02 MB` raw); adding the entire 4,076-line Mail Shell grew brotli-embedded `openoutlook-desktop.exe` by only **`+84 KB`** (`25,058,816` → `25,144,832` bytes; **`+539 KB` / `+2.2%` total** across all 4 windows compared to pure-JS `v0.1.21`). Zero clippy warnings on `oo-ui-wasm` (`wasm32-unknown-unknown`) and all 11 native workspace crates; release `openoutlook-desktop.exe` built and mirrored to `C:\my_programs\OpenOutlookRust\openoutlook-desktop.exe`.
+
+**Test-Suite Hardening & Move/Copy Shortcut Fix (`v0.1.27`, `Rev 52`, 2026-12-09):**
+- **Fix:** `Ctrl+Shift+V` and ribbon **Move → Move to Other Folder… / Copy to Folder…** silently did nothing: `mail_shell/events.rs::open_move_copy_modal` passed a JS `Map` (`serde_wasm_bindgen::to_value` on a `json!` value) that `OpenMoveCopyArgs` could not deserialize. Now uses `tauri::to_json_js` (plain object).
+- **Strict headless mock:** unmocked Tauri commands fail the run; added the 26 missing command mocks; boot-time and late async errors are reported; per-test progress streams to the runner (`-SuiteTimeoutSec`, default 120 s).
+- **Mock contract drift fixed** (`get_oauth_config_status`, `check_recipient_names`, `read_message`, `compute_neighbor_selection`).
+- **Suites rewritten** to open dialogs via ribbon/Backstage/keyboard, assert only on new IPC calls plus the visible outcome, with no fixed sleeps: **Layer 2 now `22/22` PASS** (Options Cancel/reopen, Reply All, `Ctrl+Q`/`Ctrl+U`, Flag, `Delete` + neighbour selection, Zoom out, `F9` = Send/Receive All, Select Names OK, send/delete close their windows, reminders empty state). See [TEST_GAP_ANALYSIS.md](TEST_GAP_ANALYSIS.md) for the remaining gaps.
 
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).

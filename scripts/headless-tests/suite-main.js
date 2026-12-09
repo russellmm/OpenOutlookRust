@@ -68,7 +68,7 @@ window.addEventListener("load", () => {
         assert(T.text("bs-mailbox-storage-summary").includes("2 cloud mailbox(es)"), `Unexpected storage summary: ${T.text("bs-mailbox-storage-summary")}`);
 
         await openBackstage("officeaccount");
-        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.26") && T.text("bs-office-ver-line").includes("Rev 51"), 3000, "Version line");
+        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.27") && T.text("bs-office-ver-line").includes("Rev 52"), 3000, "Version line");
         const officeUsers = T.text("bs-office-users");
         assert(officeUsers.includes("alice.tester@outlook.com") && officeUsers.includes("alice.work@gmail.com"), "Missing signed-in users");
 
@@ -325,7 +325,7 @@ window.addEventListener("load", () => {
         await T.ribbon("help");
         $("rib-about").click();
         await waitFor(() => T.visible("about-modal"), 4000, "About modal open");
-        assert(T.text("about-version-line").includes("0.1.26"), "About modal missing v0.1.26");
+        assert(T.text("about-version-line").includes("0.1.27"), "About modal missing v0.1.27");
         $("btn-about-ok").click();
         await waitFor(() => T.hidden("about-modal"), 2000, "About closed");
 
