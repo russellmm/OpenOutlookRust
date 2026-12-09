@@ -6,7 +6,8 @@
   and runs real headless Microsoft Edge (WebView2/Chromium) across all 4 windows.
 #>
 param(
-  [string]$Only = ""
+  [string]$Only = "",
+  [int]$SuiteTimeoutSec = 120
 )
 
 $ErrorActionPreference = "Stop"
@@ -89,7 +90,8 @@ try {
     ) -PassThru -NoNewWindow
 
     $reportJson = $null
-    $deadline = [DateTime]::UtcNow.AddSeconds(35)
+    $progress = [System.Collections.Generic.List[object]]::new()
+    $deadline = [DateTime]::UtcNow.AddSeconds($SuiteTimeoutSec)
 
     try {
       while (-not $reportJson -and [DateTime]::UtcNow -lt $deadline) {
@@ -107,6 +109,14 @@ try {
         if ($reqPath -eq "/__harness/report" -and $req.HttpMethod -eq "POST") {
           $sr = [System.IO.StreamReader]::new($req.InputStream, [System.Text.Encoding]::UTF8)
           $reportJson = $sr.ReadToEnd()
+          $sr.Dispose()
+          Send-Bytes $resp ([System.Text.Encoding]::UTF8.GetBytes('{"ok":true}')) "application/json" 200
+          continue
+        }
+
+        if ($reqPath -eq "/__harness/progress" -and $req.HttpMethod -eq "POST") {
+          $sr = [System.IO.StreamReader]::new($req.InputStream, [System.Text.Encoding]::UTF8)
+          $progress.Add(($sr.ReadToEnd() | ConvertFrom-Json))
           $sr.Dispose()
           Send-Bytes $resp ([System.Text.Encoding]::UTF8.GetBytes('{"ok":true}')) "application/json" 200
           continue
@@ -156,7 +166,11 @@ try {
     }
 
     if (-not $reportJson) {
-      Write-Host "  [FAIL] Suite '$key' timed out without posting a report." -ForegroundColor Red
+      Write-Host "  [FAIL] Suite '$key' timed out after ${SuiteTimeoutSec}s without posting a report. Completed tests:" -ForegroundColor Red
+      foreach ($r in $progress) {
+        if ($r.ok) { Write-Host "    [PASS] $($r.name)" -ForegroundColor Green; $totalPassed++ }
+        else { Write-Host "    [FAIL] $($r.name)" -ForegroundColor Red; Write-Host "           $($r.detail)" -ForegroundColor Yellow; $totalFailed++ }
+      }
       $totalFailed++
       continue
     }

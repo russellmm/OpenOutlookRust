@@ -2,51 +2,37 @@
 window.addEventListener("load", () => {
   const waitFor = window.__OO_WAIT_FOR;
   const assert = window.__OO_ASSERT;
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const T = window.__OO_T;
+  const $ = T.$;
+  const isThisMsg = (a) => JSON.stringify(a).includes("1001");
 
   window.__OO_RUN_SUITE("reader.html (Rust-WASM Popout Reader)", [
     [
-      "Loads dummy message, renders subject, sender, attachment chip, and toggles Plain Text",
+      "Loads message: subject, sender, attachment chip; Plain Text toggles on and off",
       async () => {
-        await waitFor(
-          () => (document.getElementById("r-subject")?.textContent || "").includes("Q4 Budget Proposal"),
-          8000,
-          "Reader subject"
-        );
-        const fromText = document.getElementById("r-from")?.textContent || "";
-        assert(fromText.includes("Carol Designer"), `Unexpected reader From: ${fromText}`);
-        const attText = document.getElementById("r-attachments")?.textContent || "";
-        assert(attText.includes("budget.xlsx"), `Missing attachment chip: ${attText}`);
+        await waitFor(() => T.text("r-subject").includes("Q4 Budget Proposal"), 8000, "Reader subject");
+        assert(T.text("r-from").includes("Carol Designer"), `Unexpected reader From: ${T.text("r-from")}`);
+        assert(T.text("r-attachments").includes("budget.xlsx"), `Missing attachment chip: ${T.text("r-attachments")}`);
 
-        const btnPlain = document.getElementById("r-plaintext");
-        assert(btnPlain, "Plain Text button missing");
+        const btnPlain = $("r-plaintext");
         btnPlain.click();
-        await sleep(60);
-        assert(btnPlain.classList.contains("active-toggle"), "Plain Text toggle did not activate");
-        const plainEl = document.getElementById("r-plain");
-        assert(plainEl && !plainEl.classList.contains("hidden"), "Plain text pane did not show");
-        assert(
-          (plainEl.textContent || "").includes("attached Q4 budget spreadsheet"),
-          `Unexpected plain text content: ${plainEl.textContent}`
-        );
+        await waitFor(() => btnPlain.classList.contains("active-toggle") && T.visible("r-plain"), 2000, "Plain text on");
+        assert(T.text("r-plain").includes("attached Q4 budget spreadsheet"), `Unexpected plain text: ${T.text("r-plain")}`);
+        btnPlain.click();
+        await waitFor(() => !btnPlain.classList.contains("active-toggle") && T.hidden("r-plain"), 2000, "Plain text off");
       },
     ],
     [
-      "Popout Reader actions: Download Pictures, Reply, Reply All, Forward, Export EML & Delete",
+      "Actions target this message: Download Pictures, Reply, Reply All, Forward, Export EML; Delete closes window",
       async () => {
-        const lastIpc = (cmd) => [...window.__OO_IPC_LOG].reverse().find((x) => x.cmd === cmd);
-        document.getElementById("r-load-ext").click();
-        await waitFor(() => lastIpc("read_message")?.args?.loadExternal === true, 4000, "Reader Download Pictures");
-        document.getElementById("r-reply").click();
-        await waitFor(() => lastIpc("open_compose_window")?.args?.mode === "reply", 4000, "Reader Reply");
-        document.getElementById("r-reply-all").click();
-        await waitFor(() => lastIpc("open_compose_window")?.args?.mode === "reply_all", 4000, "Reader Reply All");
-        document.getElementById("r-forward").click();
-        await waitFor(() => lastIpc("open_compose_window")?.args?.mode === "forward", 4000, "Reader Forward");
-        document.getElementById("r-export-eml").click();
-        await waitFor(() => lastIpc("export_message_eml"), 4000, "Reader Export EML");
-        document.getElementById("r-delete").click();
-        await waitFor(() => lastIpc("delete_messages"), 4000, "Reader Delete");
+        await T.expectIpc("read_message", () => $("r-load-ext").click(), (a) => a.loadExternal === true && isThisMsg(a));
+        await T.expectIpc("open_compose_window", () => $("r-reply").click(), (a) => a.mode === "reply" && isThisMsg(a));
+        await T.expectIpc("open_compose_window", () => $("r-reply-all").click(), (a) => a.mode === "reply_all" && isThisMsg(a));
+        await T.expectIpc("open_compose_window", () => $("r-forward").click(), (a) => a.mode === "forward" && isThisMsg(a));
+        await T.expectIpc("export_message_eml", () => $("r-export-eml").click(), isThisMsg);
+        const del = await T.expectIpc("delete_messages", () => $("r-delete").click(), (a) => (a.msgNids || []).includes(1001));
+        assert(del.args.storeId === "acct:acct-ms-1", `Deleted from wrong store: ${del.args.storeId}`);
+        await waitFor(() => T.count("close_compose_window") > 0, 4000, "Reader window closed after Delete");
       },
     ],
   ]);

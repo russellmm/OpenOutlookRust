@@ -1,288 +1,235 @@
-// Automated E2E Test Suite for index.html (Phase 4.4A Dialogs & Backstage + People + Calendar + Mail)
+// Automated E2E Test Suite for index.html (Mail Shell + Dialogs + Backstage + People + Calendar)
+//
+// Rules for this suite (see TEST_GAP_ANALYSIS.md §2):
+//  * Open dialogs through the control a user would use (ribbon, Backstage, keyboard), not OOMainDialogs.open*().
+//  * Every IPC check uses T.expectIpc, which only matches a call made AFTER the action (no stale matches).
+//  * After each action, assert the visible outcome (row gone, modal closed, text changed), not just the IPC.
+//  * No fixed sleeps: wait for the condition the next step depends on.
 window.addEventListener("load", () => {
   const waitFor = window.__OO_WAIT_FOR;
   const assert = window.__OO_ASSERT;
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const lastIpc = (cmd) => [...window.__OO_IPC_LOG].reverse().find((x) => x.cmd === cmd);
+  const T = window.__OO_T;
+  const $ = T.$;
+  const MS = "acct:acct-ms-1";
 
-  window.__OO_RUN_SUITE("index.html (100% Rust-WASM Mail Shell + Dialogs + People + Calendar)", [
+  const openBackstage = async (section) => {
+    if (T.hidden("backstage")) {
+      $("tab-file").click();
+      await waitFor(() => T.visible("backstage"), 4000, "Backstage visible");
+    }
+    if (section) {
+      document.querySelector(`.backstage-nav-btn[data-bs="${section}"]`).click();
+      await waitFor(() => T.visible(`bs-${section}`), 3000, `Backstage section bs-${section}`);
+    }
+  };
+  const closeBackstage = async () => {
+    $("btn-backstage-close").click();
+    await waitFor(() => T.hidden("backstage"), 3000, "Backstage closed");
+  };
+  const openAccountSettingsFromRibbon = async () => {
+    await T.ribbon("send");
+    $("rib-account-settings").click();
+    await waitFor(() => T.visible("account-settings-modal"), 5000, "Account Settings modal via ribbon");
+  };
+  const selectRow = async (subject) => {
+    const row = T.rows().find((r) => r.textContent.includes(subject));
+    assert(row, `Row "${subject}" not in list: ${T.rowSubjects().join(" | ")}`);
+    row.click();
+    await waitFor(() => T.text("hdr-subject").includes(subject), 5000, `Reading pane shows "${subject}"`);
+    return Number(row.dataset.msgNid);
+  };
+  const asTab = async (tab, readyCheck, label) => {
+    document.querySelector(`.as-tab[data-as-tab="${tab}"]`).click();
+    await waitFor(readyCheck, 4000, label);
+  };
+
+  window.__OO_RUN_SUITE("index.html (Rust-WASM Mail Shell + Dialogs + People + Calendar)", [
     [
-      "Boot app, WASM mounts (OO, OOMainDialogs, OOPeople, OOCalendar), dummy accounts & Inbox render",
+      "Boot: WASM mounts, both accounts in folder tree, Inbox renders, reading pane shows selection",
       async () => {
+        await waitFor(() => window.OO && window.OOMainDialogs && window.OOPeople && window.OOCalendar, 10000, "WASM mounts");
         await waitFor(
-          () => window.OO && window.OOMainDialogs && window.OOPeople && window.OOCalendar,
-          10000,
-          "WASM mounts"
-        );
-        await waitFor(
-          () => document.querySelectorAll("#message-list .msg-row").length >= 2,
+          () => T.rows().length === 3,
           5000,
-          () => `Inbox rows (ipc=${window.__OO_IPC_LOG.map((x) => x.cmd).join(",")}; diag=${document.getElementById("diag-log")?.textContent || ""}; tree=${document.getElementById("folder-tree")?.children?.length})`
+          () => `3 Inbox rows (ipc=${window.__OO_IPC_LOG.map((x) => x.cmd).join(",")}; diag=${T.text("diag-log")})`
         );
-        const firstRow = document.querySelector("#message-list .msg-row");
-        firstRow.click();
-        await waitFor(
-          () => (document.getElementById("hdr-subject")?.textContent || "").includes("Q4 Budget Proposal"),
-          6000,
-          "Reading pane subject"
-        );
+        const tree = T.text("folder-tree");
+        assert(tree.includes("alice.tester@outlook.com") && tree.includes("alice.work@gmail.com"), `Folder tree missing an account: ${tree}`);
+        await selectRow("Q4 Budget Proposal");
+        assert(T.text("hdr-from").includes("Carol Designer") || document.body.textContent.includes("Carol Designer"), "Sender not shown in reading pane");
       },
     ],
     [
-      "File Backstage: Info, Office Account (v0.1.26 Rev 51), Save As, Save Attachments",
+      "File Backstage: Info, Office Account, Save As (.eml for the selected message), Save Attachments",
       async () => {
-        document.getElementById("tab-file").click();
-        await waitFor(
-          () => !document.getElementById("backstage").classList.contains("hidden"),
-          4000,
-          "Backstage visible"
-        );
-        const sel = document.getElementById("bs-account-select");
+        await openBackstage(); // Info is the default Backstage section (no nav button)
+        const sel = $("bs-account-select");
         assert(sel && sel.options.length === 2, `Expected 2 accounts in Backstage dropdown, got ${sel?.options?.length}`);
-        const summary = document.getElementById("bs-mailbox-storage-summary")?.textContent || "";
-        assert(summary.includes("2 cloud mailbox(es)"), `Unexpected storage summary: ${summary}`);
+        assert(T.text("bs-mailbox-storage-summary").includes("2 cloud mailbox(es)"), `Unexpected storage summary: ${T.text("bs-mailbox-storage-summary")}`);
 
-        // Office Account
-        document.querySelector('.backstage-nav-btn[data-bs="officeaccount"]').click();
-        await sleep(80);
-        const verLine = document.getElementById("bs-office-ver-line")?.textContent || "";
-        assert(verLine.includes("0.1.26") && verLine.includes("Rev 51"), `Bad version line: ${verLine}`);
-        const officeUsers = document.getElementById("bs-office-users")?.textContent || "";
+        await openBackstage("officeaccount");
+        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.26") && T.text("bs-office-ver-line").includes("Rev 51"), 3000, "Version line");
+        const officeUsers = T.text("bs-office-users");
         assert(officeUsers.includes("alice.tester@outlook.com") && officeUsers.includes("alice.work@gmail.com"), "Missing signed-in users");
 
-        // Save As
-        document.querySelector('.backstage-nav-btn[data-bs="saveas"]').click();
-        await sleep(80);
-        const saveSum = document.getElementById("bs-saveas-summary")?.textContent || "";
-        assert(saveSum.includes("Q4 Budget Proposal"), `Save As summary missing subject: ${saveSum}`);
-        document.getElementById("bs-btn-save-eml").click();
-        await waitFor(() => lastIpc("export_message_eml"), 4000, "export_message_eml IPC");
+        await openBackstage("saveas");
+        await waitFor(() => T.text("bs-saveas-summary").includes("Q4 Budget Proposal"), 3000, "Save As summary shows selected message");
+        const eml = await T.expectIpc("export_message_eml", () => $("bs-btn-save-eml").click());
+        assert(JSON.stringify(eml.args).includes("1001"), `Save As exported the wrong message: ${JSON.stringify(eml.args)}`);
 
-        // Save Attachments
-        document.querySelector('.backstage-nav-btn[data-bs="attachments"]').click();
-        await sleep(80);
-        const attsText = document.getElementById("bs-atts-list")?.textContent || "";
-        assert(attsText.includes("budget.xlsx"), `Expected budget.xlsx in Save Attachments: ${attsText}`);
+        await openBackstage("attachments");
+        await waitFor(() => T.text("bs-atts-list").includes("budget.xlsx"), 3000, "budget.xlsx in Save Attachments");
       },
     ],
     [
-      "File Backstage: Junk & Security (19 rules Junk/Inbox tabs, keywords, cleaner log)",
+      "File Backstage: Junk & Security (19 rules, Junk/Inbox tabs, keyword add+save, cleaner config, log)",
       async () => {
-        document.querySelector('.backstage-nav-btn[data-bs="security"]').click();
-        await waitFor(
-          () => document.querySelectorAll("#jc-rules-grid .jc-rule-item").length === 19,
-          6000,
-          "19 rules in Backstage grid"
-        );
-        document.getElementById("btn-rules-tab-inbox").click();
-        await sleep(50);
-        assert(
-          (document.getElementById("jc-rules-tab-desc")?.textContent || "").includes("Inbox"),
-          "Inbox rules tab description did not update"
-        );
-        // Add & save keyword
-        document.getElementById("jk-new-phrase").value = "crypto-scam";
-        document.getElementById("btn-jk-add").click();
-        await sleep(50);
-        assert((document.getElementById("jk-comma-input")?.value || "").includes("crypto-scam"), "Keyword not added");
-        document.getElementById("btn-jk-save").click();
-        await waitFor(() => lastIpc("save_junk_keywords"), 4000, "save_junk_keywords IPC");
-        document.getElementById("btn-save-cleaner-cfg").click();
-        await waitFor(() => lastIpc("save_junk_cleaner_config"), 4000, "save_junk_cleaner_config IPC");
-        assert(
-          (document.getElementById("jc-log-box")?.textContent || "").includes("Junk Cleaner initialized"),
-          "Cleaner log did not render"
-        );
-        document.getElementById("btn-backstage-close").click();
-        await sleep(60);
+        await openBackstage("security");
+        await waitFor(() => document.querySelectorAll("#jc-rules-grid .jc-rule-item").length === 19, 6000, "19 rules in Backstage grid");
+        $("btn-rules-tab-inbox").click();
+        await waitFor(() => T.text("jc-rules-tab-desc").includes("Inbox"), 3000, "Inbox rules tab description");
+        $("btn-rules-tab-junk").click();
+        await waitFor(() => !T.text("jc-rules-tab-desc").includes("Inbox") || T.text("jc-rules-tab-desc").includes("Junk"), 3000, "Junk rules tab description");
+
+        T.setInput("jk-new-phrase", "crypto-scam");
+        $("btn-jk-add").click();
+        await waitFor(() => ($("jk-comma-input")?.value || "").includes("crypto-scam"), 3000, "Keyword added to list");
+        const kw = await T.expectIpc("save_junk_keywords", () => $("btn-jk-save").click());
+        assert(JSON.stringify(kw.args).includes("crypto-scam"), `Saved keywords missing new phrase: ${JSON.stringify(kw.args)}`);
+
+        await T.expectIpc("save_junk_cleaner_config", () => $("btn-save-cleaner-cfg").click());
+        assert(T.text("jc-log-box").includes("Junk Cleaner initialized"), "Cleaner log did not render");
+        await closeBackstage();
       },
     ],
     [
-      "4-Tab Account Settings: Email, Data Files + Data File Settings/Scan, Junk & Inbox Cleaner",
+      "Account Settings (opened from ribbon): Email default + reorder, Data File Settings edit/scan, Junk & Inbox rule tabs",
       async () => {
-        window.OOMainDialogs.openAccountSettingsModal("email");
-        await waitFor(
-          () => document.querySelectorAll("#as-email-table tbody tr").length === 2,
-          6000,
-          "2 account rows in Account Settings"
-        );
-        // Select second account, set default, move up
-        const rows = document.querySelectorAll("#as-email-table tbody tr");
-        rows[1].click();
-        await sleep(60);
-        document.getElementById("as-email-default").click();
-        await waitFor(() => lastIpc("set_default_account"), 4000, "set_default_account IPC");
-        document.getElementById("as-email-up").click();
-        await waitFor(() => lastIpc("reorder_accounts"), 4000, "reorder_accounts IPC");
+        await openAccountSettingsFromRibbon();
+        await waitFor(() => document.querySelectorAll("#as-email-table tbody tr").length === 2, 6000, "2 account rows");
+        document.querySelectorAll("#as-email-table tbody tr")[1].click();
+        const def = await T.expectIpc("set_default_account", () => $("as-email-default").click());
+        assert(def.args.accountId === "acct-gg-1", `Set Default targeted ${def.args.accountId}, expected acct-gg-1`);
+        const reo = await T.expectIpc("reorder_accounts", () => $("as-email-up").click());
+        assert(reo.args.accountIds?.[0] === "acct-gg-1", `Move Up produced order ${JSON.stringify(reo.args.accountIds)}`);
+        await waitFor(() => (document.querySelector("#as-email-table tbody tr")?.textContent || "").includes("alice.work@gmail.com"), 3000, "Gmail row moved to top");
 
-        // Switch to Data Files tab
-        document.querySelector('.as-tab[data-as-tab="datafiles"]').click();
-        await waitFor(
-          () => document.querySelectorAll("#as-df-table tbody tr").length === 3,
-          4000,
-          "3 data file rows"
-        );
+        await asTab("datafiles", () => document.querySelectorAll("#as-df-table tbody tr").length === 3, "3 data file rows");
         const dfRows = document.querySelectorAll("#as-df-table tbody tr");
         dfRows[2].dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-        await waitFor(
-          () => !document.getElementById("datafile-settings-modal").classList.contains("hidden"),
-          4000,
-          "Data File Settings modal open"
-        );
-        assert(!document.getElementById("dfs-edit-box").classList.contains("hidden"), "Allow Editing box hidden for PST");
-        document.getElementById("dfs-allow-editing").checked = true;
-        document.getElementById("btn-dfs-apply-edit").click();
-        await waitFor(() => lastIpc("set_pst_editable_mode"), 4000, "set_pst_editable_mode IPC");
-        document.getElementById("btn-dfs-scan").click();
-        await waitFor(
-          () => (document.getElementById("dfs-repair-log")?.textContent || "").includes("SCAN COMPLETE"),
-          4000,
-          "PST scan report"
-        );
-        document.getElementById("btn-dfs-close").click();
-        await sleep(50);
+        await waitFor(() => T.visible("datafile-settings-modal"), 4000, "Data File Settings modal open");
+        assert(T.visible("dfs-edit-box"), "Allow Editing box hidden for read-only PST");
+        T.setInput("dfs-allow-editing", true);
+        const ed = await T.expectIpc("set_pst_editable_mode", () => $("btn-dfs-apply-edit").click());
+        assert(ed.args.allowEditing === true && String(ed.args.storeId).includes("Archive_2025.pst"), `Bad edit-mode args: ${JSON.stringify(ed.args)}`);
+        // Applying re-opens the dialog with fresh data (list_data_files); clicking Scan before that lands is a race.
+        await waitFor(() => window.__OO_IPC_LOG.slice(window.__OO_IPC_LOG.indexOf(ed)).some((x) => x.cmd === "list_data_files"), 4000, "Data File Settings refreshed after Apply");
+        $("btn-dfs-scan").click();
+        await waitFor(() => T.text("dfs-repair-log").includes("SCAN COMPLETE"), 4000, "PST scan report");
+        $("btn-dfs-close").click();
+        await waitFor(() => T.hidden("datafile-settings-modal"), 3000, "Data File Settings closed");
 
-        // Junk Cleaner & Inbox Cleaner tabs
-        document.querySelector('.as-tab[data-as-tab="junk"]').click();
-        await sleep(50);
-        assert(document.querySelectorAll("#as-junk-rules-grid .jc-rule-item").length === 19, "Expected 19 Junk rules");
-        document.querySelector('.as-tab[data-as-tab="inbox"]').click();
-        await sleep(50);
-        assert(document.querySelectorAll("#as-inbox-rules-grid .jc-rule-item").length === 19, "Expected 19 Inbox rules");
-        document.getElementById("as-inbox-save-rules").click();
-        await sleep(80);
-        document.getElementById("btn-as-close").click();
-        await sleep(50);
+        await asTab("junk", () => document.querySelectorAll("#as-junk-rules-grid .jc-rule-item").length === 19, "19 Junk rules");
+        await asTab("inbox", () => document.querySelectorAll("#as-inbox-rules-grid .jc-rule-item").length === 19, "19 Inbox rules");
+        await T.expectIpc("save_junk_cleaner_config", () => $("as-inbox-save-rules").click());
+        $("btn-as-close").click();
+        await waitFor(() => T.hidden("account-settings-modal"), 3000, "Account Settings closed");
       },
     ],
     [
-      "File -> Options: Categories, Trust Center lists, Reading Pane / Editor / Signatures sub-dialogs, OK save",
+      "File -> Options (from Backstage): Groups placeholder, Trust Center remove, Reading Pane / Editor / Signatures, OK persists",
       async () => {
-        window.OOMainDialogs.openOutlookOptionsModal("general");
-        await waitFor(
-          () => !document.getElementById("outlook-options-modal").classList.contains("hidden"),
-          6000,
-          "Outlook Options modal open"
-        );
+        await openBackstage();
+        $("btn-backstage-options").click();
+        await waitFor(() => T.visible("outlook-options-modal"), 6000, "Outlook Options modal open from Backstage");
 
-        // Placeholder category check
         document.querySelector('.opt-cat-btn[data-opt-cat="groups"]').click();
-        await sleep(40);
-        assert(
-          (document.getElementById("opt-placeholder-heading")?.textContent || "") === "Groups",
-          "Placeholder heading mismatch"
-        );
+        await waitFor(() => T.text("opt-placeholder-heading") === "Groups", 3000, "Groups placeholder heading");
 
-        // Trust Center trusted lists & interlocked checkbox
         document.querySelector('.opt-cat-btn[data-opt-cat="trust"]').click();
-        await sleep(50);
-        const sendersText = document.getElementById("tc-trusted-senders-list")?.textContent || "";
-        assert(sendersText.includes("news@rust-lang.org"), `Missing trusted sender: ${sendersText}`);
-        document.querySelector("#tc-trusted-senders-list button").click();
-        await waitFor(() => lastIpc("remove_trusted_sender"), 4000, "remove_trusted_sender IPC");
-        await waitFor(
-          () => !(document.getElementById("tc-trusted-senders-list")?.textContent || "").includes("news@rust-lang.org"),
-          4000,
-          "trusted sender removed from UI"
-        );
+        await waitFor(() => T.text("tc-trusted-senders-list").includes("news@rust-lang.org"), 3000, "Trusted sender listed");
+        const rm = await T.expectIpc("remove_trusted_sender", () => document.querySelector("#tc-trusted-senders-list button").click());
+        assert(rm.args.email === "news@rust-lang.org", `Removed wrong sender: ${rm.args.email}`);
+        await waitFor(() => !T.text("tc-trusted-senders-list").includes("news@rust-lang.org"), 4000, "Trusted sender removed from UI");
 
-        // Mail page -> Reading Pane, Editor Options, Signatures sub-dialogs
         document.querySelector('.opt-cat-btn[data-opt-cat="mail"]').click();
-        await sleep(40);
-        document.getElementById("opt-btn-reading-pane").click();
-        await waitFor(
-          () => !document.getElementById("reading-pane-options-modal").classList.contains("hidden"),
-          4000,
-          "Reading Pane sub-dialog open"
-        );
-        document.getElementById("rp-wait-secs").value = "5";
-        document.getElementById("btn-rp-ok").click();
-        await sleep(50);
+        await waitFor(() => T.visible("opt-btn-reading-pane"), 3000, "Mail options page");
+        $("opt-btn-reading-pane").click();
+        await waitFor(() => T.visible("reading-pane-options-modal"), 4000, "Reading Pane sub-dialog open");
+        T.setInput("rp-wait-secs", "5");
+        $("btn-rp-ok").click();
+        await waitFor(() => T.hidden("reading-pane-options-modal"), 3000, "Reading Pane sub-dialog closed");
 
-        document.getElementById("opt-btn-editor-options").click();
-        await waitFor(
-          () => !document.getElementById("editor-options-modal").classList.contains("hidden"),
-          4000,
-          "Editor Options sub-dialog open"
-        );
-        document.getElementById("btn-ed-ok").click();
-        await sleep(50);
+        $("opt-btn-editor-options").click();
+        await waitFor(() => T.visible("editor-options-modal"), 4000, "Editor Options sub-dialog open");
+        $("btn-ed-ok").click();
+        await waitFor(() => T.hidden("editor-options-modal"), 3000, "Editor Options closed");
 
-        document.getElementById("opt-btn-signatures").click();
-        await waitFor(
-          () => !document.getElementById("signatures-modal").classList.contains("hidden"),
-          4000,
-          "Signatures sub-dialog open"
-        );
-        document.getElementById("sig-textarea").value = "Best,\nAlice";
-        document.getElementById("btn-sig-ok").click();
-        await sleep(50);
+        $("opt-btn-signatures").click();
+        await waitFor(() => T.visible("signatures-modal"), 4000, "Signatures sub-dialog open");
+        T.setInput("sig-textarea", "Best,\nAlice");
+        $("btn-sig-ok").click();
+        await waitFor(() => T.hidden("signatures-modal"), 3000, "Signatures closed");
 
-        // Save all Options
-        document.getElementById("btn-opt-ok").click();
-        const savedCall = await waitFor(() => lastIpc("save_outlook_options"), 5000, "save_outlook_options IPC");
-        assert(savedCall.args.options.read_pane_wait_seconds === 5, `Expected wait_seconds=5, got ${savedCall.args.options.read_pane_wait_seconds}`);
-        assert(savedCall.args.options.default_signature === "Best,\nAlice", `Signature mismatch: ${savedCall.args.options.default_signature}`);
-        assert(document.getElementById("outlook-options-modal").classList.contains("hidden"), "Options modal did not close");
+        const saved = await T.expectIpc("save_outlook_options", () => $("btn-opt-ok").click(), () => true, 5000);
+        assert(saved.args.options.read_pane_wait_seconds === 5, `Expected wait_seconds=5, got ${saved.args.options.read_pane_wait_seconds}`);
+        assert(saved.args.options.default_signature === "Best,\nAlice", `Signature mismatch: ${saved.args.options.default_signature}`);
+        await waitFor(() => T.hidden("outlook-options-modal"), 3000, "Options modal closed");
+        if (T.visible("backstage")) await closeBackstage();
       },
     ],
     [
-      "Junk E-mail Options (5 tabs) & Clean Junk Now modal",
+      "Options Cancel discards edits; reopening shows the saved values",
       async () => {
-        window.OOMainDialogs.openJunkOptionsModal("options");
-        await waitFor(
-          () => !document.getElementById("junk-options-modal").classList.contains("hidden"),
-          5000,
-          "Junk Options modal open"
-        );
+        await openBackstage();
+        $("btn-backstage-options").click();
+        await waitFor(() => T.visible("outlook-options-modal"), 6000, "Options reopened");
+        document.querySelector('.opt-cat-btn[data-opt-cat="mail"]').click();
+        await waitFor(() => T.visible("opt-btn-signatures"), 3000, "Mail page");
+        $("opt-btn-signatures").click();
+        await waitFor(() => T.visible("signatures-modal"), 4000, "Signatures open");
+        assert($("sig-textarea").value === "Best,\nAlice", `Saved signature not shown on reopen: ${JSON.stringify($("sig-textarea").value)}`);
+        T.setInput("sig-textarea", "SHOULD NOT SAVE");
+        $("btn-sig-ok").click();
+        await waitFor(() => T.hidden("signatures-modal"), 3000, "Signatures closed");
+        await T.expectNoIpc("save_outlook_options", () => $("btn-opt-cancel").click());
+        await waitFor(() => T.hidden("outlook-options-modal"), 3000, "Options closed by Cancel");
+        if (T.visible("backstage")) await closeBackstage();
+      },
+    ],
+    [
+      "Junk E-mail Options (from Backstage) add blocked sender & save; Clean Junk Now none/all/run",
+      async () => {
+        await openBackstage("security");
+        $("btn-open-junk-options").click();
+        await waitFor(() => T.visible("junk-options-modal"), 5000, "Junk Options modal open");
         document.querySelector('.jo-tab[data-jo-tab="blocked_senders"]').click();
-        await waitFor(
-          () => document.getElementById("jo-list-select").options.length >= 2,
-          4000,
-          "Blocked senders list populated"
-        );
+        await waitFor(() => $("jo-list-select").options.length >= 2, 4000, "Blocked senders list populated");
         window.__OO_MOCK_PROMPT("spammer@bad.xyz");
-        document.getElementById("btn-jo-add").click();
-        await waitFor(
-          () => Array.from(document.getElementById("jo-list-select").options).some((o) => o.value === "spammer@bad.xyz"),
-          4000,
-          "Added spammer@bad.xyz"
-        );
-        document.getElementById("btn-jo-save").click();
-        await waitFor(() => lastIpc("save_junk_options"), 4000, "save_junk_options IPC");
+        $("btn-jo-add").click();
+        await waitFor(() => Array.from($("jo-list-select").options).some((o) => o.value === "spammer@bad.xyz"), 4000, "Added spammer@bad.xyz");
+        const jo = await T.expectIpc("save_junk_options", () => $("btn-jo-save").click());
+        assert(JSON.stringify(jo.args).includes("spammer@bad.xyz"), "Saved junk lists missing new blocked sender");
+        await waitFor(() => T.hidden("junk-options-modal"), 3000, "Junk Options closed after Save");
 
-        // Clean Junk Now
-        window.OOMainDialogs.openCleanJunkModal("acct:acct-ms-1");
-        await waitFor(
-          () => document.querySelectorAll("#cj-list .cj-row").length === 2,
-          5000,
-          "2 Clean Junk preview items"
-        );
-        document.getElementById("btn-cj-none").click();
-        await sleep(30);
-        assert(document.getElementById("btn-cj-run").disabled, "Clean button should disable when 0 selected");
-        document.getElementById("btn-cj-all").click();
-        await sleep(30);
-        assert(!document.getElementById("btn-cj-run").disabled, "Clean button should enable when all selected");
-        document.getElementById("btn-cj-run").click();
-        const cleanCall = await waitFor(() => lastIpc("execute_clean_junk"), 4000, "execute_clean_junk IPC");
-        assert(cleanCall.args.msgNids.length === 2, `Expected 2 cleaned nids, got ${cleanCall.args.msgNids.length}`);
+        $("btn-clean-junk-now").click();
+        await waitFor(() => document.querySelectorAll("#cj-list .cj-row").length === 2, 5000, "2 Clean Junk preview items");
+        $("btn-cj-none").click();
+        await waitFor(() => $("btn-cj-run").disabled, 2000, "Clean disabled with 0 selected");
+        $("btn-cj-all").click();
+        await waitFor(() => !$("btn-cj-run").disabled, 2000, "Clean enabled with all selected");
+        const clean = await T.expectIpc("execute_clean_junk", () => $("btn-cj-run").click());
+        assert(clean.args.msgNids.length === 2, `Expected 2 cleaned nids, got ${clean.args.msgNids.length}`);
+        await closeBackstage();
       },
     ],
     [
-      "Move / Copy Items modal (Ctrl+Shift+V), filter, transfer, draggable modal & Escape close",
+      "Move to Folder via Ctrl+Shift+V: drag modal, filter, move removes row from Inbox; Escape closes a modal",
       async () => {
-        window.OOMainDialogs.openMoveCopyModal({
-          srcStoreId: "acct:acct-ms-1",
-          nids: [1001],
-          isCopy: false,
-        });
-        await waitFor(
-          () => !document.getElementById("move-copy-modal").classList.contains("hidden"),
-          4000,
-          "Move/Copy modal open"
-        );
-        // Drag modal header
+        const nid = await selectRow("Q4 Budget Proposal");
+        T.key("V", { ctrlKey: true, shiftKey: true });
+        await waitFor(() => T.visible("move-copy-modal"), 4000, () => `Move/Copy modal opened by Ctrl+Shift+V (open modals: ${Array.from(document.querySelectorAll(".modal-overlay:not(.hidden), [id$='-modal']:not(.hidden)")).map((m) => m.id).join(",") || "none"}; active=${document.activeElement?.tagName}#${document.activeElement?.id}; ipc tail: ${window.__OO_IPC_LOG.slice(-5).map((x) => x.cmd).join(",")}; snap=${JSON.stringify(window.OO.getDialogSnapshot?.()).slice(0, 400)})`);
+
         const card = document.querySelector("#move-copy-modal .modal-card");
         const hdr = card.querySelector(".modal-header");
         hdr.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: 200, clientY: 150 }));
@@ -290,347 +237,220 @@ window.addEventListener("load", () => {
         window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 245, clientY: 175 }));
         assert(card.style.transform.includes("translate("), `Expected drag transform, got "${card.style.transform}"`);
 
-        // Filter for Projects and select it
-        const flt = document.getElementById("mc-filter");
-        flt.value = "Projects";
-        flt.dispatchEvent(new Event("input", { bubbles: true }));
-        await sleep(50);
-        const projNode = Array.from(document.querySelectorAll("#mc-tree .mc-node:not(.mc-root)")).find((el) =>
-          el.textContent.includes("Projects")
+        T.setInput("mc-filter", "Projects");
+        const projNode = await waitFor(
+          () => Array.from(document.querySelectorAll("#mc-tree .mc-node:not(.mc-root)")).find((el) => el.textContent.includes("Projects")),
+          3000,
+          "Projects folder in filtered Move tree"
         );
-        assert(projNode, "Projects folder not found in Move/Copy tree");
         projNode.click();
-        await sleep(40);
-        assert(!document.getElementById("btn-mc-ok").disabled, "Move button should be enabled");
-        document.getElementById("btn-mc-ok").click();
-        await waitFor(
-          () => lastIpc("transfer_messages") || lastIpc("move_messages") || lastIpc("move_message"),
-          5000,
-          "Move transfer IPC"
-        );
+        await waitFor(() => !$("btn-mc-ok").disabled, 2000, "Move button enabled");
+        const mv = await T.expectIpc("transfer_messages", () => $("btn-mc-ok").click(), () => true, 5000);
+        assert(mv.args.destFolderNid === 107, `Moved to folder ${mv.args.destFolderNid}, expected Projects (107)`);
+        assert(!mv.args.isCopy, "Ctrl+Shift+V should move, not copy");
+        assert((mv.args.msgNids || []).includes(nid), `Moved nids ${JSON.stringify(mv.args.msgNids)} missing ${nid}`);
+        await waitFor(() => T.hidden("move-copy-modal"), 3000, "Move modal closed");
+        await waitFor(() => !T.rowSubjects().some((s) => s.includes("Q4 Budget Proposal")), 4000, "Moved message gone from Inbox list");
 
-        // Escape key closes open modal
-        window.OOMainDialogs.openAccountSettingsModal("email");
-        await waitFor(
-          () => !document.getElementById("account-settings-modal").classList.contains("hidden"),
-          4000,
-          "Account Settings reopened for Escape test"
-        );
-        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-        await sleep(60);
-        assert(
-          document.getElementById("account-settings-modal").classList.contains("hidden"),
-          "Escape key did not close Account Settings modal"
-        );
+        await openAccountSettingsFromRibbon();
+        T.key("Escape");
+        await waitFor(() => T.hidden("account-settings-modal"), 3000, "Escape closed Account Settings");
       },
     ],
     [
-      "People (WASM) -> Phone-only contact Meeting button enabled & prefills Calendar New Meeting",
+      "People: phone-only contact Meeting button enabled & prefills New Meeting; Escape closes editor",
       async () => {
         document.querySelector('.rail-btn[data-view="people"]').click();
-        await waitFor(
-          () => document.querySelectorAll("#ppl-list-body .ppl-row").length >= 3,
-          6000,
-          "3 contacts in People list"
-        );
-        const bobRow = Array.from(document.querySelectorAll("#ppl-list-body .ppl-row")).find((el) =>
-          el.textContent.includes("Bob PhoneOnly")
-        );
+        await waitFor(() => document.querySelectorAll("#ppl-list-body .ppl-row").length >= 3, 6000, "3 contacts in People list");
+        const bobRow = T.rows("#ppl-list-body .ppl-row").find((el) => el.textContent.includes("Bob PhoneOnly"));
         assert(bobRow, "Bob PhoneOnly contact row not found");
         bobRow.click();
-        await waitFor(
-          () => (document.getElementById("ppl-detail-body")?.textContent || "").includes("Bob PhoneOnly"),
-          4000,
-          "Bob PhoneOnly details rendered"
-        );
-        const ribBtn = document.getElementById("rib-ppl-meeting");
-        const cardBtn = document.getElementById("ppl-act-meeting");
+        await waitFor(() => T.text("ppl-detail-body").includes("Bob PhoneOnly"), 4000, "Bob PhoneOnly details rendered");
+        const ribBtn = $("rib-ppl-meeting");
+        const cardBtn = $("ppl-act-meeting");
         assert(ribBtn && !ribBtn.disabled, "Ribbon Meeting button should be enabled for phone-only contact");
         assert(cardBtn && !cardBtn.disabled, "Card Meeting button should be enabled for phone-only contact");
         cardBtn.click();
-        await waitFor(
-          () => !document.getElementById("cal-editor-modal").classList.contains("hidden"),
-          5000,
-          "Calendar New Meeting modal open"
-        );
-        const subjVal = document.getElementById("cal-ed-subject")?.value || "";
+        await waitFor(() => T.visible("cal-editor-modal"), 5000, "Calendar New Meeting modal open");
+        const subjVal = $("cal-ed-subject")?.value || "";
         assert(subjVal === "Meeting with Bob PhoneOnly", `Expected "Meeting with Bob PhoneOnly", got "${subjVal}"`);
-        // Close Calendar modal and return to Mail for Core Mail Shell WASM checks
-        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-        await sleep(50);
+        T.key("Escape");
+        await waitFor(() => T.hidden("cal-editor-modal"), 3000, "Escape closed the meeting editor");
         document.querySelector('.rail-btn[data-view="mail"]').click();
-        await sleep(60);
+        await waitFor(() => T.visible("message-list") && T.rows().length >= 1, 4000, "Back in Mail view");
       },
     ],
     [
-      "Core Mail Shell (WASM): Filter tabs, Sort, Density, Search, Plain Text, Zoom, Theme, Properties & About",
+      "Mail shell: filter tabs, density, search, plain text, zoom in/out/reset, theme, About, Verify PST",
       async () => {
-        // Filter Unread -> 1 row, then back to All -> 2 rows
-        document.getElementById("filter-tab-unread").click();
-        await waitFor(
-          () => document.querySelectorAll("#message-list .msg-row").length === 1,
-          4000,
-          "Unread filter 1 row"
-        );
-        document.getElementById("filter-tab-all").click();
-        await waitFor(
-          () => document.querySelectorAll("#message-list .msg-row").length === 2,
-          4000,
-          "All filter 2 rows"
-        );
+        $("filter-tab-unread").click();
+        await waitFor(() => T.rows().length === 1, 4000, "Unread filter 1 row");
+        assert(T.rowSubjects()[0].includes("Weekly Design Review"), `Unread filter shows wrong row: ${T.rowSubjects()}`);
+        $("filter-tab-all").click();
+        await waitFor(() => T.rows().length === 2, 4000, "All filter 2 rows");
 
-        // Toggle Compact & back to Grid via View ribbon
-        document.querySelector('.ribbon-tab[data-ribbon="view"]').click();
-        await sleep(40);
-        document.getElementById("rib-density-compact").click();
-        await waitFor(
-          () => document.getElementById("message-list").classList.contains("compact-mode"),
-          4000,
-          "Compact message list mode"
-        );
-        document.getElementById("rib-density-grid").click();
-        await waitFor(
-          () => !document.getElementById("message-list").classList.contains("compact-mode"),
-          4000,
-          "Grid message list mode"
-        );
+        await T.ribbon("view");
+        $("rib-density-compact").click();
+        await waitFor(() => $("message-list").classList.contains("compact-mode"), 4000, "Compact mode");
+        $("rib-density-grid").click();
+        await waitFor(() => !$("message-list").classList.contains("compact-mode"), 4000, "Grid mode");
 
-        // Search bar -> find "Rust 1.90", then clear
-        const sInp = document.getElementById("search-input");
-        sInp.value = "Rust 1.90";
-        document.getElementById("btn-search-go").click();
-        await waitFor(
-          () => document.querySelectorAll("#message-list .msg-row").length === 1,
-          4000,
-          "Search 1 result"
-        );
-        document.getElementById("btn-search-clear").click();
-        await waitFor(
-          () => document.querySelectorAll("#message-list .msg-row").length === 2,
-          4000,
-          "Cleared search restores 2 rows"
-        );
+        T.setInput("search-input", "Rust 1.90");
+        $("btn-search-go").click();
+        await waitFor(() => T.rows().length === 1 && T.rowSubjects()[0].includes("Rust 1.90"), 4000, "Search finds 1 result");
+        $("btn-search-clear").click();
+        await waitFor(() => T.rows().length === 2, 4000, "Cleared search restores 2 rows");
+        assert(($("search-input").value || "") === "", "Search box not cleared");
 
-        // Select first row so reading pane is populated, then test Plain Text toggle + Reading Pane zoom
-        document.querySelector("#message-list .msg-row").click();
-        await waitFor(
-          () => !document.getElementById("reader-frame").classList.contains("hidden"),
-          4000,
-          "Reading pane HTML frame visible"
-        );
-        document.getElementById("btn-toggle-plaintext").click();
-        await sleep(40);
-        assert(
-          !document.getElementById("reader-plaintext").classList.contains("hidden"),
-          "Plain text pane should be visible"
-        );
-        document.getElementById("btn-toggle-plaintext").click();
-        await sleep(40);
-        document.getElementById("btn-zoom-in").click();
-        await sleep(30);
-        assert(
-          document.getElementById("reader-zoom-pct").textContent === "110%",
-          `Expected 110% zoom, got ${document.getElementById("reader-zoom-pct").textContent}`
-        );
-        document.getElementById("reader-zoom-pct").click();
-        await sleep(30);
-        assert(document.getElementById("reader-zoom-pct").textContent === "100%", "Zoom reset failed");
+        T.rows()[0].click();
+        await waitFor(() => T.visible("reader-frame"), 4000, "Reading pane HTML frame visible");
+        $("btn-toggle-plaintext").click();
+        await waitFor(() => T.visible("reader-plaintext"), 2000, "Plain text pane visible");
+        $("btn-toggle-plaintext").click();
+        await waitFor(() => T.hidden("reader-plaintext"), 2000, "Plain text pane hidden again");
 
-        // Theme toggle Dark -> Light
-        document.getElementById("btn-theme-top").click();
-        await sleep(30);
-        assert(document.documentElement.getAttribute("data-theme") === "dark", "Dark theme not applied");
-        document.getElementById("btn-theme-top").click();
-        await sleep(30);
-        assert(!document.documentElement.hasAttribute("data-theme"), "Light theme not restored");
+        $("btn-zoom-in").click();
+        await waitFor(() => T.text("reader-zoom-pct") === "110%", 2000, "Zoom 110%");
+        $("btn-zoom-out").click();
+        $("btn-zoom-out").click();
+        await waitFor(() => T.text("reader-zoom-pct") === "90%", 2000, () => `Zoom 90% (got ${T.text("reader-zoom-pct")})`);
+        $("reader-zoom-pct").click();
+        await waitFor(() => T.text("reader-zoom-pct") === "100%", 2000, "Zoom reset 100%");
 
-        // Help ribbon -> About OpenOutlook modal
-        document.querySelector('.ribbon-tab[data-ribbon="help"]').click();
-        await sleep(40);
-        document.getElementById("rib-about").click();
-        await waitFor(
-          () => !document.getElementById("about-modal").classList.contains("hidden"),
-          4000,
-          "About modal open"
-        );
-        assert(
-          (document.getElementById("about-version-line")?.textContent || "").includes("0.1.26"),
-          "About modal missing v0.1.26"
-        );
-        document.getElementById("btn-about-ok").click();
-        await sleep(30);
+        await T.expectIpc("update_ui_state", () => $("btn-theme-top").click(), (a) => a.patch?.theme === "dark");
+        await waitFor(() => document.documentElement.getAttribute("data-theme") === "dark", 2000, "Dark theme applied");
+        $("btn-theme-top").click();
+        await waitFor(() => !document.documentElement.hasAttribute("data-theme"), 2000, "Light theme restored");
 
-        // Folder ribbon -> Verify PST Integrity report modal
-        document.querySelector('.ribbon-tab[data-ribbon="folder"]').click();
-        await sleep(40);
-        document.getElementById("rib-verify-pst").click();
-        await waitFor(
-          () => !document.getElementById("props-modal").classList.contains("hidden"),
-          4000,
-          "PST Integrity report modal open"
-        );
-        assert(
-          (document.getElementById("props-headers")?.textContent || "").includes("opst_verify"),
-          "PST Integrity modal missing opst_verify output"
-        );
-        document.getElementById("btn-props-ok").click();
-        await sleep(30);
+        await T.ribbon("help");
+        $("rib-about").click();
+        await waitFor(() => T.visible("about-modal"), 4000, "About modal open");
+        assert(T.text("about-version-line").includes("0.1.26"), "About modal missing v0.1.26");
+        $("btn-about-ok").click();
+        await waitFor(() => T.hidden("about-modal"), 2000, "About closed");
+
+        await T.ribbon("folder");
+        await T.expectIpc("check_pst_health", () => $("rib-verify-pst").click());
+        await waitFor(() => T.visible("props-modal"), 4000, "PST Integrity report modal open");
+        assert(T.text("props-headers").includes("opst_verify"), "PST Integrity modal missing opst_verify output");
+        $("btn-props-ok").click();
+        await waitFor(() => T.hidden("props-modal"), 2000, "Integrity modal closed");
       },
     ],
     [
-      "Daily Driver Mail: Create New PST, Nested Folder, Copy & Move across stores, Triage & Junk Cleaner",
+      "Daily driver mail: new PST, new folder, copy across stores (source kept), Junk infobar delete, F9",
       async () => {
-        // 1. Create a brand-new PST via Account Settings -> Data Files -> New...
-        window.OOMainDialogs.openAccountSettingsModal("datafiles");
-        await waitFor(
-          () => document.querySelectorAll("#as-df-table tbody tr").length === 3,
-          5000,
-          "3 initial data files"
-        );
-        document.getElementById("as-df-new").click();
-        await waitFor(() => lastIpc("create_new_pst"), 4000, "create_new_pst IPC");
-        await waitFor(
-          () => document.querySelectorAll("#as-df-table tbody tr").length === 4,
-          5000,
-          "4 data files after creating new PST"
-        );
-        document.getElementById("btn-as-close").click();
-        await sleep(50);
+        await openAccountSettingsFromRibbon();
+        await asTab("datafiles", () => document.querySelectorAll("#as-df-table tbody tr").length === 3, "3 initial data files");
+        await T.expectIpc("create_new_pst", () => $("as-df-new").click());
+        await waitFor(() => document.querySelectorAll("#as-df-table tbody tr").length === 4, 5000, "4 data files after New PST");
+        $("btn-as-close").click();
+        await waitFor(() => T.hidden("account-settings-modal"), 3000, "Account Settings closed");
+        await waitFor(() => T.text("folder-tree").includes("Archive.pst") || T.text("folder-tree").includes("NewArchive_"), 5000, "New PST in folder tree");
 
-        // Verify the new PST appears in the Folder Tree
-        await waitFor(
-          () => (document.getElementById("folder-tree")?.textContent || "").includes("Archive.pst"),
-          5000,
-          "New Archive.pst in folder tree"
-        );
-
-        // 2. Click Hotmail Inbox, open message with blocked images -> Download Pictures & Reply/Forward/Properties
-        const inboxNode = Array.from(document.querySelectorAll("#folder-tree .folder-row")).find(
-          (el) => el.dataset.storeId === "acct:acct-ms-1" && el.textContent.includes("Inbox")
-        );
+        const inboxNode = T.folderRow(MS, "Inbox");
         assert(inboxNode, "Hotmail Inbox folder node missing");
         inboxNode.click();
-        await waitFor(() => document.querySelectorAll("#message-list .msg-row").length >= 1, 5000, "Hotmail Inbox rows");
+        await waitFor(() => T.rows().length === 2, 5000, "Hotmail Inbox rows");
 
-        // Create a custom folder inside Hotmail
         window.__OO_MOCK_PROMPT("Daily Subfolder");
-        document.querySelector('.ribbon-tab[data-ribbon="folder"]').click();
-        await sleep(30);
-        document.getElementById("rib-new-folder").click();
-        await waitFor(() => lastIpc("create_folder"), 4000, "create_folder IPC");
-        await waitFor(
-          () => (document.getElementById("folder-tree")?.textContent || "").includes("Daily Subfolder"),
-          4000,
-          "Daily Subfolder rendered in folder tree"
-        );
+        await T.ribbon("folder");
+        const cf = await T.expectIpc("create_folder", () => $("rib-new-folder").click());
+        assert(cf.args.name === "Daily Subfolder" && cf.args.storeId === MS, `Bad create_folder args: ${JSON.stringify(cf.args)}`);
+        await waitFor(() => T.text("folder-tree").includes("Daily Subfolder"), 4000, "Daily Subfolder in folder tree");
 
-        // Copy message from Hotmail Inbox -> New Archive.pst (via Move/Copy modal isCopy=true)
-        const activeNid = Number(document.querySelector("#message-list .msg-row").dataset.msgNid);
-        window.OOMainDialogs.openMoveCopyModal({
-          srcStoreId: "acct:acct-ms-1",
-          nids: [activeNid],
-          isCopy: true,
-        });
-        await waitFor(() => !document.getElementById("move-copy-modal").classList.contains("hidden"), 4000, "Copy modal");
+        // Copy has no dedicated shortcut; the modal is the user-facing path, opened here in copy mode.
+        const srcRow = T.rows()[0];
+        const srcSubject = srcRow.querySelector(".msg-subject")?.textContent || srcRow.textContent;
+        const activeNid = Number(srcRow.dataset.msgNid);
+        window.OOMainDialogs.openMoveCopyModal({ srcStoreId: MS, nids: [activeNid], isCopy: true });
+        await waitFor(() => T.visible("move-copy-modal"), 4000, "Copy modal");
         const mcNodes = Array.from(document.querySelectorAll("#mc-tree .mc-node"));
-        const archRootIdx = mcNodes.findIndex(
-          (el) => el.classList.contains("mc-root") && el.textContent.includes("Archive.pst")
-        );
-        const archInbox =
-          archRootIdx >= 0
-            ? mcNodes.slice(archRootIdx + 1).find((el) => !el.classList.contains("mc-root") && el.textContent.includes("Inbox"))
-            : null;
-        assert(archInbox, "Archive.pst Inbox missing from Copy modal");
+        const archRootIdx = mcNodes.findIndex((el) => el.classList.contains("mc-root") && /Archive\.pst|NewArchive_/.test(el.textContent));
+        const archInbox = archRootIdx >= 0
+          ? mcNodes.slice(archRootIdx + 1).find((el) => !el.classList.contains("mc-root") && el.textContent.includes("Inbox"))
+          : null;
+        assert(archInbox, "New PST Inbox missing from Copy modal");
         archInbox.click();
-        await sleep(30);
-        document.getElementById("btn-mc-ok").click();
-        await waitFor(() => document.getElementById("move-copy-modal").classList.contains("hidden"), 4000, "Copy closed");
+        const cp = await T.expectIpc("transfer_messages", () => $("btn-mc-ok").click());
+        assert(cp.args.isCopy === true, "Copy modal sent a move");
+        await waitFor(() => T.hidden("move-copy-modal"), 4000, "Copy modal closed");
 
-        // Verify message landed in Archive.pst Inbox AND original still exists in Hotmail!
-        const treeArchInbox = Array.from(document.querySelectorAll("#folder-tree .folder-row")).find(
-          (el) => (el.dataset.storeId || "").includes("Archive.pst") && el.textContent.includes("Inbox")
-        );
-        assert(treeArchInbox, "Archive.pst Inbox missing in folder tree");
+        const treeArchInbox = T.folderRow(/Archive\.pst|NewArchive_/, "Inbox");
+        assert(treeArchInbox, "New PST Inbox missing in folder tree");
         treeArchInbox.click();
-        await waitFor(
-          () => document.querySelectorAll("#message-list .msg-row").length === 1,
-          5000,
-          "Copied message visible in Archive.pst Inbox"
-        );
+        await waitFor(() => T.rows().length === 1, 5000, "Copied message visible in new PST Inbox");
+        T.folderRow(MS, "Inbox").click();
+        await waitFor(() => T.rows().length === 2, 5000, "Hotmail Inbox still has 2 rows after copy");
+        assert(T.rowSubjects().some((s) => s.includes(srcSubject.trim().slice(0, 12))), "Source message missing after Copy");
 
-        // 3. Open Junk Email folder -> verify Junk Cleaner pre-selection infobar, then click Not Junk & Delete
-        const junkNode = Array.from(document.querySelectorAll("#folder-tree .folder-row")).find(
-          (el) => el.dataset.storeId === "acct:acct-ms-1" && el.textContent.includes("Junk Email")
-        );
+        const junkNode = T.folderRow(MS, "Junk Email");
         assert(junkNode, "Junk Email folder missing");
         junkNode.click();
-        await waitFor(
-          () => !document.getElementById("spam-infobar").classList.contains("hidden"),
-          5000,
-          "Junk Cleaner infobar visible"
-        );
-        document.getElementById("btn-spam-delete").click();
-        await waitFor(() => lastIpc("delete_messages"), 4000, "delete_messages from Junk infobar");
+        await waitFor(() => T.rows().length === 2, 5000, "2 rows in Junk Email");
+        await waitFor(() => T.visible("spam-infobar"), 5000, "Junk Cleaner infobar visible");
+        const del = await T.expectIpc("delete_messages", () => $("btn-spam-delete").click(), (a) => a.storeId === MS);
+        assert([1401, 1402].every((n) => (del.args.msgNids || []).includes(n)), `Infobar deleted ${JSON.stringify(del.args.msgNids)}`);
+        await waitFor(() => T.rows().length === 0, 5000, () => `Junk rows removed after delete (still ${T.rows().length})`);
+        await waitFor(() => T.hidden("spam-infobar"), 3000, "Infobar hidden after delete");
 
-        // 4. Triage shortcuts on Hotmail Inbox: F9 Send/Receive, Ctrl+Q/U, Flag, Reply/Forward triggers, Properties
-        inboxNode.click();
-        await waitFor(() => document.querySelectorAll("#message-list .msg-row").length >= 1, 5000, "Back in Inbox");
-        document.querySelector("#message-list .msg-row").click();
-        await sleep(80);
-        document.dispatchEvent(new KeyboardEvent("keydown", { key: "F9", bubbles: true }));
-        await waitFor(() => lastIpc("sync_account"), 4000, "F9 sync_account IPC");
-        document.getElementById("btn-reply").click();
-        await waitFor(() => lastIpc("open_compose_window")?.args?.mode === "reply", 4000, "Reply open_compose_window");
-        document.getElementById("btn-forward").click();
-        await waitFor(() => lastIpc("open_compose_window")?.args?.mode === "forward", 4000, "Forward open_compose_window");
-        document.getElementById("btn-open-popout").click();
-        await waitFor(() => lastIpc("open_message_window"), 4000, "Popout open_message_window");
+        T.folderRow(MS, "Inbox").click();
+        await waitFor(() => T.rows().length === 2, 5000, "Back in Inbox");
+        // F9 = Send/Receive All: one sync_account per connected account, in sequence.
+        const before = T.count("sync_account");
+        T.key("F9");
+        await waitFor(() => T.count("sync_account") >= before + 2, 5000, "F9 synced both accounts");
+        const synced = T.calls("sync_account").slice(before).map((c) => c.args.accountId).sort();
+        assert(JSON.stringify(synced) === JSON.stringify(["acct-gg-1", "acct-ms-1"]), `F9 synced ${JSON.stringify(synced)}`);
+        await waitFor(() => !T.text("status-sync").includes("Syncing"), 5000, () => `Sync finished (status: ${T.text("status-sync")})`);
       },
     ],
     [
-      "Daily Driver Calendar & People (WASM): Switch Views, Create Event, Create Contact & Upload Photo",
+      "Triage: Reply / Reply All / Forward / Popout target the selection; Ctrl+Q, Ctrl+U, Flag; Delete key removes row",
       async () => {
-        // Calendar: switch Month/Day views & create a new Appointment
-        document.querySelector('.rail-btn[data-view="calendar"]').click();
-        await waitFor(() => !document.getElementById("view-calendar").classList.contains("hidden"), 5000, "Calendar view");
-        document.getElementById("rib-cal-new-appt").click();
-        await waitFor(() => !document.getElementById("cal-editor-modal").classList.contains("hidden"), 4000, "New Appt modal");
-        const subj = document.getElementById("cal-ed-subject");
-        subj.value = "Daily Driver Check-In";
-        subj.dispatchEvent(new Event("input", { bubbles: true }));
-        document.getElementById("btn-cal-ed-save").click();
-        await waitFor(() => lastIpc("save_calendar_event_form"), 4000, "save_calendar_event_form IPC");
-        await waitFor(() => document.getElementById("cal-editor-modal").classList.contains("hidden"), 4000, "Appt modal closed");
+        const nid = await selectRow("Weekly Design Review");
+        const forSel = (a) => JSON.stringify(a).includes(String(nid));
+        await T.expectIpc("open_compose_window", () => $("btn-reply").click(), (a) => a.mode === "reply" && forSel(a));
+        await T.expectIpc("open_compose_window", () => $("btn-reply-all").click(), (a) => a.mode === "reply_all" && forSel(a));
+        await T.expectIpc("open_compose_window", () => $("btn-forward").click(), (a) => a.mode === "forward" && forSel(a));
+        await T.expectIpc("open_message_window", () => $("btn-open-popout").click(), forSel);
 
-        // People: create a New Contact, verify it renders, and upload a Contact Photo
+        await T.expectIpc("set_message_state", () => T.key("q", { ctrlKey: true }), (a) => a.read === true && a.msgNids?.includes(nid));
+        await T.expectIpc("set_message_state", () => T.key("u", { ctrlKey: true }), (a) => a.read === false && a.msgNids?.includes(nid));
+        await T.ribbon("home");
+        await T.expectIpc("set_message_state", () => $("rib-flag").click(), (a) => a.flag === 2 && a.msgNids?.includes(nid));
+
+        const del = await T.expectIpc("delete_messages", () => T.key("Delete"), (a) => a.msgNids?.includes(nid));
+        assert(!del.args.permanent, "Delete key in Inbox must not permanently delete");
+        await waitFor(() => !T.rowSubjects().some((s) => s.includes("Weekly Design Review")), 4000, "Deleted row gone from list");
+        await waitFor(() => T.text("hdr-subject").includes("Rust 1.90"), 4000, () => `Selection moved to neighbour (reading pane: ${T.text("hdr-subject")})`);
+      },
+    ],
+    [
+      "Calendar & People: New Appointment saves, New Contact saves and renders, Contact Photo upload",
+      async () => {
+        document.querySelector('.rail-btn[data-view="calendar"]').click();
+        await waitFor(() => T.visible("view-calendar"), 5000, "Calendar view");
+        $("rib-cal-new-appt").click();
+        await waitFor(() => T.visible("cal-editor-modal"), 4000, "New Appt modal");
+        T.setInput("cal-ed-subject", "Daily Driver Check-In");
+        const ev = await T.expectIpc("save_calendar_event_form", () => $("btn-cal-ed-save").click());
+        assert(JSON.stringify(ev.args).includes("Daily Driver Check-In"), `Saved event missing subject: ${JSON.stringify(ev.args)}`);
+        await waitFor(() => T.hidden("cal-editor-modal"), 4000, "Appt modal closed");
+
         document.querySelector('.rail-btn[data-view="people"]').click();
-        await waitFor(() => !document.getElementById("view-people").classList.contains("hidden"), 5000, "People view");
-        document.getElementById("rib-ppl-new").click();
-        await waitFor(
-          () => document.getElementById("ppl-ed-display") && document.getElementById("ppl-ed-display").offsetParent !== null,
-          4000,
-          "New Contact modal"
-        );
-        const disp = document.getElementById("ppl-ed-display");
-        disp.value = "Diana DailyDriver";
-        disp.dispatchEvent(new Event("input", { bubbles: true }));
-        const eml = document.getElementById("ppl-ed-email1");
-        eml.value = "diana@daily.example";
-        eml.dispatchEvent(new Event("input", { bubbles: true }));
-        const saveContactBtn = Array.from(document.querySelectorAll(".ppl-ed-card button")).find(
-          (b) => b.textContent.includes("Save")
-        );
+        await waitFor(() => T.visible("view-people"), 5000, "People view");
+        $("rib-ppl-new").click();
+        await waitFor(() => $("ppl-ed-display") && $("ppl-ed-display").offsetParent !== null, 4000, "New Contact modal");
+        T.setInput("ppl-ed-display", "Diana DailyDriver");
+        T.setInput("ppl-ed-email1", "diana@daily.example");
+        const saveContactBtn = Array.from(document.querySelectorAll(".ppl-ed-card button")).find((b) => b.textContent.includes("Save"));
         assert(saveContactBtn, "Save contact button missing");
-        saveContactBtn.click();
-        await waitFor(() => lastIpc("save_contact"), 4000, "save_contact IPC");
-        await waitFor(
-          () => (document.getElementById("ppl-list-body")?.textContent || "").includes("Diana DailyDriver"),
-          5000,
-          "Diana DailyDriver rendered in People list"
-        );
-        await waitFor(() => document.getElementById("ppl-act-photo"), 4000, "Contact Photo button");
-        document.getElementById("ppl-act-photo").click();
-        await waitFor(() => lastIpc("upload_contact_photo"), 4000, "upload_contact_photo IPC");
+        const sc = await T.expectIpc("save_contact", () => saveContactBtn.click());
+        assert(JSON.stringify(sc.args).includes("diana@daily.example"), `save_contact missing email: ${JSON.stringify(sc.args)}`);
+        await waitFor(() => T.text("ppl-list-body").includes("Diana DailyDriver"), 5000, "Diana in People list");
+        await waitFor(() => $("ppl-act-photo"), 4000, "Contact Photo button");
+        await T.expectIpc("upload_contact_photo", () => $("ppl-act-photo").click());
       },
     ],
   ]);

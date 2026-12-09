@@ -103,9 +103,10 @@ fn open_move_copy_modal(src_store_id: &str, nids: &[u32], is_copy: bool) {
         "nids": nids,
         "isCopy": is_copy,
     });
-    if let Ok(js_val) = serde_wasm_bindgen::to_value(&opts) {
-        call_window_method("OOMainDialogs", "openMoveCopyModal", &[js_val]);
-    }
+    // Must be a plain JS object: serde_wasm_bindgen::to_value() turns a serde_json map into a JS Map,
+    // which OpenMoveCopyArgs cannot deserialize, so the dialog silently never opened (Ctrl+Shift+V,
+    // ribbon Move > Move to Other Folder / Copy to Folder).
+    call_window_method("OOMainDialogs", "openMoveCopyModal", &[tauri::to_json_js(&opts)]);
 }
 
 #[derive(Serialize)]

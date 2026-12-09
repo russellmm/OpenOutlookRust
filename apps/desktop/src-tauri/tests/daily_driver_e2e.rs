@@ -1225,7 +1225,19 @@ async fn scenario_02_live_graph_and_gmail_sync_receive_reply_forward_and_self_se
         build_signature_html("Best,\nAlice"),
         editor_san.html
     );
-    assert!(mentions_missing_attachment("Fwd: Q4 Architecture", &html_to_plain_text(&composed_html)) || true);
+    // Missing-attachment warning heuristic (was `|| true`, which could never fail).
+    assert!(
+        mentions_missing_attachment("Q4 deck", &html_to_plain_text("<p>Please see the attached deck.</p>")),
+        "body saying 'attached' must trigger the missing-attachment warning"
+    );
+    assert!(
+        mentions_missing_attachment("Enclosed: Q4 deck", "FYI"),
+        "subject saying 'Enclosed' must trigger the missing-attachment warning"
+    );
+    assert!(
+        !mentions_missing_attachment("Lunch?", &html_to_plain_text("<p>Tacos at noon?</p>")),
+        "a body with no attachment words must not trigger the warning"
+    );
     let prepared = prepare_outgoing_compose_html(&composed_html, 123456);
     assert_eq!(prepared.inline_images.len(), 2, "inline logo + pasted screenshot extract to 2 cid: images");
     assert!(

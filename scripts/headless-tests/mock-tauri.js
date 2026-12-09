@@ -507,6 +507,17 @@
       },
     ],
     lastCachedFolderKey: "acct:acct-ms-1:101",
+    oauthConfig: {
+      microsoft_client_id: "00000000-mock-ms-client",
+      microsoft_tenant: "common",
+      google_client_id: "mock-google-client.apps.googleusercontent.com",
+      google_has_secret: true,
+      config_path: "C:\\Users\\Dummy\\AppData\\Roaming\\OpenOutlook\\openoutlook-rust-oauth.json",
+    },
+    activeStoreId: "acct:acct-ms-1",
+    lastArrangedOrder: [],
+    folderOrders: {},
+    spamExceptions: [],
   };
 
   function getTabList(lists, tab) {
@@ -550,6 +561,11 @@
     };
   }
 
+  function rememberOrder(rows, arranged) {
+    state.lastArrangedOrder = arranged.items.map((it) => [rows[it.i].store_id, rows[it.i].nid]);
+    return arranged;
+  }
+
   async function mockInvoke(cmd, args = {}) {
     ipcLog.push({ cmd, args: JSON.parse(JSON.stringify(args || {})) });
 
@@ -591,11 +607,8 @@
       case "get_gpu_info":
         return { supported: false, gpus: [], active_gpu: "Windows WebView2", dmabuf_disabled: false };
       case "get_oauth_config_status":
-        return {
-          microsoft_configured: true,
-          google_configured: true,
-          source: "headless-mock",
-        };
+        // Must match sync_engine::OAuthConfigStatus exactly.
+        return { ...state.oauthConfig };
       case "list_accounts":
         return JSON.parse(JSON.stringify(state.accounts));
       case "set_default_account":
@@ -649,19 +662,21 @@
       case "open_file_location":
         return `Opened folder for ${args.path}`;
       case "get_folder_orders":
-        return {};
+        return JSON.parse(JSON.stringify(state.folderOrders));
       case "get_arranged_messages": {
         const key = `${args.storeId}:${args.folderNid}`;
         state.lastCachedFolderKey = key;
         const rows = state.messagesByFolder[key] || [];
         return {
           rows: JSON.parse(JSON.stringify(rows)),
-          arranged: arrangeMessages(rows, args.opts),
+          arranged: rememberOrder(rows, arrangeMessages(rows, args.opts)),
           junk_role: args.folderNid === 104 ? "junk" : args.folderNid === 101 ? "inbox" : null,
         };
       }
-      case "rearrange_active_messages":
-        return arrangeMessages(state.messagesByFolder[state.lastCachedFolderKey] || [], args.opts);
+      case "rearrange_active_messages": {
+        const rows = state.messagesByFolder[state.lastCachedFolderKey] || [];
+        return rememberOrder(rows, arrangeMessages(rows, args.opts));
+      }
       case "search_arranged_messages": {
         const q = String(args.query || "").toLowerCase();
         const all = Object.values(state.messagesByFolder).flat();
@@ -673,7 +688,7 @@
         );
         return {
           rows: JSON.parse(JSON.stringify(hits)),
-          arranged: arrangeMessages(hits, args.opts),
+          arranged: rememberOrder(hits, arrangeMessages(hits, args.opts)),
           junk_role: null,
         };
       }
@@ -781,9 +796,25 @@
       }
       case "read_message": {
         const key = `${args.storeId}:${args.msgNid}`;
-        const base = JSON.parse(
-          JSON.stringify(state.renderedMessages[key] || state.renderedMessages["acct:acct-ms-1:1001"])
-        );
+        let rendered = state.renderedMessages[key];
+        if (!rendered) {
+          // Derive a render from the message's own row; never show another message's content.
+          const row = Object.values(state.messagesByFolder).flat().find((r) => r.nid === args.msgNid && r.store_id === args.storeId)
+            || Object.values(state.messagesByFolder).flat().find((r) => r.nid === args.msgNid);
+          if (!row) throw new Error(`read_message: no message ${key}`);
+          const body = `<p>${row.subject} (body)</p>`;
+          rendered = {
+            nid: row.nid, subject: row.subject, sender_name: row.sender_name, sender_email: row.sender_email,
+            from_display: `${row.sender_name} <${row.sender_email}>`,
+            avatar_initials: (row.sender_name || "?").split(" ").map((p) => p[0] || "").join("").slice(0, 2).toUpperCase(),
+            avatar_color: "#5c2d91", to: "alice.tester@outlook.com", cc: "", received_iso: row.received_iso,
+            formatted_date: row.display_date, safe_html: `<!doctype html><html><body>${body}</body></html>`,
+            html_body: `<!doctype html><html><body>${body}</body></html>`, plain_text: `${row.subject} (body)`,
+            text_body: `${row.subject} (body)`, external_images_blocked: 0, phishing_warning: null,
+            is_read: row.is_read, attachments: [], attachment_size_texts: [],
+          };
+        }
+        const base = JSON.parse(JSON.stringify(rendered));
         const trusted = (state.settings.trust_center.trusted_senders || []).includes(base.sender_email);
         if (args.loadExternal || trusted) {
           base.remote_loaded = true;
@@ -849,8 +880,23 @@
       }
       case "update_cached_message_state":
         return { ok: true };
-      case "compute_neighbor_selection":
-        return null;
+      case "compute_neighbor_selection": {
+        // Port of oo_domain::message_view::compute_neighbor_after_removal over the last arranged order.
+        const order = state.lastArrangedOrder;
+        const removed = new Set(args.removedNids || []);
+        const rsid = args.removedStoreId;
+        let anchor = -1;
+        if (args.activeStoreId != null && args.activeMsgNid != null) {
+          anchor = order.findIndex(([sid, nid]) => nid === args.activeMsgNid && sid === args.activeStoreId);
+        }
+        if (anchor < 0) anchor = order.findIndex(([sid, nid]) => removed.has(nid) && sid === rsid);
+        if (anchor < 0) return null;
+        const keep = ([sid, nid]) => !removed.has(nid) || sid !== rsid;
+        const after = order.slice(anchor + 1).find(keep);
+        const before = order.slice(0, anchor).reverse().find(keep);
+        const hit = after || before;
+        return hit ? { store_id: hit[0], nid: hit[1] } : null;
+      }
       case "export_message_eml":
         return `Exported EML to ${args.destPath}`;
       case "save_attachment":
@@ -863,8 +909,7 @@
       case "open_message_window":
         return null;
       case "transfer_messages":
-      case "move_messages":
-      case "move_message": {
+      case "move_messages": {
         const srcStore = args.srcStoreId || args.storeId;
         const dstStore = args.destStoreId || srcStore;
         const dstFolder = args.destFolderNid;
@@ -1144,15 +1189,24 @@
         if (args.action === "accept") return `${args.value || args.address || ""}; `;
         if (args.action === "append") return (args.values || args.addresses || []).join("; ");
         return args.raw || args.fieldValue || "";
-      case "check_recipient_names":
-        return {
-          to_resolved: args.to || "",
-          cc_resolved: args.cc || "",
-          bcc_resolved: args.bcc || "",
-          ambiguous: [],
-          unresolved: [],
-          resolved_count: 1,
+      case "check_recipient_names": {
+        // Must match commands::compose::CheckAllNamesDto { to/cc/bcc: oo_domain::CheckNamesResult, totals }.
+        const resolve = (raw) => {
+          const parts = String(raw || "").split(/[;,]/).map((p) => p.trim()).filter(Boolean);
+          const isEmail = (p) => /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(p.replace(/^.*<|>$/g, ""));
+          return {
+            resolved_text: parts.join("; "),
+            resolved_count: parts.filter(isEmail).length,
+            unresolved: parts.filter((p) => !isEmail(p)).map((p) => ({ token: p, reason: "No match in contacts or recent recipients", candidates: [] })),
+          };
         };
+        const to = resolve(args.to), cc = resolve(args.cc), bcc = resolve(args.bcc);
+        return {
+          to, cc, bcc,
+          total_resolved: to.resolved_count + cc.resolved_count + bcc.resolved_count,
+          total_unresolved: to.unresolved.length + cc.unresolved.length + bcc.unresolved.length,
+        };
+      }
       case "load_reply_forward_data": {
         const isFwd = args.mode === "forward";
         const isAll = args.mode === "reply_all";
@@ -1187,9 +1241,163 @@
         return null;
       case "focus_calendar_date":
         return null;
-      default:
+
+      // ---------- Accounts & data files ----------
+      case "save_oauth_config":
+        state.oauthConfig = {
+          microsoft_client_id: args.microsoftClientId || "",
+          microsoft_tenant: args.microsoftTenant || "common",
+          google_client_id: args.googleClientId || "",
+          google_has_secret: Boolean(args.googleClientSecret),
+          config_path: state.oauthConfig.config_path,
+        };
+        return { ...state.oauthConfig };
+      case "start_oauth_signin": {
+        const provider = args.provider === "google" ? "google" : "microsoft";
+        const email = args.emailHint || (provider === "google" ? "new.user@gmail.com" : "new.user@outlook.com");
+        const id = `acct-${provider === "google" ? "gg" : "ms"}-${state.nextPstIdx++ + 10}`;
+        const acct = { id, provider, email, display_name: email, sync_months: 12 };
+        state.accounts.push(acct);
+        const root = 500 + state.nextPstIdx * 10;
+        state.stores.push({
+          store_id: `acct:${id}`, display_name: email, kind: "account", writable: true, account_id: id,
+          ipm_root: root, path: `C:\\DummyMirrors\\${email.replace(/[@.]/g, "_")}.pst`, size_bytes: 271360,
+          status: "up to date", can_enable_editing: false,
+          folders: [{ info: { nid: root + 1, name: "Inbox", unread_count: 0, total_count: 0 }, children: [] }],
+        });
+        return { id, display_name: email, email, provider, pst_path: null, read_only: false, enabled: true, sync_months: 12, auto_check_minutes: 3 };
+      }
+      case "remove_account": {
+        state.accounts = state.accounts.filter((a) => a.id !== args.accountId);
+        state.stores = state.stores.filter((s) => s.account_id !== args.accountId);
+        return `Removed account ${args.accountId}.`;
+      }
+      case "open_account_mirror": {
+        const st = state.stores.find((s) => s.account_id === args.accountId);
+        if (!st) throw new Error(`No mirror for account ${args.accountId}`);
+        return storeSummary(st);
+      }
+      case "open_pst_by_path":
+      case "open_pst_readonly": {
+        const path = String(args.path || "");
+        if (!path.toLowerCase().endsWith(".pst")) throw new Error(`Not a PST file: ${path}`);
+        let st = state.stores.find((s) => s.path === path);
+        if (!st) {
+          const root = 600 + state.nextPstIdx++ * 10;
+          st = {
+            store_id: `pst:${path}`, display_name: path.split("\\").pop(), kind: "pst",
+            writable: cmd === "open_pst_by_path", account_id: null, ipm_root: root, path, size_bytes: 271360,
+            status: cmd === "open_pst_by_path" ? "editable" : "read-only", can_enable_editing: true,
+            folders: [{ info: { nid: root + 1, name: "Inbox", unread_count: 0, total_count: 0 }, children: [] }],
+          };
+          state.stores.push(st);
+          state.messagesByFolder[`${st.store_id}:${root + 1}`] = [];
+        }
+        return storeSummary(st);
+      }
+      case "create_sample_pst": {
+        const path = "C:\\DummyArchives\\Sample.pst";
+        let st = state.stores.find((s) => s.path === path);
+        if (!st) {
+          st = {
+            store_id: `pst:${path}`, display_name: "Sample.pst", kind: "pst", writable: true, account_id: null,
+            ipm_root: 700, path, size_bytes: 271360, status: "editable", can_enable_editing: true, is_sample: true,
+            folders: [{ info: { nid: 701, name: "Inbox", unread_count: 0, total_count: 0 }, children: [] }],
+          };
+          state.stores.push(st);
+          state.messagesByFolder[`${st.store_id}:701`] = [];
+        }
+        return storeSummary(st);
+      }
+      case "detach_store": {
+        const before = state.stores.length;
+        state.stores = state.stores.filter((s) => s.store_id !== args.storeId);
+        if (state.stores.length === before) throw new Error(`Unknown store ${args.storeId}`);
+        return `Closed ${args.storeId}.`;
+      }
+      case "set_active_store":
+        state.activeStoreId = args.storeId;
         return null;
+      case "reorder_stores": {
+        const order = args.storeIds || [];
+        state.stores.sort((a, b) => order.indexOf(a.store_id) - order.indexOf(b.store_id));
+        return JSON.parse(JSON.stringify(state.stores));
+      }
+
+      // ---------- Mail ----------
+      case "get_messages": {
+        const rows = state.messagesByFolder[`${args.storeId}:${args.folderNid}`] || [];
+        return rows.map((r) => ({
+          nid: r.nid, flags: r.flags, is_read: r.is_read, is_unsent: false, sent: 0, sent_iso: r.received_iso,
+          received: 0, received_iso: r.received_iso, size: r.size, importance: 1, has_attachments: r.has_attachments,
+          subject: r.subject, sender: r.sender_name, to: "", cc: "", topic: r.subject, message_class: "IPM.Note",
+          flag_status: r.flag_status,
+        }));
+      }
+      case "load_more_folder_messages":
+        return { ok: true, simulated: false, message: "No older messages on the server." };
+      case "get_folder_properties": {
+        const st = state.stores.find((s) => s.store_id === args.storeId);
+        let found = null;
+        const walk = (nodes) => { for (const n of nodes || []) { if (n.info.nid === args.folderNid) found = n; else walk(n.children); } };
+        if (st) walk(st.folders);
+        if (!found) throw new Error(`Unknown folder ${args.folderNid}`);
+        return {
+          nid: found.info.nid, store_name: st.display_name, store_kind: st.kind, writable: st.writable,
+          name: found.info.name, content_count: found.info.total_count, unread_count: found.info.unread_count,
+          has_subfolders: (found.children || []).length > 0, total_bytes: 48200,
+        };
+      }
+      case "reorder_child_folders":
+        state.folderOrders[args.parentKey] = [...(args.childKeys || [])];
+        return JSON.parse(JSON.stringify(state.folderOrders));
+      case "load_draft_for_compose":
+        return {
+          nid: args.msgNid ?? null, to: "carol@example.org", cc: "", bcc: "", subject: "Draft: Budget follow-up",
+          html: "<div>Draft body</div>", in_reply_to: null, references: null, server_draft_id: null, attachments: [],
+        };
+
+      // ---------- Junk ----------
+      case "export_junk_list_txt":
+        return `Exported ${getTabList(state.junkBundle.lists, args.listKind).length} entries to ${args.destPath}.`;
+      case "import_junk_list_txt":
+        return `Imported 0 entries from ${args.path}.`;
+      case "import_legacy_cleaner_config":
+        return `Imported legacy cleaner settings from ${args.path}.`;
+      case "import_original_openoutlook_junk":
+        return "Imported junk settings from original OpenOutlook.";
+      case "import_ost_junk_lists":
+        return `Imported junk lists from ${args.path}.`;
+      case "open_junk_keywords_file":
+        return state.junkBundle.keywords_path;
+      case "record_spam_check_exception":
+        state.spamExceptions.push({ storeId: args.storeId, msgNid: args.msgNid, isException: args.isException });
+        return null;
+
+      // ---------- Compose / calendar / app ----------
+      case "remove_recent_recipient":
+        return true;
+      case "iso_to_calendar_date_key":
+        return typeof args.iso === "string" && args.iso.length >= 10 ? args.iso.slice(0, 10) : null;
+      case "open_reminders_window":
+        return null;
+      case "exit_app":
+        return null;
+
+      default: {
+        // Strict: an unmocked command is a harness gap, never a silent success.
+        const msg = `UNMOCKED Tauri command invoked: ${cmd}(${JSON.stringify(args || {})})`;
+        testErrors.push(msg);
+        throw new Error(msg);
+      }
     }
+  }
+
+  function storeSummary(st) {
+    return {
+      store_id: st.store_id, path: st.path, display_name: st.display_name, writable: st.writable,
+      is_sample: Boolean(st.is_sample), account_id: st.account_id, journal_pending: false, ipm_root: st.ipm_root,
+    };
   }
 
   window.__TAURI__ = {
@@ -1220,8 +1428,17 @@
   };
 
   // Shared assertion helper for all headless suites
+  // Fire a backend -> UI event exactly as Tauri's emit() would deliver it.
+  window.__OO_EMIT = async function (name, payload) {
+    for (const cb of eventListeners.get(name) || []) await cb({ event: name, payload });
+  };
+
   window.__OO_RUN_SUITE = async function (suiteName, tests) {
     const results = [];
+    // Errors raised while the window booted (before the first test) must not go unreported.
+    if (testErrors.length > 0) {
+      results.push({ name: "Boot (no errors before first test)", ok: false, detail: testErrors.join(" | ") });
+    }
     for (const [name, fn] of tests) {
       const errStart = testErrors.length;
       try {
@@ -1235,6 +1452,20 @@
       } catch (err) {
         results.push({ name, ok: false, detail: String(err && err.stack ? err.stack : err) });
       }
+      // Stream each result so a suite-level timeout still shows how far it got.
+      try {
+        await fetch("/__harness/progress", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(results[results.length - 1]),
+        });
+      } catch (_) {}
+    }
+    // Catch async errors triggered by the last test's actions (e.g. a delayed refresh).
+    const errEnd = testErrors.length;
+    await new Promise((r) => setTimeout(r, 300));
+    if (testErrors.length > errEnd) {
+      results.push({ name: "Teardown (no late errors)", ok: false, detail: testErrors.slice(errEnd).join(" | ") });
     }
     const passed = results.filter((r) => r.ok).length;
     const failed = results.length - passed;
@@ -1266,5 +1497,61 @@
 
   window.__OO_ASSERT = function (cond, msg) {
     if (!cond) throw new Error(`Assertion failed: ${msg}`);
+  };
+
+  // Shared helpers so suites assert on fresh IPC calls and visible UI state, never on fixed sleeps.
+  const $ = (id) => document.getElementById(id);
+  window.__OO_T = {
+    $,
+    count: (cmd) => ipcLog.filter((x) => x.cmd === cmd).length,
+    calls: (cmd) => ipcLog.filter((x) => x.cmd === cmd),
+    // Runs `action`, then waits for a NEW invocation of `cmd` (optionally matching `pred`) and returns it.
+    async expectIpc(cmd, action, pred = () => true, timeoutMs = 4000) {
+      const before = ipcLog.length;
+      await action();
+      return window.__OO_WAIT_FOR(
+        () => ipcLog.slice(before).reverse().find((x) => x.cmd === cmd && pred(x.args || {})),
+        timeoutMs,
+        () => `new ${cmd} IPC (saw: ${ipcLog.slice(before).map((x) => x.cmd).join(",") || "none"})`
+      );
+    },
+    // Asserts that `action` does NOT invoke `cmd` within `ms`.
+    async expectNoIpc(cmd, action, ms = 300) {
+      const before = ipcLog.length;
+      await action();
+      await new Promise((r) => setTimeout(r, ms));
+      const hit = ipcLog.slice(before).find((x) => x.cmd === cmd);
+      if (hit) throw new Error(`Assertion failed: unexpected ${cmd} IPC ${JSON.stringify(hit.args)}`);
+    },
+    // checkVisibility() handles position:fixed modals (offsetParent is null for those) and hidden ancestors.
+    visible: (id) => { const el = $(id); return !!el && !el.classList.contains("hidden") && el.checkVisibility(); },
+    hidden: (id) => { const el = $(id); return !el || el.classList.contains("hidden") || !el.checkVisibility(); },
+    text: (id) => ($(id)?.textContent || ""),
+    rows: (sel = "#message-list .msg-row") => Array.from(document.querySelectorAll(sel)),
+    rowSubjects: () => Array.from(document.querySelectorAll("#message-list .msg-row")).map((r) => r.textContent || ""),
+    // Sets a form field the way typing does: value + input + change events.
+    setInput(elOrId, value) {
+      const el = typeof elOrId === "string" ? $(elOrId) : elOrId;
+      if (!el) throw new Error(`Assertion failed: input ${elOrId} missing`);
+      el.focus();
+      if (el.type === "checkbox") el.checked = Boolean(value);
+      else el.value = value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    },
+    key(key, opts = {}, target = document) {
+      const init = { key, bubbles: true, cancelable: true, ...opts };
+      target.dispatchEvent(new KeyboardEvent("keydown", init));
+      target.dispatchEvent(new KeyboardEvent("keyup", init));
+    },
+    ribbon(name) {
+      document.querySelector(`.ribbon-tab[data-ribbon="${name}"]`).click();
+      return window.__OO_WAIT_FOR(() => window.__OO_T.visible(`rib-${name}`), 3000, `ribbon panel rib-${name}`);
+    },
+    folderRow(storeId, name) {
+      return Array.from(document.querySelectorAll("#folder-tree .folder-row")).find(
+        (el) => (storeId instanceof RegExp ? storeId.test(el.dataset.storeId || "") : el.dataset.storeId === storeId) && el.textContent.includes(name)
+      );
+    },
   };
 })();
