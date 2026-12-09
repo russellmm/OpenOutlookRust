@@ -679,7 +679,7 @@ pub fn perform_junk_action(
             "junk_action_message",
             &JunkActionArgs {
                 store_id: sid,
-                msg_nids: nids,
+                msg_nids: nids.clone(),
                 action: act,
                 also_trust,
             },
@@ -691,10 +691,14 @@ pub fn perform_junk_action(
                 if res.ok {
                     if moves_item {
                         {
+                            // Forget only the moved messages: other flagged
+                            // spam stays highlighted for the info bar.
                             let mut g = c.borrow_mut();
-                            g.checked_nids.clear();
-                            g.spam_hit_nids.clear();
-                            g.spam_hit_reasons.clear();
+                            for nid in &nids {
+                                g.checked_nids.remove(nid);
+                                g.spam_hit_nids.remove(nid);
+                                g.spam_hit_reasons.remove(nid);
+                            }
                         }
                         update_spam_info_bar(&c);
                     }

@@ -1,7 +1,7 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-09  
-**Current Version:** `v0.1.28 (Rev 53)`  
+**Current Version:** `v0.1.29 (Rev 54)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
 **JS-to-Rust Migration Log:** [rustmigration.md](rustmigration.md)  
@@ -48,7 +48,7 @@ The Docker build runs:
 >
 > **PST engine checks** (run after any engine change; details in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing)): `cargo test -p openpst-rs`, `cargo test -p pstlab --features gui --bin pstlab -- --include-ignored`, `OO_TEST_PST=<copy> cargo test -p openoutlook-desktop real_pst -- --ignored`, ScanPST on a file written by the change (`crates/pstlab/scripts/run_scanpst.ps1`).
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `53`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `54`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -72,7 +72,7 @@ The Docker build runs:
 
 ---
 
-## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 53`)
+## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 54`)
 
 ### Foundation & Spike (`v0.1.0 – v0.1.1`, `Rev 1 – 3`)
 - Statically linked C `openpst` (replaced by `openpst-rs` in `v0.1.9`) + pure-Rust TLS + Tauri v2 multi-window desktop shell. The spike's platform findings now live in DESIGN_SPEC §10; `SPIKE_STATUS.md` was removed in `v0.1.16`.
@@ -434,6 +434,12 @@ The Docker build runs:
 - **Fix:** list keys (`Delete`, arrows, `Ctrl+R`, `Ctrl+Q`…) no longer act on the hidden mail selection while Calendar or People is shown.
 - **Popout reader:** `Ctrl+R`, `Ctrl+Shift+R`, `Ctrl+F`, `Delete` / `Ctrl+D`, `F12`, `Ctrl+P`. **Compose:** `Alt+S` send, `Ctrl+Shift+B` Select Names, `Ctrl+Shift+>` / `<` font size.
 - **Tests:** new `suite-shortcuts.js` (12 tests) presses each key and checks the IPC and visible result; reader and compose suites gained key tests. **Layer 2 now `36/36` PASS.**
+
+**Junk selection fix (`v0.1.29`, `Rev 54`, 2026-12-09):**
+- **Fix:** a plain click now selects only the clicked message. Before, the Junk Cleaner's flagged messages stayed ticked, so Not Junk, Delete or Move on a legitimate message in Junk Email (ribbon or key) also moved the flagged spam.
+- Flagged messages stay highlighted, and the spam bar's buttons (Not Junk / Move to Junk, Delete, Block & Delete) still act on all of them when nothing is ticked. The bar's text says "highlighted" instead of "ticked" in that case.
+- Junk / Not Junk now forgets only the messages it moved, so the rest stay flagged.
+- **Tests:** `suite-shortcuts.js` checks that Not Junk sends only the clicked message and the two spam messages stay; `suite-main.js` checks that a click unticks the flagged rows and the bar's Delete still removes both.
 
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).

@@ -163,9 +163,17 @@ window.addEventListener("load", () => {
         await waitFor(() => hasRow("Rust 1.90"), 4000, "Junked message is in Junk Email");
         await selectRow("Rust 1.90");
         window.__OO_MOCK_CONFIRM(false); // "also add to Safe Senders?" -> no
-        await T.expectIpc("junk_action_message", () => T.key("J", { ctrlKey: true, altKey: true, shiftKey: true }),
-          (a) => a.action === "not_junk" && a.msgNids?.includes(nid));
+        const nj = await T.expectIpc("junk_action_message", () => T.key("J", { ctrlKey: true, altKey: true, shiftKey: true }),
+          (a) => a.action === "not_junk");
+        // A plain click selects only the clicked row: the Junk Cleaner's flagged
+        // spam must not ride along with a key or ribbon action.
+        assert(JSON.stringify(nj.args.msgNids) === JSON.stringify([nid]),
+          `Not Junk hit ${JSON.stringify(nj.args.msgNids)}, expected only [${nid}]`);
         await waitFor(() => !hasRow("Rust 1.90"), 4000, "Not-junk row left Junk Email");
+        assert(T.rows().length === 2, `Flagged spam must stay in Junk Email (rows: ${T.rowSubjects().join(" | ")})`);
+        assert(T.visible("spam-infobar"), "Junk Cleaner bar should still show the flagged spam");
+        assert(!document.querySelector(".msg-row.checked-row"), "No row should stay ticked after a plain click");
+        assert(document.querySelectorAll(".msg-row.spam-hit").length === 2, "Flagged spam should stay highlighted");
 
         T.key("I", ctrlShift);
         await waitFor(() => hasRow("Rust 1.90") && hasRow("Q4 Budget"), 4000, "Inbox has Q4 Budget + Rust 1.90");

@@ -180,7 +180,7 @@ There are also a few misleading or no-op checks:
 
 - **Outlook keyboard map added** (v0.1.28 / Rev 53) and tested key by key in the new `suite-shortcuts.js` (12 tests), plus key tests in the reader and compose suites. Layer 2: 36/36.
 - **App bugs found and fixed:** `Ctrl+Shift+R` did a plain Reply; list keys (`Delete`, arrows, `Ctrl+R`…) acted on the hidden mail selection while Calendar or People was shown.
-- **Open finding (not changed):** after a Junk folder scan, the flagged messages stay checked when you click another message, so any action (ribbon or key: Not Junk, Delete, Move) also applies to those flagged messages. Example: clicking a legitimate message in Junk Email and choosing Not Junk also moved the two flagged spam messages to the Inbox. This comes from `list.rs` plain-click keeping `spam_hit_nids` checked, together with `get_effective_target_nids` preferring the checked set.
+- **Fixed in v0.1.29 (Rev 54):** after a Junk folder scan, the flagged messages stay checked when you click another message, so any action (ribbon or key: Not Junk, Delete, Move) also applies to those flagged messages. Example: clicking a legitimate message in Junk Email and choosing Not Junk also moved the two flagged spam messages to the Inbox. This comes from `list.rs` plain-click keeping `spam_hit_nids` checked, together with `get_effective_target_nids` preferring the checked set. A plain click now clears the ticks; the spam bar buttons fall back to the flagged set, and both suites assert it.
 - Keys are still synthetic `KeyboardEvent`s dispatched on `document` (step 5 below, real CDP input, is still open).
 
 ## 6. Suggested order of work

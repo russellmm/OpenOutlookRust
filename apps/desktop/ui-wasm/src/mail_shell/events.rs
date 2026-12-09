@@ -1118,12 +1118,7 @@ pub fn wire_all_events(ctx: &ShellCtx) {
                 .and_then(|t| t.dyn_into::<HtmlButtonElement>().ok());
             let (sid, nids) = {
                 let g = c.borrow();
-                let n: Vec<u32> = if !g.checked_nids.is_empty() {
-                    g.checked_nids.iter().copied().collect()
-                } else {
-                    g.spam_hit_nids.iter().copied().collect()
-                };
-                (g.active_store_id.clone(), n)
+                (g.active_store_id.clone(), g.spam_bar_target_nids())
             };
             let Some(sid) = sid else {
                 return;
@@ -1150,7 +1145,7 @@ pub fn wire_all_events(ctx: &ShellCtx) {
                 let g = c.borrow();
                 (
                     g.active_store_id.clone(),
-                    g.checked_nids.iter().copied().collect::<Vec<_>>(),
+                    g.spam_bar_target_nids(),
                     g.active_folder_junk_role.clone(),
                 )
             };
@@ -1204,6 +1199,7 @@ pub fn wire_all_events(ctx: &ShellCtx) {
                                 g.checked_nids.insert(nid);
                             }
                         }
+                        update_spam_info_bar(&c1);
                         render_message_list(&c1, None);
                     }),
                     MenuItem::action("Untick All", move || {
@@ -1293,9 +1289,9 @@ pub fn wire_all_events(ctx: &ShellCtx) {
         on_click("btn-spam-block-delete", move || {
             let emails: Vec<String> = {
                 let g = c.borrow();
-                g.checked_nids
-                    .iter()
-                    .filter_map(|&nid| {
+                g.spam_bar_target_nids()
+                    .into_iter()
+                    .filter_map(|nid| {
                         g.active_messages
                             .iter()
                             .find(|r| r.nid == nid)

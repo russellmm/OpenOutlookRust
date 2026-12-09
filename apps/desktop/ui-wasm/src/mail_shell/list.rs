@@ -186,12 +186,36 @@ pub fn set_sort(ctx: &ShellCtx, field: &str) {
 // ==================== SPAM BAR & LOAD MORE BAR ====================
 
 pub fn update_spam_info_bar(ctx: &ShellCtx) {
-    let (n, role) = {
+    let (n, role, all_ticked) = {
         let g = ctx.borrow();
-        (g.spam_hit_nids.len(), g.active_folder_junk_role.clone())
+        (
+            g.spam_hit_nids.len(),
+            g.active_folder_junk_role.clone(),
+            g.spam_hit_nids.iter().all(|n| g.checked_nids.contains(n)),
+        )
     };
     if n == 0 {
         set_hidden("spam-infobar", true);
+        return;
+    }
+    if !all_ticked {
+        let is_junk = role.as_deref() == Some("junk");
+        let what = match (is_junk, n == 1) {
+            (true, true) => "1 junk message matches Junk Cleaner rules (highlighted).".to_string(),
+            (true, false) => format!("{n} junk messages match Junk Cleaner rules (highlighted)."),
+            (false, true) => "1 message looks like spam (highlighted).".to_string(),
+            (false, false) => format!("{n} messages look like spam (highlighted)."),
+        };
+        set_text(
+            "spam-infobar-text",
+            &format!("{what} The buttons here act on them, or on the ticked messages."),
+        );
+        set_text(
+            "btn-spam-primary",
+            if is_junk { "Not Junk (to Inbox)" } else { "Move to Junk" },
+        );
+        set_hidden("btn-spam-block-delete", is_junk);
+        set_hidden("spam-infobar", false);
         return;
     }
     if role.as_deref() == Some("junk") {
@@ -433,22 +457,20 @@ fn handle_row_click(ctx: &ShellCtx, e: &MouseEvent, row: &MessageRow, row_store_
         return;
     }
 
-    // Plain click
-    let had_checked = {
+    // Plain click: select only the clicked message, as Outlook does. Spam
+    // hits stay flagged (and the info bar's buttons still act on them), but
+    // they are unticked so ribbon and keyboard actions hit only this row.
+    let (had_checked, has_spam_hits) = {
         let mut g = ctx.borrow_mut();
         let had = !g.checked_nids.is_empty();
-        if had {
-            if g.spam_hit_nids.is_empty() {
-                g.checked_nids.clear();
-            } else {
-                let keep = g.spam_hit_nids.clone();
-                g.checked_nids.retain(|n| keep.contains(n));
-            }
-        }
+        g.checked_nids.clear();
         g.selection_anchor_nid = Some(row.nid);
-        had
+        (had, !g.spam_hit_nids.is_empty())
     };
     if had_checked {
+        if has_spam_hits {
+            update_spam_info_bar(ctx);
+        }
         sync_selection_visuals(ctx);
     }
     open_message(ctx, Some(row_store_id.to_string()), row.nid, false);

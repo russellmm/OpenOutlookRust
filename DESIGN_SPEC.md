@@ -1,6 +1,6 @@
 # OpenOutlookRust — Comprehensive Design Specification
 
-**Version:** `v0.1.28` (`Rev 53`)  
+**Version:** `v0.1.29` (`Rev 54`)  
 **Stack:** Rust (2021) · Pure-Rust PST engine `openpst-rs` · Tauri v2 (`WebKitGTK` on Linux / `WebView2` on Windows) · 100% Leptos 0.7 Rust-WASM UI (`oo-ui-wasm`) + Static HTML/CSS Shell  
 **License:** MIT  
 

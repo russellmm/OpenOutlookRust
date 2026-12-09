@@ -4,7 +4,7 @@ This document tracks the systematic migration of business logic, state managemen
 
 ---
 
-## Frontend Inventory & Progress (v0.1.28 / Rev 53 — MIGRATION COMPLETE!)
+## Frontend Inventory & Progress (v0.1.29 / Rev 54 — MIGRATION COMPLETE!)
 
 | File | Baseline Lines (KB) | Current Lines (KB) | Delta | Status |
 |---|---:|---:|---:|---|

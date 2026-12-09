@@ -456,6 +456,16 @@ impl AppShellState {
         }
     }
 
+    /// Targets for the spam info bar buttons: the ticked messages, or every
+    /// flagged spam hit when nothing is ticked.
+    pub fn spam_bar_target_nids(&self) -> Vec<u32> {
+        if !self.checked_nids.is_empty() {
+            self.checked_nids.iter().copied().collect()
+        } else {
+            self.spam_hit_nids.iter().copied().collect()
+        }
+    }
+
     pub fn get_effective_target_nids(&self) -> Vec<u32> {
         if !self.checked_nids.is_empty() {
             return self.checked_nids.iter().copied().collect();

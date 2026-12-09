@@ -68,7 +68,7 @@ window.addEventListener("load", () => {
         assert(T.text("bs-mailbox-storage-summary").includes("2 cloud mailbox(es)"), `Unexpected storage summary: ${T.text("bs-mailbox-storage-summary")}`);
 
         await openBackstage("officeaccount");
-        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.28") && T.text("bs-office-ver-line").includes("Rev 53"), 3000, "Version line");
+        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.29") && T.text("bs-office-ver-line").includes("Rev 54"), 3000, "Version line");
         const officeUsers = T.text("bs-office-users");
         assert(officeUsers.includes("alice.tester@outlook.com") && officeUsers.includes("alice.work@gmail.com"), "Missing signed-in users");
 
@@ -325,7 +325,7 @@ window.addEventListener("load", () => {
         await T.ribbon("help");
         $("rib-about").click();
         await waitFor(() => T.visible("about-modal"), 4000, "About modal open");
-        assert(T.text("about-version-line").includes("0.1.28"), "About modal missing v0.1.28");
+        assert(T.text("about-version-line").includes("0.1.29"), "About modal missing v0.1.29");
         $("btn-about-ok").click();
         await waitFor(() => T.hidden("about-modal"), 2000, "About closed");
 
@@ -389,7 +389,13 @@ window.addEventListener("load", () => {
         junkNode.click();
         await waitFor(() => T.rows().length === 2, 5000, "2 rows in Junk Email");
         await waitFor(() => T.visible("spam-infobar"), 5000, "Junk Cleaner infobar visible");
-        const del = await T.expectIpc("delete_messages", () => $("btn-spam-delete").click(), (a) => a.storeId === MS);
+        // Reading a flagged message unticks it (plain click = this row only),
+        // but the bar's buttons still act on every flagged message.
+        T.rows()[0].click();
+        await waitFor(() => !document.querySelector(".msg-row.checked-row"), 3000, "Plain click unticks the flagged rows");
+        assert(T.visible("spam-infobar") && /highlighted/.test(T.text("spam-infobar-text")),
+          `Infobar should explain highlighted rows (got "${T.text("spam-infobar-text")}")`);
+        const del =await T.expectIpc("delete_messages", () => $("btn-spam-delete").click(), (a) => a.storeId === MS);
         assert([1401, 1402].every((n) => (del.args.msgNids || []).includes(n)), `Infobar deleted ${JSON.stringify(del.args.msgNids)}`);
         await waitFor(() => T.rows().length === 0, 5000, () => `Junk rows removed after delete (still ${T.rows().length})`);
         await waitFor(() => T.hidden("spam-infobar"), 3000, "Infobar hidden after delete");
