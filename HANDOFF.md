@@ -1,7 +1,7 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-09  
-**Current Version:** `v0.1.27 (Rev 52)`  
+**Current Version:** `v0.1.28 (Rev 53)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
 **JS-to-Rust Migration Log:** [rustmigration.md](rustmigration.md)  
@@ -48,7 +48,7 @@ The Docker build runs:
 >
 > **PST engine checks** (run after any engine change; details in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing)): `cargo test -p openpst-rs`, `cargo test -p pstlab --features gui --bin pstlab -- --include-ignored`, `OO_TEST_PST=<copy> cargo test -p openoutlook-desktop real_pst -- --ignored`, ScanPST on a file written by the change (`crates/pstlab/scripts/run_scanpst.ps1`).
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `52`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `53`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -72,7 +72,7 @@ The Docker build runs:
 
 ---
 
-## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 52`)
+## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 53`)
 
 ### Foundation & Spike (`v0.1.0 – v0.1.1`, `Rev 1 – 3`)
 - Statically linked C `openpst` (replaced by `openpst-rs` in `v0.1.9`) + pure-Rust TLS + Tauri v2 multi-window desktop shell. The spike's platform findings now live in DESIGN_SPEC §10; `SPIKE_STATUS.md` was removed in `v0.1.16`.
@@ -428,6 +428,12 @@ The Docker build runs:
 - **Strict headless mock:** unmocked Tauri commands fail the run; added the 26 missing command mocks; boot-time and late async errors are reported; per-test progress streams to the runner (`-SuiteTimeoutSec`, default 120 s).
 - **Mock contract drift fixed** (`get_oauth_config_status`, `check_recipient_names`, `read_message`, `compute_neighbor_selection`).
 - **Suites rewritten** to open dialogs via ribbon/Backstage/keyboard, assert only on new IPC calls plus the visible outcome, with no fixed sleeps: **Layer 2 now `22/22` PASS** (Options Cancel/reopen, Reply All, `Ctrl+Q`/`Ctrl+U`, Flag, `Delete` + neighbour selection, Zoom out, `F9` = Send/Receive All, Select Names OK, send/delete close their windows, reminders empty state). See [TEST_GAP_ANALYSIS.md](TEST_GAP_ANALYSIS.md) for the remaining gaps.
+
+**Outlook Keyboard Map (`v0.1.28`, `Rev 53`, 2026-12-09):**
+- **Main window:** `Ctrl+Shift+R` Reply All (was a plain Reply), `Ctrl+F` Forward (search moved to `Ctrl+E` / `F3`), `Enter` / `Ctrl+O` open in window, `Ctrl+P` print, `F12` Save As .eml, `Ctrl+D` delete, `Shift+Delete` permanent delete after a confirmation, `Backspace` archive, `Insert` toggle flag, `Ctrl+Alt+J` junk / `Ctrl+Alt+Shift+J` not junk, `Ctrl+Shift+Y` Copy to Folder, `Ctrl+Shift+I` Inbox, `Ctrl+Y` go to folder, `Ctrl+Shift+E` new folder, `F2` rename folder, `Ctrl+=` / `Ctrl+-` / `Ctrl+0` reading-pane zoom, `Home` / `End`, `Shift+F9` sync the active account, `Ctrl+M` = `F9`, `Ctrl+1/2/3` Mail/Calendar/People, `Ctrl+Shift+M/A/Q/C` new message/appointment/meeting/contact, `Ctrl+Shift+B` People.
+- **Fix:** list keys (`Delete`, arrows, `Ctrl+R`, `Ctrl+Q`…) no longer act on the hidden mail selection while Calendar or People is shown.
+- **Popout reader:** `Ctrl+R`, `Ctrl+Shift+R`, `Ctrl+F`, `Delete` / `Ctrl+D`, `F12`, `Ctrl+P`. **Compose:** `Alt+S` send, `Ctrl+Shift+B` Select Names, `Ctrl+Shift+>` / `<` font size.
+- **Tests:** new `suite-shortcuts.js` (12 tests) presses each key and checks the IPC and visible result; reader and compose suites gained key tests. **Layer 2 now `36/36` PASS.**
 
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).

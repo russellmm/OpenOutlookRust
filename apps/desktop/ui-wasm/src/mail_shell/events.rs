@@ -16,6 +16,7 @@ use web_sys::{
 use crate::main_dialogs::{doc, get_el, input_val, set_input_val, set_text};
 use crate::mail_shell::actions::{
     archive_selected_messages, delete_messages_for_async, delete_selected_messages,
+    delete_selected_messages_permanently,
     execute_message_transfer, mark_current_sender, open_compose, open_read_only_pst,
     open_sample_pst, open_sample_pst_async, perform_junk_action,
     perform_not_junk_action, refresh_accounts_view_async,
@@ -39,9 +40,9 @@ use crate::mail_shell::state::{
     MountedStore, ShellCtx, UiStateDto,
 };
 use crate::mail_shell::tree::{
-    mark_folder_all_read, maybe_run_auto_spam_check, prompt_create_folder,
+    mark_folder_all_read, maybe_run_auto_spam_check, prompt_create_folder, prompt_rename_folder,
     refresh_stores_and_messages, refresh_stores_and_messages_async, render_folder_tree,
-    select_folder_async,
+    select_folder, select_folder_async,
 };
 use crate::tauri::{self, OpenDialogOptions, SaveDialogFilter};
 
@@ -595,7 +596,8 @@ pub fn wire_all_events(ctx: &ShellCtx) {
                 .disabled(!src_writable),
                 MenuItem::action("Copy to Folder…", move || {
                     open_move_copy_modal(&s2, &n2, true);
-                }),
+                })
+                .right("Ctrl+Shift+Y"),
             ];
             for store in stores {
                 if !store.writable {
@@ -1853,6 +1855,15 @@ pub fn wire_all_events(ctx: &ShellCtx) {
                 }
             }
 
+            if handle_outlook_shortcut(&c, &e) {
+                return;
+            }
+            // Everything below acts on the message list: never from Calendar or People
+            // (Delete there must not delete the mail message still selected underneath).
+            if c.borrow().active_main_view != "mail" {
+                return;
+            }
+
             let lower = key.to_ascii_lowercase();
             let ctrl = e.ctrl_key();
             let shift = e.shift_key();
@@ -1867,12 +1878,6 @@ pub fn wire_all_events(ctx: &ShellCtx) {
                         e.prevent_default();
                         open_move_copy_modal(&sid, &nids, false);
                     }
-                }
-            } else if ctrl && lower == "f" {
-                e.prevent_default();
-                if let Some(inp) = get_el::<HtmlInputElement>("search-input") {
-                    let _ = inp.focus();
-                    inp.select();
                 }
             } else if ctrl && lower == "n" {
                 e.prevent_default();
@@ -2063,6 +2068,372 @@ pub fn wire_all_events(ctx: &ShellCtx) {
         let _ = d.add_event_listener_with_callback("keydown", on_key.as_ref().unchecked_ref());
         on_key.forget();
     }
+}
+
+// ==================== OUTLOOK-STANDARD SHORTCUTS ====================
+
+/// Click a button by id (reuses the ribbon's own handler, so a shortcut and its button
+/// always do the same thing). Returns false when the element is missing.
+fn click_id(id: &str) -> bool {
+    match get_el::<web_sys::HtmlElement>(id) {
+        Some(el) => {
+            el.click();
+            true
+        }
+        None => false,
+    }
+}
+
+/// Folder lookup for Ctrl+Y "Go to Folder": exact (case-insensitive) name in the active
+/// store first, then any store; then a substring match in the same order.
+fn find_folder_for_goto(ctx: &ShellCtx, query: &str) -> Option<(String, u32, String)> {
+    let q = query.trim().to_ascii_lowercase();
+    if q.is_empty() {
+        return None;
+    }
+    let g = ctx.borrow();
+    let mut stores: Vec<&MountedStore> = g.mounted_stores.iter().collect();
+    if let Some(active) = g.active_store_id.as_deref() {
+        stores.sort_by_key(|s| s.store_id != active);
+    }
+    let flat_for = |s: &MountedStore| {
+        let mut flat = Vec::new();
+        flatten_folders(&s.folders, 0, &mut flat, &s.store_id, s.ipm_root);
+        flat
+    };
+    for exact in [true, false] {
+        for s in &stores {
+            if let Some(f) = flat_for(s).into_iter().find(|f| {
+                let n = f.name.to_ascii_lowercase();
+                if exact { n == q } else { n.contains(&q) }
+            }) {
+                return Some((s.store_id.clone(), f.nid, f.name));
+            }
+        }
+    }
+    None
+}
+
+/// Opens a compose window for the active message in `mode` (reply / reply_all / forward).
+fn compose_for_active(ctx: &ShellCtx, mode: &str) -> bool {
+    let (sid, nid) = {
+        let g = ctx.borrow();
+        (g.active_msg_store_id.clone(), g.active_msg_nid)
+    };
+    let Some(n) = nid else {
+        return false;
+    };
+    open_compose(
+        ctx,
+        OpenComposeOpts {
+            store_id: sid,
+            mode: Some(mode.to_string()),
+            source_nid: Some(n),
+            ..Default::default()
+        },
+    );
+    true
+}
+
+/// Outlook keyboard map for the main window. Returns true when the key was handled
+/// (the caller then skips the older shortcut chain). Message-level keys only act in Mail.
+fn handle_outlook_shortcut(c: &ShellCtx, e: &KeyboardEvent) -> bool {
+    let key = e.key();
+    let lower = key.to_ascii_lowercase();
+    let ctrl = e.ctrl_key() || e.meta_key();
+    let shift = e.shift_key();
+    let alt = e.alt_key();
+    let in_mail = c.borrow().active_main_view == "mail";
+    let has_msg = c.borrow().active_msg_nid.is_some();
+
+    // ---- Create anywhere / switch modules (any view) ----
+    if ctrl && shift && !alt {
+        match lower.as_str() {
+            "m" => {
+                e.prevent_default();
+                open_compose(c, OpenComposeOpts::default());
+                return true;
+            }
+            "a" | "q" => {
+                e.prevent_default();
+                switch_main_view(c, "calendar");
+                click_id(if lower == "a" { "rib-cal-new-appt" } else { "rib-cal-new-meeting" });
+                return true;
+            }
+            "c" => {
+                e.prevent_default();
+                switch_main_view(c, "people");
+                click_id("rib-ppl-new");
+                return true;
+            }
+            "b" => {
+                e.prevent_default();
+                switch_main_view(c, "people");
+                return true;
+            }
+            _ => {}
+        }
+    }
+    if ctrl && !shift && !alt {
+        let view = match key.as_str() {
+            "1" => Some("mail"),
+            "2" => Some("calendar"),
+            "3" => Some("people"),
+            _ => None,
+        };
+        if let Some(v) = view {
+            e.prevent_default();
+            switch_main_view(c, v);
+            return true;
+        }
+        if lower == "m" {
+            e.prevent_default();
+            trigger_account_sync(c, None);
+            return true;
+        }
+    }
+    if key == "F9" && !shift && !ctrl {
+        e.prevent_default();
+        trigger_account_sync(c, None);
+        return true;
+    }
+    if ctrl && !shift && !alt && lower == "n" {
+        e.prevent_default();
+        open_compose(c, OpenComposeOpts::default());
+        return true;
+    }
+    if key == "F9" && shift {
+        // Shift+F9: Send/Receive only the account behind the active mailbox.
+        e.prevent_default();
+        let acct = {
+            let g = c.borrow();
+            g.active_store_id
+                .as_deref()
+                .and_then(|sid| g.get_store_by_id(sid))
+                .and_then(|s| s.account_id.clone())
+        };
+        match acct {
+            Some(a) => trigger_account_sync(c, Some(a)),
+            None => set_status("The active mailbox is not a connected account; nothing to sync."),
+        }
+        return true;
+    }
+
+    if !in_mail {
+        return false;
+    }
+
+    // ---- Search: Ctrl+E / F3 (Ctrl+F is Forward, as in Outlook) ----
+    if (ctrl && !shift && lower == "e") || (key == "F3" && !ctrl) {
+        e.prevent_default();
+        if let Some(inp) = get_el::<HtmlInputElement>("search-input") {
+            let _ = inp.focus();
+            inp.select();
+        }
+        return true;
+    }
+
+    // ---- Respond ----
+    if ctrl && !alt && lower == "r" && shift {
+        if compose_for_active(c, "reply_all") {
+            e.prevent_default();
+        }
+        return true;
+    }
+    if ctrl && !alt && !shift && lower == "f" {
+        e.prevent_default();
+        compose_for_active(c, "forward");
+        return true;
+    }
+
+    // ---- Open / print / save ----
+    if (key == "Enter" && !ctrl && !alt) || (ctrl && !shift && !alt && lower == "o") {
+        // Enter on a focused button/link activates that control, not the message.
+        let on_control = e
+            .target()
+            .and_then(|t| t.dyn_into::<Element>().ok())
+            .map(|el| matches!(el.tag_name().to_ascii_uppercase().as_str(), "BUTTON" | "A"))
+            .unwrap_or(false);
+        if key == "Enter" && on_control {
+            return false;
+        }
+        let (sid, nid) = {
+            let g = c.borrow();
+            (g.active_msg_store_id.clone(), g.active_msg_nid)
+        };
+        if nid.is_some() {
+            e.prevent_default();
+            open_message_popout(c, sid, nid);
+            return true;
+        }
+        return false;
+    }
+    if ctrl && !shift && !alt && lower == "p" {
+        e.prevent_default();
+        if has_msg {
+            if let Some(w) = web_sys::window() {
+                let _ = w.print();
+            }
+        }
+        return true;
+    }
+    if key == "F12" {
+        e.prevent_default();
+        click_id("rib-export-eml");
+        return true;
+    }
+
+    // ---- Delete / archive / flag / junk / copy ----
+    if key == "Delete" && shift && !ctrl {
+        e.prevent_default();
+        delete_selected_messages_permanently(c);
+        return true;
+    }
+    if ctrl && !shift && !alt && lower == "d" {
+        e.prevent_default();
+        delete_selected_messages(c);
+        return true;
+    }
+    if key == "Backspace" && !ctrl && !shift && !alt {
+        e.prevent_default();
+        archive_selected_messages(c);
+        return true;
+    }
+    if key == "Insert" && !ctrl && !shift {
+        e.prevent_default();
+        let flagged = {
+            let g = c.borrow();
+            g.active_msg_nid
+                .and_then(|n| g.active_messages.iter().find(|r| r.nid == n))
+                .map(|r| r.flag_status == 2)
+                .unwrap_or(false)
+        };
+        set_flag_selected(c, if flagged { 0 } else { 2 });
+        return true;
+    }
+    if ctrl && alt && lower == "j" {
+        e.prevent_default();
+        let (sid, nids) = {
+            let g = c.borrow();
+            (g.get_effective_target_store_id(), g.get_effective_target_nids())
+        };
+        if let Some(s) = sid {
+            if !nids.is_empty() {
+                if shift {
+                    perform_not_junk_action(c, s, nids);
+                } else {
+                    perform_junk_action(c, s, nids, "block_sender", false);
+                }
+            }
+        }
+        return true;
+    }
+    if ctrl && shift && !alt && lower == "y" {
+        e.prevent_default();
+        let (nids, sid) = {
+            let g = c.borrow();
+            (g.get_effective_target_nids(), g.get_effective_target_store_id())
+        };
+        if let Some(s) = sid {
+            if !nids.is_empty() {
+                open_move_copy_modal(&s, &nids, true);
+            }
+        }
+        return true;
+    }
+
+    // ---- Folders ----
+    if ctrl && shift && !alt && lower == "i" {
+        e.prevent_default();
+        let target = {
+            let g = c.borrow();
+            g.active_store_id.as_deref().and_then(|sid| {
+                g.get_store_by_id(sid)
+                    .and_then(|s| find_folder_in_store(s, "inbox"))
+                    .map(|f| (sid.to_string(), f.nid, f.name))
+            })
+        };
+        if let Some((sid, nid, name)) = target {
+            select_folder(c, sid, nid, name);
+        }
+        return true;
+    }
+    if ctrl && !shift && !alt && lower == "y" {
+        e.prevent_default();
+        if let Some(q) = tauri::prompt_dialog("Go to folder (name):", "") {
+            match find_folder_for_goto(c, &q) {
+                Some((sid, nid, name)) => select_folder(c, sid, nid, name),
+                None => set_status(&format!("No folder named \"{}\".", q.trim())),
+            }
+        }
+        return true;
+    }
+    if ctrl && shift && !alt && lower == "e" {
+        e.prevent_default();
+        click_id("rib-new-folder");
+        return true;
+    }
+    if key == "F2" && !ctrl && !shift {
+        e.prevent_default();
+        let target = {
+            let g = c.borrow();
+            match (g.active_store_id.clone(), g.active_folder_nid) {
+                (Some(s), Some(n)) => Some((s, n, g.active_folder_name.clone())),
+                _ => None,
+            }
+        };
+        if let Some((s, n, name)) = target {
+            prompt_rename_folder(c, s, n, name);
+        }
+        return true;
+    }
+
+    // ---- Reading-pane zoom ----
+    if ctrl && !alt && matches!(key.as_str(), "=" | "+" | "-" | "_" | "0") {
+        e.prevent_default();
+        let cur = c.borrow().reader_zoom as f64;
+        let next = match key.as_str() {
+            "=" | "+" => cur + 10.0,
+            "-" | "_" => cur - 10.0,
+            _ => 100.0,
+        };
+        apply_reader_zoom(c, next, true);
+        return true;
+    }
+
+    // ---- First / last message ----
+    if (key == "Home" || key == "End") && !ctrl && !shift {
+        let ordered = get_visible_ordered_row_nids();
+        let target = if key == "Home" { ordered.first() } else { ordered.last() };
+        let Some(&nid) = target else {
+            return false;
+        };
+        e.prevent_default();
+        let sid = {
+            let g = c.borrow();
+            g.active_messages
+                .iter()
+                .find(|r| r.nid == nid)
+                .map(|r| r.resolved_store_id.clone())
+                .filter(|s| !s.is_empty())
+                .or_else(|| g.active_store_id.clone())
+        };
+        {
+            let mut g = c.borrow_mut();
+            g.checked_nids.clear();
+            g.selection_anchor_nid = Some(nid);
+        }
+        sync_selection_visuals(c);
+        open_message(c, sid, nid, false);
+        if let Some(list) = get_el::<Element>("message-list") {
+            if let Ok(Some(row)) = list.query_selector(&format!(".msg-row[data-msg-nid=\"{nid}\"]")) {
+                row.scroll_into_view();
+            }
+        }
+        return true;
+    }
+
+    false
 }
 
 // ==================== TAURI BACKEND EVENT LISTENERS ====================

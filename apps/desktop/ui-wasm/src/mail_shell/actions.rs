@@ -398,6 +398,16 @@ pub fn execute_message_transfer(
 }
 
 pub async fn delete_messages_for_async(ctx: &ShellCtx, sid: String, nids: Vec<u32>) {
+    delete_messages_with_mode_async(ctx, sid, nids, false).await;
+}
+
+/// `permanent = true` purges the messages (Shift+Delete) instead of moving them to Deleted Items.
+pub async fn delete_messages_with_mode_async(
+    ctx: &ShellCtx,
+    sid: String,
+    nids: Vec<u32>,
+    permanent: bool,
+) {
     if nids.is_empty() || sid.is_empty() {
         return;
     }
@@ -416,7 +426,7 @@ pub async fn delete_messages_for_async(ctx: &ShellCtx, sid: String, nids: Vec<u3
         &DeleteArgs {
             store_id: sid,
             msg_nids: nids.clone(),
-            permanent: false,
+            permanent,
         },
     )
     .await
@@ -468,6 +478,28 @@ pub fn delete_selected_messages(ctx: &ShellCtx) {
     spawn_local(async move {
         for (sid, nids) in by_store {
             delete_messages_for_async(&c, sid, nids).await;
+        }
+    });
+}
+
+/// Shift+Delete: permanently delete the selection after an explicit confirmation.
+pub fn delete_selected_messages_permanently(ctx: &ShellCtx) {
+    let by_store = ctx.borrow().get_effective_targets_by_store();
+    let count: usize = by_store.values().map(|n| n.len()).sum();
+    if count == 0 {
+        return;
+    }
+    let prompt = format!(
+        "Permanently delete {count} message(s)? They will not go to Deleted Items and cannot be recovered."
+    );
+    if !tauri::confirm_dialog(&prompt) {
+        set_status("Permanent delete cancelled.");
+        return;
+    }
+    let c = Rc::clone(ctx);
+    spawn_local(async move {
+        for (sid, nids) in by_store {
+            delete_messages_with_mode_async(&c, sid, nids, true).await;
         }
     });
 }

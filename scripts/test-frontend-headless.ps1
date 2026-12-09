@@ -44,9 +44,10 @@ $suiteMap = @{
   "compose-forward" = @{ path = "/compose.html?mode=forward&store=acct:acct-ms-1&source=1001"; suite = "suite-compose-forward.js" }
   "reader"          = @{ path = "/reader.html?store=acct:acct-ms-1&nid=1001"; suite = "suite-reader.js" }
   "reminders"       = @{ path = "/reminders.html"; suite = "suite-reminders.js" }
+  "shortcuts"       = @{ path = "/index.html"; suite = "suite-shortcuts.js" }
 }
 
-$selectedKeys = if ($Only) { @($Only) } else { @("main", "compose", "compose-forward", "reader", "reminders") }
+$selectedKeys = if ($Only) { @($Only) } else { @("main", "shortcuts", "compose", "compose-forward", "reader", "reminders") }
 
 # Find a free loopback TCP port
 $probe = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)

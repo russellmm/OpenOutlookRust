@@ -23,6 +23,17 @@ window.addEventListener("load", () => {
       },
     ],
     [
+      "Keyboard: Ctrl+R, Ctrl+Shift+R, Ctrl+F respond; F12 saves .eml; Ctrl+P prints",
+      async () => {
+        await T.expectIpc("open_compose_window", () => T.key("r", { ctrlKey: true }), (a) => a.mode === "reply" && isThisMsg(a));
+        await T.expectIpc("open_compose_window", () => T.key("R", { ctrlKey: true, shiftKey: true }), (a) => a.mode === "reply_all" && isThisMsg(a));
+        await T.expectIpc("open_compose_window", () => T.key("f", { ctrlKey: true }), (a) => a.mode === "forward" && isThisMsg(a));
+        await T.expectIpc("export_message_eml", () => T.key("F12"), isThisMsg);
+        await T.expectIpc("__window_print__", () => T.key("p", { ctrlKey: true }));
+        assert(T.count("delete_messages") === 0 && T.count("close_compose_window") === 0, "Keys above must not delete or close");
+      },
+    ],
+    [
       "Actions target this message: Download Pictures, Reply, Reply All, Forward, Export EML; Delete closes window",
       async () => {
         await T.expectIpc("read_message", () => $("r-load-ext").click(), (a) => a.loadExternal === true && isThisMsg(a));

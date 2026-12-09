@@ -178,8 +178,40 @@ fn ReaderApp() -> impl IntoView {
     if let Some(doc) = web_sys::window().and_then(|w| w.document()) {
         let on_keydown = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(
             move |ev: web_sys::KeyboardEvent| {
-                if ev.key() == "Escape" {
+                let key = ev.key();
+                let lower = key.to_ascii_lowercase();
+                let ctrl = ev.ctrl_key() || ev.meta_key();
+                let shift = ev.shift_key();
+                // Each shortcut clicks the matching ribbon button so both paths stay identical.
+                let target = if key == "Escape" {
                     tauri::close_window_graceful();
+                    return;
+                } else if ctrl && lower == "r" {
+                    Some(if shift { "r-reply-all" } else { "r-reply" })
+                } else if ctrl && !shift && lower == "f" {
+                    Some("r-forward")
+                } else if (key == "Delete" && !shift) || (ctrl && !shift && lower == "d") {
+                    Some("r-delete")
+                } else if key == "F12" {
+                    Some("r-export-eml")
+                } else if ctrl && !shift && lower == "p" {
+                    ev.prevent_default();
+                    if let Some(w) = web_sys::window() {
+                        let _ = w.print();
+                    }
+                    return;
+                } else {
+                    None
+                };
+                if let Some(id) = target {
+                    ev.prevent_default();
+                    if let Some(el) = web_sys::window()
+                        .and_then(|w| w.document())
+                        .and_then(|d| d.get_element_by_id(id))
+                        .and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok())
+                    {
+                        el.click();
+                    }
                 }
             },
         );
@@ -440,15 +472,15 @@ fn ReaderApp() -> impl IntoView {
                 <div class="ribbon-panel">
                     <div class="ribbon-group">
                         <div class="ribbon-group-body">
-                            <button id="r-reply" class="rib-lg" type="button" title="Reply" on:click=move |_| open_compose_mode("reply")>
+                            <button id="r-reply" class="rib-lg" type="button" title="Reply (Ctrl+R)" on:click=move |_| open_compose_mode("reply")>
                                 <svg class="ic ic-lg ic-purple" viewBox="0 0 24 24"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>
                                 <span>"Reply"</span>
                             </button>
-                            <button id="r-reply-all" class="rib-lg" type="button" title="Reply All" on:click=move |_| open_compose_mode("reply_all")>
+                            <button id="r-reply-all" class="rib-lg" type="button" title="Reply All (Ctrl+Shift+R)" on:click=move |_| open_compose_mode("reply_all")>
                                 <svg class="ic ic-lg ic-purple" viewBox="0 0 24 24"><polyline points="7 17 2 12 7 7"/><polyline points="13 17 8 12 13 7"/><path d="M22 18v-2a4 4 0 0 0-4-4H8"/></svg>
                                 <span>"Reply All"</span>
                             </button>
-                            <button id="r-forward" class="rib-lg" type="button" title="Forward" on:click=move |_| open_compose_mode("forward")>
+                            <button id="r-forward" class="rib-lg" type="button" title="Forward (Ctrl+F)" on:click=move |_| open_compose_mode("forward")>
                                 <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><polyline points="15 17 20 12 15 7"/><path d="M4 18v-2a4 4 0 0 1 4-4h12"/></svg>
                                 <span>"Forward"</span>
                             </button>
@@ -458,11 +490,11 @@ fn ReaderApp() -> impl IntoView {
 
                     <div class="ribbon-group">
                         <div class="ribbon-group-body">
-                            <button id="r-delete" class="rib-lg" type="button" title="Delete message" on:click=on_delete>
+                            <button id="r-delete" class="rib-lg" type="button" title="Delete message (Delete)" on:click=on_delete>
                                 <svg class="ic ic-lg ic-red" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
                                 <span>"Delete"</span>
                             </button>
-                            <button id="r-export-eml" class="rib-lg" type="button" title="Export message as .eml" on:click=on_export_eml>
+                            <button id="r-export-eml" class="rib-lg" type="button" title="Export message as .eml (F12)" on:click=on_export_eml>
                                 <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                                 <span>"Export"<br/>"EML"</span>
                             </button>

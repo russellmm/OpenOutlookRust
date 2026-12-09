@@ -2522,8 +2522,39 @@ fn ComposeController() -> impl IntoView {
         let dr = destroy_resizer.clone();
         let sv = save_draft_action.clone();
         let sn = send_action.clone();
+        let sn_alt = send_action.clone();
+        let ap_kd = apply_pt.clone();
         let cb_kd = Closure::<dyn FnMut(KeyboardEvent)>::new(move |e: KeyboardEvent| {
             let key = e.key();
+            let no_modal = is_hidden("select-names-modal")
+                && is_hidden("check-names-modal")
+                && is_hidden("insert-table-modal");
+            // Alt+S: Send (Outlook). Works from any field, like the Send button.
+            if e.alt_key() && !e.ctrl_key() && key.eq_ignore_ascii_case("s") && no_modal {
+                e.prevent_default();
+                sn_alt();
+                return;
+            }
+            if (e.ctrl_key() || e.meta_key()) && e.shift_key() {
+                // Ctrl+Shift+B: Address Book (Select Names) for To.
+                if key.eq_ignore_ascii_case("b") {
+                    e.prevent_default();
+                    if let Some(el) = get_el::<HtmlElement>("btn-pick-to") {
+                        el.click();
+                    }
+                    return;
+                }
+                // Ctrl+Shift+> / Ctrl+Shift+<: grow / shrink font to the next standard size.
+                if matches!(key.as_str(), ">" | "<" | "." | ",") {
+                    e.prevent_default();
+                    let step: i32 = if matches!(key.as_str(), ">" | ".") { 1 } else { -1 };
+                    let cur = select_val("fmt-size").parse::<u32>().unwrap_or(11);
+                    let idx = FONT_SIZES.iter().position(|&n| n >= cur).unwrap_or(3) as i32;
+                    let next = FONT_SIZES[(idx + step).clamp(0, (FONT_SIZES.len() - 1) as i32) as usize];
+                    ap_kd(next);
+                    return;
+                }
+            }
             if key == "Escape" {
                 dr();
                 if suggest.get_untracked().is_some() {

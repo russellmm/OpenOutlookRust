@@ -174,7 +174,14 @@ There are also a few misleading or no-op checks:
 - **New coverage:** Options Cancel/reopen persistence, Reply All, Ctrl+Q/Ctrl+U, Flag, the Delete key + neighbour selection, Zoom out, F9 = Send/Receive All, Select Names OK, send closes the compose window, reader Delete closes the window, the reminders empty state.
 - **App bug found and fixed:** `mail_shell/events.rs::open_move_copy_modal` passed a JS `Map` (from `serde_wasm_bindgen::to_value` on a `json!` value), so **Ctrl+Shift+V and ribbon Move > Move to Other Folder / Copy to Folder silently did nothing**. It now uses `tauri::to_json_js`.
 - **Mock contract drifts fixed:** `get_oauth_config_status` (wrong shape), `check_recipient_names` (flat vs. nested `CheckAllNamesDto`; this made the harness send mail with an empty To), `read_message` (showed another message's content), `compute_neighbor_selection` (always `null`; now a port of the domain algorithm). These drifts show why step 3 (contract replay against the real commands) matters.
-- **Still on the IPC-only path:** the Copy modal is still opened through `openMoveCopyModal` (no copy shortcut). Calendar save is checked by arguments only, because the mock's `compute_calendar_view` doesn't render saved events.
+- **Still on the IPC-only path:** the Copy step in `suite-main.js` still opens the modal through `openMoveCopyModal`; `suite-shortcuts.js` now opens it with `Ctrl+Shift+Y`. Calendar save is checked by arguments only, because the mock's `compute_calendar_view` doesn't render saved events.
+
+## 5b. Progress (2026-12-09): keyboard map
+
+- **Outlook keyboard map added** (v0.1.28 / Rev 53) and tested key by key in the new `suite-shortcuts.js` (12 tests), plus key tests in the reader and compose suites. Layer 2: 36/36.
+- **App bugs found and fixed:** `Ctrl+Shift+R` did a plain Reply; list keys (`Delete`, arrows, `Ctrl+R`…) acted on the hidden mail selection while Calendar or People was shown.
+- **Open finding (not changed):** after a Junk folder scan, the flagged messages stay checked when you click another message, so any action (ribbon or key: Not Junk, Delete, Move) also applies to those flagged messages. Example: clicking a legitimate message in Junk Email and choosing Not Junk also moved the two flagged spam messages to the Inbox. This comes from `list.rs` plain-click keeping `spam_hit_nids` checked, together with `get_effective_target_nids` preferring the checked set.
+- Keys are still synthetic `KeyboardEvent`s dispatched on `document` (step 5 below, real CDP input, is still open).
 
 ## 6. Suggested order of work
 

@@ -8,7 +8,7 @@
 
 ---
 
-## Highlights (`v0.1.27 / Rev 52`)
+## Highlights (`v0.1.28 / Rev 53`)
 
 ### Mail, Tray/Dock Notifications & Multi-Store Management
 - **Microsoft 365 / Outlook.com / Hotmail (Graph API)** and **Google Gmail (REST API)** offline mirrors (`<email>.pst` + SQLite WAL `.sync`) that replicate the online mailbox within a chosen window (**Mail to keep offline**: 1–24 months or All, default 12; Graph delta per folder, Gmail history with one copy per label like Outlook), mounted simultaneously alongside read-only-by-default `.pst`/`.ost` archives (with opt-in editing for Unicode-512 `.pst` files).
@@ -17,6 +17,20 @@
 - **Linux Multi-GPU WebKitGTK Binding:** Slot-independent GPU selector under **File → Options → Advanced → Display & GPU Rendering** (`Automatic — Default display GPU`, per-GPU `pci:vvvv:dddd` / `uuid:GPU-...`, or `System default`) with automatic fallback to the active display GPU and multi-GPU NVIDIA / XWayland safe rendering (`WEBKIT_DISABLE_DMABUF_RENDERER=1` + `GDK_BACKEND=x11`) so headless compute/LLM GPUs remain at `0 MiB`.
 - **Cross-Store Move / Copy & Drag-and-Drop:** Outlook-style Move/Copy Items modal (`Ctrl+Shift+V` with live `New…` folder creation), right-drag **Move Here / Copy Here**, lossless PST↔PST & cross-cloud RFC 2822 MIME transfers, and child folder drag-to-reorder.
 - **Fast Background Sync:** 4-second detached outbox push (`$batch` of 20 with Graph move ID rebinding), 32-second lightweight Inbox poll, post-send Sent/Inbox refresh, and configurable full sync interval.
+
+### Keyboard Shortcuts (classic Outlook)
+| Area | Keys |
+|---|---|
+| Respond | `Ctrl+R` Reply · `Ctrl+Shift+R` Reply All · `Ctrl+F` Forward · `Ctrl+N` / `Ctrl+Shift+M` New message |
+| Open / save | `Enter` or `Ctrl+O` open in window · `Ctrl+P` print · `F12` Save As .eml |
+| Triage | `Delete` / `Ctrl+D` delete · `Shift+Delete` permanent delete (asks first) · `Backspace` archive · `Insert` flag on/off · `Ctrl+Q` / `Ctrl+U` read/unread · `Ctrl+Alt+J` junk · `Ctrl+Alt+Shift+J` not junk |
+| File | `Ctrl+Shift+V` move to folder · `Ctrl+Shift+Y` copy to folder |
+| Navigate | `Ctrl+E` / `F3` search · `Ctrl+Y` go to folder · `Ctrl+Shift+I` Inbox · `Home` / `End` · `↑` / `↓` (+`Shift` to extend) · `Ctrl+A` · `Space` page through |
+| Folders & view | `Ctrl+Shift+E` new folder · `F2` rename folder · `Ctrl+=` / `Ctrl+-` / `Ctrl+0` reading-pane zoom |
+| Send / Receive | `F9` / `Ctrl+M` all accounts · `Shift+F9` active account |
+| Modules | `Ctrl+1` Mail · `Ctrl+2` Calendar · `Ctrl+3` People · `Ctrl+Shift+B` address book · `Ctrl+Shift+A` appointment · `Ctrl+Shift+Q` meeting · `Ctrl+Shift+C` contact |
+| Popout reader | `Ctrl+R` · `Ctrl+Shift+R` · `Ctrl+F` · `Delete` · `F12` · `Ctrl+P` · `Esc` closes |
+| Compose | `Alt+S` / `Ctrl+Enter` send · `Ctrl+S` save draft · `Ctrl+K` check names · `Ctrl+Shift+B` Select Names · `Ctrl+Shift+>` / `<` font size |
 
 ### Security, Privacy & Junk Cleaner
 - **Instant Sandboxed HTML Reading Pane:** script-free `<iframe sandbox="allow-same-origin" referrerpolicy="no-referrer">` with strict CSP, single-pass progressive sanitization (`sanitize_email_html_progressive`), asynchronous `oo-img` URI scheme streaming approved remote images per-image without blocking email text, shared HTTP/2 + TLS keep-alive `PublicOnlyDnsResolver` SSRF proxy with 64 MB LRU cache, epoch-invalidated rendered-message cache, links opened by the app, phishing warning for hidden or mismatched link destinations, tracking-pixel & CSS-beacon stripping, and dark-mode email CSS neutralization (`color-scheme: light only`).

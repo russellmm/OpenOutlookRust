@@ -572,10 +572,10 @@
     switch (cmd) {
       case "get_env_info":
         return {
-          app_version: "0.1.27",
-          build_revision: 52,
+          app_version: "0.1.28",
+          build_revision: 53,
           build_timestamp: "2026-12-09 01:45 UTC",
-          openpst_version: "0.1.27",
+          openpst_version: "0.1.28",
           os: "windows",
           arch: "x86_64",
           xdg_session_type: "win32",
