@@ -374,7 +374,8 @@
         cc: "",
         received_iso: "2026-12-08T18:15:00Z",
         formatted_date: "Tue 12/8/2026 6:15 PM",
-        safe_html: "<!doctype html><html><body><p>Welcome to Rust 1.90!</p></body></html>",
+        // Same CSP head the backend's oo-html sanitizer emits.
+        safe_html: "<!doctype html><html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src http://oo-img.localhost; style-src 'unsafe-inline'; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; script-src 'none'\"></head><body><p>Welcome to Rust 1.90!</p><p><a id=\"rel-notes\" style=\"display:inline-block;padding:13px 35px\" href=\"https://blog.rust-lang.org/releases/1.90\"><span>Read the notes</span></a> or <a id=\"mail-team\" href=\"mailto:news@rust-lang.org\">mail us</a></p></body></html>",
         html_body: "<!doctype html><html><body><p>Welcome to Rust 1.90!</p></body></html>",
         plain_text: "Welcome to Rust 1.90!",
         text_body: "Welcome to Rust 1.90!",
@@ -593,12 +594,12 @@
         // Exactly what the Windows backend sends (commands/settings.rs): the
         // revision is a string and the Linux-only fields are null.
         return {
-          app_version: "0.1.33",
-          build_revision: "58",
+          app_version: "0.1.34",
+          build_revision: "59",
           build_timestamp: "2026-12-09 01:45 UTC",
           os: "windows",
           arch: "x86_64",
-          openpst_version: "0.1.33",
+          openpst_version: "0.1.34",
           image_scheme_origin: "http://oo-img.localhost",
           xdg_session_type: null,
           wayland_display: null,

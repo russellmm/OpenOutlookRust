@@ -1,7 +1,7 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-09  
-**Current Version:** `v0.1.33 (Rev 58)`  
+**Current Version:** `v0.1.34 (Rev 59)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
 **JS-to-Rust Migration Log:** [rustmigration.md](rustmigration.md)  
@@ -464,6 +464,11 @@ The Docker build runs:
 **Arrow-key list scrolling (`v0.1.33`, `Rev 58`, 2026-12-09):**
 - **Fix:** moving through the message list with `↑` / `↓` (and `Home` / `End`) put the selected message at the top of the list on every key press, so the newest mail scrolled out of sight. Both call sites in `mail_shell/events.rs` used `Element::scroll_into_view()`, which aligns to the top. The new `mail_shell/state.rs::scroll_row_into_view` uses `block: "nearest"`: no scroll while the row is visible, and only as far as needed when it is not, as in Outlook.
 - **Tests:** a new `suite-shortcuts.js` test shrinks the list to two rows, presses `↓` twice, and checks the list does not scroll for the visible row and leaves the third row at the bottom. Layer 2: `40/40`.
+
+**Reading-pane links (`v0.1.34`, `Rev 59`, 2026-12-09):**
+- **Fix:** clicking a link in an email did nothing, in the reading pane and the popout reader. Broken since `v0.1.26` (Rev 51), the move of the mail shell to Rust. `tauri.rs::wire_email_frame_links_dyn` found the clicked `<a>` with `target.dyn_ref::<Node>()` / `dyn_ref::<Element>()`; wasm-bindgen's `dyn_ref` is an `instanceof` test against the main window's classes, and nodes of the sandboxed iframe's document belong to the iframe's own window, so it was always false and the click was dropped. Now cast with `unchecked_ref` and checked with `node_type()` (the same fix for the link tooltips, which were never set either).
+- **Why the tests missed it:** no test clicked a link. The mock answered `open_external_url` but no mock message had a link. Now the Rust 1.90 mock message has an `https:` link with nested text and a `mailto:` link under the backend's real CSP head, and `suite-main.js` clicks both. Layer 2: `41/41`.
+- Checked with the user's own mailbox (read-only copy): the sanitizer keeps all 8 links of the reported message, so the sanitizer was not the cause. One unrelated message ("Taj Arrives…") keeps only 1 of 23 links; not yet looked into.
 
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).

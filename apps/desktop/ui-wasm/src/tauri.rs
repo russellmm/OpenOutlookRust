@@ -391,7 +391,9 @@ pub fn wire_email_frame_links_dyn(
         };
         if let Ok(nodes) = doc.query_selector_all("a[href]") {
             for i in 0..nodes.length() {
-                if let Some(el) = nodes.item(i).and_then(|n| n.dyn_into::<Element>().ok()) {
+                // `dyn_into` is an `instanceof` test against this window's `Element`, which is
+                // always false for nodes of the iframe's document, so cast unchecked.
+                if let Some(el) = nodes.item(i).map(|n| n.unchecked_into::<Element>()) {
                     if el.get_attribute("title").unwrap_or_default().is_empty() {
                         let url = el.get_attribute("href").unwrap_or_default();
                         let tip = if url.to_ascii_lowercase().starts_with("mailto:") {
@@ -409,16 +411,17 @@ pub fn wire_email_frame_links_dyn(
             let Some(target) = ev.target() else {
                 return;
             };
-            // Nodes inside the iframe belong to its own window; use Node::node_type rather than instanceof.
-            let anchor = target.dyn_ref::<Node>().and_then(|n| {
-                if n.node_type() == Node::ELEMENT_NODE {
-                    n.dyn_ref::<Element>()
-                        .and_then(|e| e.closest("a[href]").ok().flatten())
-                } else {
-                    n.parent_element()
-                        .and_then(|p| p.closest("a[href]").ok().flatten())
-                }
-            });
+            // Nodes inside the iframe belong to its own window, so `dyn_ref` (an `instanceof`
+            // test against this window's `Node` / `Element`) is always false for them. Every
+            // target of a click on the frame's document is a Node: cast unchecked and use
+            // `node_type` instead.
+            let n = target.unchecked_ref::<Node>();
+            let anchor = if n.node_type() == Node::ELEMENT_NODE {
+                n.unchecked_ref::<Element>().closest("a[href]").ok().flatten()
+            } else {
+                n.parent_element()
+                    .and_then(|p| p.closest("a[href]").ok().flatten())
+            };
             let Some(a) = anchor else {
                 return;
             };

@@ -4,7 +4,7 @@ This document tracks the systematic migration of business logic, state managemen
 
 ---
 
-## Frontend Inventory & Progress (v0.1.33 / Rev 58 — MIGRATION COMPLETE!)
+## Frontend Inventory & Progress (v0.1.34 / Rev 59 — MIGRATION COMPLETE!)
 
 | File | Baseline Lines (KB) | Current Lines (KB) | Delta | Status |
 |---|---:|---:|---:|---|
@@ -170,5 +170,5 @@ Prior migration completed before this plan:
 - **2026-12-09 — Phase 4.4B Core 3-Pane Mail Shell Migrated to `oo-ui-wasm` (`v0.1.26 / Rev 51` — JS → Rust Migration Complete!):**
   - Migrated the entire remaining Core 3-Pane Mail Shell (`main.js`, 4,076 lines) and iframe link bridge (`email-links.js`, 46 lines) into `apps/desktop/ui-wasm/src/mail_shell/{mod,state,drag,tree,list,reader,actions,events}.rs` and `tauri::wire_email_frame_links_dyn`, and deleted both `main.js` and `email-links.js`.
   - Cumulative handwritten JS across all 4 windows reduced from **`10,686` lines (`401.2 KB`) → `13` lines (`491 bytes`)** (**`-10,673` lines / `-99.9%`** — only the 4 `wasm/boot-*.js` ES module loaders remain).
-  - Expanded headless Microsoft Edge E2E suite (`scripts/test-frontend-headless.ps1`) to **18/18 PASS** across 5 suites (0 console/WASM errors) and added full-stack Rust daily-driver integration suite (`apps/desktop/src-tauri/tests/daily_driver_e2e.rs`, **6/6 PASS** in 0.32s with real PST creation/folder CRUD/cross-store Move & Copy/`opst_check`+`opst_verify` and live loopback Mock Graph & Gmail HTTP servers), unified under `scripts/test-daily-driver.ps1` (since `v0.1.33` Layer 2 is **40/40** across 6 suites, adding the strict mock, `suite-shortcuts.js`, the column tests, the Field Chooser test, the Add Junk Keyword test and the arrow-key scroll test). Caught and fixed a `leptos::task::spawn_local` executor startup-ordering bug (`wasm_bindgen_futures::spawn_local` in `mail_shell/*`) and an instant Backstage Info header sync polish.
+  - Expanded headless Microsoft Edge E2E suite (`scripts/test-frontend-headless.ps1`) to **18/18 PASS** across 5 suites (0 console/WASM errors) and added full-stack Rust daily-driver integration suite (`apps/desktop/src-tauri/tests/daily_driver_e2e.rs`, **6/6 PASS** in 0.32s with real PST creation/folder CRUD/cross-store Move & Copy/`opst_check`+`opst_verify` and live loopback Mock Graph & Gmail HTTP servers), unified under `scripts/test-daily-driver.ps1` (since `v0.1.34` Layer 2 is **41/41** across 6 suites, adding the strict mock, `suite-shortcuts.js`, the column tests, the Field Chooser test, the Add Junk Keyword test, the arrow-key scroll test and the reading-pane link test). Caught and fixed a `leptos::task::spawn_local` executor startup-ordering bug (`wasm_bindgen_futures::spawn_local` in `mail_shell/*`) and an instant Backstage Info header sync polish.
   - Verified `cargo clippy --target wasm32-unknown-unknown -- -D warnings` (0 warnings), `cargo clippy --workspace --all-targets -- -D warnings` (0 warnings across all 11 crates), and built/mirrored `openoutlook-desktop.exe` (`25,144,832` bytes, **+84 KB** net delta for the entire Mail Shell) to `C:\my_programs\OpenOutlookRust\openoutlook-desktop.exe`.

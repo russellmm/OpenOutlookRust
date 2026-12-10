@@ -68,7 +68,7 @@ window.addEventListener("load", () => {
         assert(T.text("bs-mailbox-storage-summary").includes("2 cloud mailbox(es)"), `Unexpected storage summary: ${T.text("bs-mailbox-storage-summary")}`);
 
         await openBackstage("officeaccount");
-        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.33") && T.text("bs-office-ver-line").includes("Rev 58"), 3000, "Version line");
+        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.34") && T.text("bs-office-ver-line").includes("Rev 59"), 3000, "Version line");
         const officeUsers = T.text("bs-office-users");
         assert(officeUsers.includes("alice.tester@outlook.com") && officeUsers.includes("alice.work@gmail.com"), "Missing signed-in users");
 
@@ -334,10 +334,10 @@ window.addEventListener("load", () => {
         await T.ribbon("help");
         $("rib-about").click();
         await waitFor(() => T.visible("about-modal"), 4000, "About modal open");
-        assert(T.text("about-version-line") === "Version 0.1.33 (Rev 58)", `About header "${T.text("about-version-line")}"`);
+        assert(T.text("about-version-line") === "Version 0.1.34 (Rev 59)", `About header "${T.text("about-version-line")}"`);
         // Every detail row is filled from get_env_info (null Linux fields must not blank them).
-        const about = { "about-ver": "0.1.33", "about-rev": "Rev 58", "about-time": "2026-12-09 01:45 UTC",
-          "about-openpst": "openpst-rs 0.1.33 (Rust engine)", "about-platform": "windows / x86_64", "about-session": "native" };
+        const about = { "about-ver": "0.1.34", "about-rev": "Rev 59", "about-time": "2026-12-09 01:45 UTC",
+          "about-openpst": "openpst-rs 0.1.34 (Rust engine)", "about-platform": "windows / x86_64", "about-session": "native" };
         for (const [id, want] of Object.entries(about)) {
           assert(T.text(id) === want, `About ${id}: "${T.text(id)}", expected "${want}"`);
         }
@@ -483,6 +483,20 @@ window.addEventListener("load", () => {
         const rs = await T.expectIpc("update_ui_state", () => $("btn-fc-ok").click(), (a) => Array.isArray(a.patch?.list_visible_columns));
         assert(rs.args.patch.list_visible_columns.length === 0, "Default set saved as no choice");
         assert(shown(hdr("size")) && !shown(hdr("sent")) && !shown(hdr("importance")), "Default columns back");
+      },
+    ],
+    [
+      "Reading pane links: clicking a link (or text inside it) opens it in the browser; mailto opens Compose",
+      async () => {
+        const row = T.rows().find((r) => r.textContent.includes("Rust 1.90"));
+        row.click();
+        const frame = $("reader-frame");
+        const link = (id) => frame.contentDocument && frame.contentDocument.getElementById(id);
+        await waitFor(() => link("rel-notes"), 4000, "Message with links loaded in the reading pane");
+        const ext = await T.expectIpc("open_external_url", () => link("rel-notes").querySelector("span").click());
+        assert(ext.args.url === "https://blog.rust-lang.org/releases/1.90", `Opened ${ext.args.url}`);
+        const comp = await T.expectIpc("open_compose_window", () => link("mail-team").click());
+        assert(comp.args.toEmail === "news@rust-lang.org" || comp.args.to_email === "news@rust-lang.org", `Compose args ${JSON.stringify(comp.args)}`);
       },
     ],
     [

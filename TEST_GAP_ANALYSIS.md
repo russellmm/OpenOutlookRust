@@ -187,6 +187,7 @@ There are also a few misleading or no-op checks:
 - **v0.1.31 (Rev 56):** Field Chooser covered by `suite-main.js` (open, choose, cells, sort, header-menu remove, Esc, reset); the mock's list rows and arranger gained the new fields.
 - **v0.1.32 (Rev 57):** the Backstage junk test checks 20 rules, the Microsoft spam score rule on by default, and the 1–9 bulk cutoff picker saving `bulk_level`; a new test covers message right-click → Add Junk Keyword (prefill, edit, Add, Esc, empty input). `oo-junk` unit tests cover `SpamScore` (both headers, below threshold, `-1`, switched off, old configs), the bulk cutoff at 4, and `add_new_phrases`.
 - **v0.1.33 (Rev 58):** `suite-shortcuts.js` now checks that `↓` scrolls the message list only when the next row would leave view, and then only far enough to show it at the bottom (it fails on the v0.1.32 build). `↑` / `↓` selection itself is now exercised.
+- **v0.1.34 (Rev 59):** reading-pane link clicks had been broken since the v0.1.26 move to Rust, and no test clicked a link: the mock only stubbed `open_external_url`, and no mock message contained one. The Rust 1.90 mock message now has an `https:` link (with nested text) and a `mailto:` link under the backend's real CSP head, and `suite-main.js` clicks both (it fails on the v0.1.33 build). Still open: the same check in the popout reader suite, and links in the Compose window.
 - **Status of section 6:** steps 1–2 done; the keyboard part of step 5 is done with synthetic events. Steps 3, 4, 6, 7 and 8 are still open.
 
 ## 6. Suggested order of work
