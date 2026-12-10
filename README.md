@@ -19,6 +19,8 @@
 - **Fast Background Sync:** 4-second detached outbox push (`$batch` of 20 with Graph move ID rebinding), 32-second lightweight Inbox poll, post-send Sent/Inbox refresh, and configurable full sync interval.
 
 ### Keyboard Shortcuts (classic Outlook)
+Moving through the message list with the keys scrolls only when the selected message would leave view, so the newest mail stays on top.
+
 | Area | Keys |
 |---|---|
 | Respond | `Ctrl+R` Reply · `Ctrl+Shift+R` Reply All · `Ctrl+F` Forward · `Ctrl+N` / `Ctrl+Shift+M` New message |
@@ -33,8 +35,8 @@
 | Compose | `Alt+S` / `Ctrl+Enter` send · `Ctrl+S` save draft · `Ctrl+K` check names · `Ctrl+Shift+B` Select Names · `Ctrl+Shift+>` / `<` font size |
 
 ### Security, Privacy & Junk Cleaner
-- **Instant Sandboxed HTML Reading Pane:** script-free `<iframe sandbox="allow-same-origin" referrerpolicy="no-referrer">` with strict CSP, single-pass progressive sanitization (`sanitize_email_html_progressive`), asynchronous `oo-img` URI scheme streaming approved remote images per-image without blocking email text, shared HTTP/2 + TLS keep-alive `PublicOnlyDnsResolver` SSRF proxy with 64 MB LRU cache, epoch-invalidated rendered-message cache, links opened by the app, phishing warning for hidden or mismatched link destinations, tracking-pixel & CSS-beacon stripping, and dark-mode email CSS neutralization (`color-scheme: light only`).
-- **19-Rule Junk Cleaner & Inbox Cleaner (`oo-junk`):** Safe Senders/Recipients, Blocked Senders/Domains/TLDs, brand impersonation detection, From-line keywords, Outlook `.txt` import/export, read-only `.ost` junk-list import, and tick-box Inbox Spam Check. Flagged messages are ticked and highlighted after a scan; clicking any message selects only that message (ribbon and keyboard actions never pick up the flagged ones), while the spam bar's buttons still act on every flagged message.
+- **Instant Sandboxed HTML Reading Pane:** script-free `<iframe sandbox="allow-same-origin" referrerpolicy="no-referrer">` with strict CSP, single-pass progressive sanitization (`sanitize_email_html_progressive`), asynchronous `oo-img` URI scheme streaming approved remote images per-image without blocking email text, shared HTTP/2 + TLS keep-alive `PublicOnlyDnsResolver` SSRF proxy with 64 MB LRU cache, epoch-invalidated rendered-message cache, links opened by the app (`http`/`https` in the default browser, `mailto:` in a new message; links that mailers wrap across lines are kept, as browsers do), phishing warning for hidden or mismatched link destinations, tracking-pixel & CSS-beacon stripping, and dark-mode email CSS neutralization (`color-scheme: light only`).
+- **20-Rule Junk Cleaner & Inbox Cleaner (`oo-junk`):** Safe Senders/Recipients, Blocked Senders/Domains/TLDs, brand impersonation detection, **Microsoft rated as spam** (spam confidence level 5+, on by default), a **bulk cutoff** picker (BCL 1–9, default 5), From-line keywords (add one from a message: right-click → **Junk: Add Junk Keyword…**, prefilled with the sender's name, address and @domain), Outlook `.txt` import/export, read-only `.ost` junk-list import, and tick-box Inbox Spam Check. Flagged messages are ticked and highlighted after a scan; clicking any message selects only that message (ribbon and keyboard actions never pick up the flagged ones), while the spam bar's buttons still act on every flagged message.
 - **OS Credential Vault:** OAuth 2.0 PKCE tokens stored strictly in Linux Secret Service (`oo7`) or Windows Credential Manager (`advapi32` with chunking).
 
 ### WYSIWYG Compose, Calendar, Reminders & People
@@ -93,7 +95,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-daily-driver.ps
 cargo run -p openoutlook-desktop
 ```
 
-`test-daily-driver.ps1` runs Layer 1 (`daily_driver_e2e.rs`, 6 Rust scenarios on real PSTs with mock Graph/Gmail servers) and Layer 2 (`scripts/test-frontend-headless.ps1`, 38 headless Edge tests across 6 suites: `main`, `shortcuts`, `compose`, `compose-forward`, `reader`, `reminders`). Run one suite with `-Only <name>`; the `shortcuts` suite presses every key in the table above and checks the result.
+`test-daily-driver.ps1` runs Layer 1 (`daily_driver_e2e.rs`, 6 Rust scenarios on real PSTs with mock Graph/Gmail servers) and Layer 2 (`scripts/test-frontend-headless.ps1`, 41 headless Edge tests across 6 suites: `main`, `shortcuts`, `compose`, `compose-forward`, `reader`, `reminders`). Run one suite with `-Only <name>`; the `shortcuts` suite presses every key in the table above and checks the result.
 
 ---
 

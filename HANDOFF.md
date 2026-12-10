@@ -477,8 +477,10 @@ The Docker build runs:
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).
 2. Check the headless mock against the real Tauri commands (TEST_GAP_ANALYSIS step 3): `v0.1.30` showed the mock can hide a reply-shape bug (a `null` the UI could not parse).
-3. Optional: import messages over 25 MB into Hotmail by recreating them with Graph upload sessions (attachments up to 150 MB) instead of raw MIME import.
-4. Phase F (below).
+3. Add a link click to the popout reader suite (it shares `wire_email_frame_links_dyn`, but only the main reading pane is tested) and check links in Compose.
+4. Junk rules suggested from the real Junk folder but not built yet: one domain sending under 3+ display names, a Subject keyword list, and more insurer / lender brands for Impersonation (checking the subject too).
+5. Optional: import messages over 25 MB into Hotmail by recreating them with Graph upload sessions (attachments up to 150 MB) instead of raw MIME import.
+6. Phase F (below).
 
 ---
 

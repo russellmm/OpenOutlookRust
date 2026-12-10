@@ -1,7 +1,7 @@
 # OpenOutlookRust — Test Suite Gap Analysis
 
 Reviewed: commit `e3ab7d0` (daily-driver E2E suite), 2026-12-09.
-Scope: `scripts/test-daily-driver.ps1` → Layer 1 (`apps/desktop/src-tauri/tests/daily_driver_e2e.rs`, 6 scenarios) and Layer 2 (`scripts/headless-tests/*`, 18 headless Edge tests across 5 suites).
+Scope: `scripts/test-daily-driver.ps1` → Layer 1 (`apps/desktop/src-tauri/tests/daily_driver_e2e.rs`, 6 scenarios) and Layer 2 (`scripts/headless-tests/*`, 18 headless Edge tests across 5 suites at review time; 41 across 6 suites as of v0.1.35, see sections 5a–5b).
 
 ## TL;DR
 
