@@ -1,7 +1,7 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-09  
-**Current Version:** `v0.1.34 (Rev 59)`  
+**Current Version:** `v0.1.35 (Rev 60)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
 **JS-to-Rust Migration Log:** [rustmigration.md](rustmigration.md)  
@@ -468,7 +468,11 @@ The Docker build runs:
 **Reading-pane links (`v0.1.34`, `Rev 59`, 2026-12-09):**
 - **Fix:** clicking a link in an email did nothing, in the reading pane and the popout reader. Broken since `v0.1.26` (Rev 51), the move of the mail shell to Rust. `tauri.rs::wire_email_frame_links_dyn` found the clicked `<a>` with `target.dyn_ref::<Node>()` / `dyn_ref::<Element>()`; wasm-bindgen's `dyn_ref` is an `instanceof` test against the main window's classes, and nodes of the sandboxed iframe's document belong to the iframe's own window, so it was always false and the click was dropped. Now cast with `unchecked_ref` and checked with `node_type()` (the same fix for the link tooltips, which were never set either).
 - **Why the tests missed it:** no test clicked a link. The mock answered `open_external_url` but no mock message had a link. Now the Rust 1.90 mock message has an `https:` link with nested text and a `mailto:` link under the backend's real CSP head, and `suite-main.js` clicks both. Layer 2: `41/41`.
-- Checked with the user's own mailbox (read-only copy): the sanitizer keeps all 8 links of the reported message, so the sanitizer was not the cause. One unrelated message ("Taj Arrives…") keeps only 1 of 23 links; not yet looked into.
+- Checked with the user's own mailbox (read-only copy): the sanitizer keeps all 8 links of the reported message, so the sanitizer was not the cause.
+
+**Links wrapped across lines (`v0.1.35`, `Rev 60`, 2026-12-10):**
+- **Fix:** a Taj Hotels message kept only 1 of its 23 links. The mailer breaks its long tracking links across lines inside the `href` (`…&ul=` CR LF `AV0A…`). Browsers drop ASCII tab / LF / CR anywhere in a URL (WHATWG URL parsing), but `oo_html::try_parse_link` rejected any control character, so the sanitizer removed the link. It now drops tab / LF / CR first, then refuses any other control character as before. The fix is in the sanitizer, so it covers the reading pane, the popout reader and the phishing checks.
+- On a read-only copy of the user's mailbox the newest 13 Inbox messages now keep every link except `tel:` phone links (one each in the Taj and U.S. Bank mail), which the link allow-list (`http`, `https`, `mailto`) leaves out by design.
 
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).

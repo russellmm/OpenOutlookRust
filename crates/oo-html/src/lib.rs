@@ -367,6 +367,16 @@ fn same_site(a: &str, b: &str) -> bool {
 }
 
 pub fn try_parse_link(value: &str) -> Option<String> {
+    // Browsers drop ASCII tab, LF and CR anywhere in a URL (WHATWG URL parsing), and bulk
+    // mailers often wrap long tracking links across lines inside the href. Do the same
+    // before rejecting other control characters, or those links vanish from the reading pane.
+    let unwrapped: String;
+    let value = if value.contains(['\t', '\n', '\r']) {
+        unwrapped = value.chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
+        unwrapped.as_str()
+    } else {
+        value
+    };
     let trimmed = value.trim();
     if trimmed.is_empty() || trimmed.len() > 2048 || trimmed.chars().any(|c| c.is_control()) {
         return None;
@@ -1718,6 +1728,28 @@ mod tests {
         // Only the real 400x300 remote photo counts as a blocked external image; tracking pixel & beacons do not!
         assert_eq!(doc.external_sources.len(), 1);
         assert_eq!(doc.external_sources[0].value, "https://cdn.example.com/photo.jpg");
+    }
+
+    /// Bulk mailers (seen in a real Taj Hotels message) wrap long tracking links across lines
+    /// inside the href. Browsers drop the line breaks; the sanitizer used to drop the link.
+    #[test]
+    fn links_wrapped_across_lines_are_kept() {
+        assert_eq!(
+            try_parse_link("https://lnk.example.com/vtrack?clientid=1&ul=\r\nAV0ABQ\tUEB&ml=A1").as_deref(),
+            Some("https://lnk.example.com/vtrack?clientid=1&ul=AV0ABQUEB&ml=A1")
+        );
+        assert_eq!(try_parse_link(" \nhttps://example.com/a\n ").as_deref(), Some("https://example.com/a"));
+        // Other control characters and disallowed schemes are still refused.
+        assert_eq!(try_parse_link("https://example.com/\u{0}x"), None);
+        assert_eq!(try_parse_link("java\nscript:alert(1)"), None);
+
+        let html = "<html><body><a href=\"https://lnk.example.com/vtrack?clientid=190515&amp;ul=\nAV0ABQ&amp;ml=A1\">Book now</a></body></html>";
+        let doc = sanitize_email_html(html, &HashMap::new(), &HashMap::new(), "http://oo-img.localhost/msg/t/", "http://oo-img.localhost").unwrap();
+        assert!(
+            doc.html.contains(r#"href="https://lnk.example.com/vtrack?clientid=190515&amp;ul=AV0ABQ&amp;ml=A1""#),
+            "{}",
+            doc.html
+        );
     }
 
     #[test]
