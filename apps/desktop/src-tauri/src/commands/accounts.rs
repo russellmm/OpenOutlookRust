@@ -237,15 +237,6 @@ pub fn sort_folder_nodes(
     }
 }
 
-/// Filters, sorts and date-groups the message list for display (dates in the local time zone).
-#[tauri::command]
-pub fn arrange_message_list(
-    rows: Vec<oo_domain::message_view::ListRow>,
-    opts: oo_domain::message_view::ArrangeOptions,
-) -> oo_domain::message_view::ArrangedList {
-    oo_domain::message_view::arrange_messages_local(&rows, &opts)
-}
-
 #[tauri::command]
 pub fn set_active_store(store_id: String, state: State<'_, AppState>) -> Result<(), String> {
     let mut reg = lock_recover(&state.stores);
@@ -554,20 +545,6 @@ pub fn open_pst_readonly(path: String, state: State<'_, AppState>) -> Result<Sto
 }
 
 #[derive(Debug, Serialize)]
-pub struct DataFileRow {
-    store_id: String,
-    name: String,
-    location: String,
-    size_bytes: u64,
-    kind: String, // "account" | "pst" | "sample"
-    status: String, // "up to date" | "editable" | "read-only"
-    writable: bool,
-    is_default: bool,
-    can_enable_editing: bool,
-    account_id: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
 pub struct PstRepairReport {
     store_name: String,
     applied: bool,
@@ -816,92 +793,101 @@ pub fn open_pst_by_path(path: String, state: State<'_, AppState>) -> Result<Stor
 }
 
 #[tauri::command]
-pub fn set_pst_editable_mode(
+pub async fn set_pst_editable_mode(
     store_id: String,
     allow_editing: bool,
     create_backup: Option<bool>,
     state: State<'_, AppState>,
     app: AppHandle,
 ) -> Result<String, String> {
-    let mut reg = lock_recover(&state.stores);
-    let Some(entry) = reg.mounted.remove(&store_id) else {
-        return Err(format!("Store '{store_id}' is not mounted."));
+    let (pb, display_name, path_str) = {
+        let mut reg = lock_recover(&state.stores);
+        let Some(entry) = reg.mounted.remove(&store_id) else {
+            return Err(format!("Store '{store_id}' is not mounted."));
+        };
+        if entry.kind != "pst" {
+            reg.mounted.insert(store_id, entry);
+            return Err("Allow Editing toggle only applies to user .pst data files.".into());
+        }
+        let pb = PathBuf::from(&entry.path);
+        let is_ost = pb
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("ost"));
+        if is_ost && allow_editing {
+            reg.mounted.insert(store_id, entry);
+            return Err(
+                "Refused: Outlook .ost cache files are always strictly Read-Only.".into(),
+            );
+        }
+        let display_name = entry.display_name.clone();
+        let path_str = entry.path.clone();
+        // Drop old handle before releasing `state.stores` so the OS file handle is closed
+        // before any `.bak` copy or writable reopen, while keeping other stores unblocked!
+        drop(entry);
+        (pb, display_name, path_str)
     };
-    if entry.kind != "pst" {
-        reg.mounted.insert(store_id, entry);
-        return Err("Allow Editing toggle only applies to user .pst data files.".into());
-    }
-    let pb = PathBuf::from(&entry.path);
-    let is_ost = pb
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("ost"));
-    if is_ost && allow_editing {
-        reg.mounted.insert(store_id, entry);
-        return Err(
-            "Refused: Outlook .ost cache files are always strictly Read-Only.".into(),
-        );
+
+    enum ReopenOutcome {
+        Ok(Box<Pst>, String),
+        Err(String, Option<Box<Pst>>),
     }
 
-    let display_name = entry.display_name.clone();
-    let path_str = entry.path.clone();
-    // Explicitly drop old handle before re-opening (and before optional .bak copy)
-    drop(entry);
-
-    let mut backup_note = String::new();
-    if allow_editing && create_backup.unwrap_or(true) {
-        let mut bak_os = pb.as_os_str().to_os_string();
-        bak_os.push(".bak");
-        let bak_path = PathBuf::from(bak_os);
-        if !bak_path.exists() {
-            match std::fs::copy(&pb, &bak_path) {
-                Ok(_) => {
-                    backup_note = format!(" Backup saved to {}.", bak_path.display());
+    let want_backup = allow_editing && create_backup.unwrap_or(true);
+    let pb_work = pb.clone();
+    let io_res = tauri::async_runtime::spawn_blocking(move || -> ReopenOutcome {
+        let mut backup_note = String::new();
+        if want_backup {
+            let mut bak_os = pb_work.as_os_str().to_os_string();
+            bak_os.push(".bak");
+            let bak_path = PathBuf::from(bak_os);
+            if !bak_path.exists() {
+                if let Err(e) = std::fs::copy(&pb_work, &bak_path) {
+                    let ro = Pst::open(&pb_work, false).ok().map(Box::new);
+                    return ReopenOutcome::Err(
+                        format!("Backup copy failed (file left read-only): {e}"),
+                        ro,
+                    );
                 }
-                Err(e) => {
-                    // Restore read-only handle cleanly before returning error
-                    if let Ok(ro) = Pst::open(&pb, false) {
-                        reg.mounted.insert(
-                            store_id,
-                            MountedStore {
-                                store_id: pst_store_id(&pb),
-                                display_name,
-                                path: path_str,
-                                kind: "pst".into(),
-                                store: OpenStore::RawPst {
-                                    pst: Box::new(ro),
-                                    is_sample: false,
-                                    allow_editing: false,
-                                    _cleanup: SamplePstCleanup(None),
-                                },
-                            },
-                        );
-                    }
-                    return Err(format!("Backup copy failed (file left read-only): {e}"));
-                }
+                backup_note = format!(" Backup saved to {}.", bak_path.display());
             }
         }
-    }
+        match Pst::open(&pb_work, allow_editing) {
+            Ok(pst) => ReopenOutcome::Ok(Box::new(pst), backup_note),
+            Err(err) => {
+                let ro = Pst::open(&pb_work, false).ok().map(Box::new);
+                ReopenOutcome::Err(
+                    format!(
+                        "Could not open PST for editing (kept Read-Only — only Unicode-512 PSTs are writable): {err}"
+                    ),
+                    ro,
+                )
+            }
+        }
+    })
+    .await
+    .map_err(|e| format!("PST edit-mode worker failed: {e}"))?;
 
-    let reopen_res = Pst::open(&pb, allow_editing);
-    match reopen_res {
-        Ok(pst) => {
-            reg.mounted.insert(
-                store_id.clone(),
-                MountedStore {
-                    store_id,
-                    display_name: display_name.clone(),
-                    path: path_str,
-                    kind: "pst".into(),
-                    store: OpenStore::RawPst {
-                        pst: Box::new(pst),
-                        is_sample: false,
-                        allow_editing,
-                        _cleanup: SamplePstCleanup(None),
+    match io_res {
+        ReopenOutcome::Ok(pst, backup_note) => {
+            {
+                let mut reg = lock_recover(&state.stores);
+                reg.mounted.insert(
+                    store_id.clone(),
+                    MountedStore {
+                        store_id,
+                        display_name: display_name.clone(),
+                        path: path_str,
+                        kind: "pst".into(),
+                        store: OpenStore::RawPst {
+                            pst,
+                            is_sample: false,
+                            allow_editing,
+                            _cleanup: SamplePstCleanup(None),
+                        },
                     },
-                },
-            );
-            drop(reg);
+                );
+            }
             {
                 let mut settings = lock_recover(&state.settings);
                 settings.set_pst_editable(&pb, allow_editing);
@@ -916,9 +902,9 @@ pub fn set_pst_editable_mode(
                 Ok(format!("Switched '{display_name}' back to Read-Only mode."))
             }
         }
-        Err(err) => {
-            // Fall back cleanly to read-only handle
-            if let Ok(ro) = Pst::open(&pb, false) {
+        ReopenOutcome::Err(err_msg, fallback_ro) => {
+            if let Some(ro) = fallback_ro {
+                let mut reg = lock_recover(&state.stores);
                 reg.mounted.insert(
                     store_id.clone(),
                     MountedStore {
@@ -927,7 +913,7 @@ pub fn set_pst_editable_mode(
                         path: path_str,
                         kind: "pst".into(),
                         store: OpenStore::RawPst {
-                            pst: Box::new(ro),
+                            pst: ro,
                             is_sample: false,
                             allow_editing: false,
                             _cleanup: SamplePstCleanup(None),
@@ -935,9 +921,7 @@ pub fn set_pst_editable_mode(
                     },
                 );
             }
-            Err(format!(
-                "Could not open PST for editing (kept Read-Only — only Unicode-512 PSTs are writable): {err}"
-            ))
+            Err(err_msg)
         }
     }
 }

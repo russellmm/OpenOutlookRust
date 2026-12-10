@@ -48,10 +48,9 @@ use crate::mail_shell::reader::{
     open_message_async, open_message_popout, run_verify_pst, save_attachment_as,
 };
 use crate::mail_shell::state::{
-    apply_runtime_options, apply_theme, call_window_method, close_backstage,
-    log, open_backstage, open_popup_menu_from_js, save_collapsed_stores, set_status,
-    switch_backstage_section, switch_main_view, update_reminders_badge, AccountInfo, AppShellState,
-    AttachmentInfo, ShellCtx,
+    apply_runtime_options, apply_theme, close_backstage, log, open_backstage,
+    open_popup_menu_from_js, save_collapsed_stores, set_status, switch_backstage_section,
+    switch_main_view, update_reminders_badge, AccountInfo, AppShellState, AttachmentInfo, ShellCtx,
 };
 use crate::mail_shell::tree::{
     maybe_run_auto_spam_check_async, refresh_mounted_stores_async,
@@ -210,7 +209,9 @@ fn register_window_oo(ctx: &ShellCtx) {
         });
     }
     set_fn1(&oo, "resetModalPosition", |backdrop| {
-        call_window_method("OOMainDialogs", "resetModalPosition", &[backdrop]);
+        if let Ok(el) = backdrop.dyn_into::<web_sys::Element>() {
+            crate::main_dialogs::reset_modal_position_el(&el);
+        }
         JsValue::UNDEFINED
     });
     set_fn1(&oo, "updateRemindersBadge", |list| {

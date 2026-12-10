@@ -2,6 +2,7 @@
 //! compose launcher, PST mounting, OAuth sign-in, account sync, Backstage Accounts view,
 //! and OS Secret Store probe.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use wasm_bindgen_futures::spawn_local;
@@ -15,15 +16,18 @@ use crate::main_dialogs::{doc, get_el, input_val, set_input_val, set_text};
 use crate::mail_shell::list::{render_message_list, update_spam_info_bar};
 use crate::mail_shell::reader::{clear_reading_pane, open_message_async};
 use crate::mail_shell::state::{
-    apply_runtime_options, call_window_method, close_backstage, find_folder_in_store,
-    flatten_folders, log, save_collapsed_stores, set_status, update_store_metadata, AccountInfo,
-    ShellCtx,
+    apply_runtime_options, close_backstage, find_folder_in_store, flatten_folders, log,
+    save_collapsed_stores, set_status, update_store_metadata, AccountInfo, ShellCtx,
 };
 use crate::mail_shell::tree::{
     maybe_run_auto_spam_check_async, refresh_mounted_stores_async,
     refresh_stores_and_messages_async, select_folder_async,
 };
-use crate::tauri::{self, OpenDialogOptions, SaveDialogFilter};
+use crate::tauri::{self, ClosureBag, OpenDialogOptions, SaveDialogFilter};
+
+thread_local! {
+    static BACKSTAGE_ACCT_CLOSURES: RefCell<ClosureBag> = RefCell::new(ClosureBag::default());
+}
 
 #[derive(Default, Clone)]
 pub struct OpenComposeOpts {
@@ -167,53 +171,10 @@ struct OpResp {
     message: String,
 }
 
-#[derive(Deserialize)]
-struct StoreOpenSummary {
-    #[serde(default)]
-    store_id: String,
-    #[serde(default)]
-    display_name: String,
-}
-
-#[derive(Deserialize)]
-struct SyncSummaryDto {
-    #[serde(default)]
-    email: String,
-    #[serde(default)]
-    imported: u64,
-    #[serde(default)]
-    updated: u64,
-    #[serde(default)]
-    detail: Option<String>,
-}
-
-#[derive(Deserialize, Default)]
-struct OAuthStatusDto {
-    #[serde(default)]
-    microsoft_client_id: Option<String>,
-    #[serde(default)]
-    microsoft_tenant: Option<String>,
-    #[serde(default)]
-    google_client_id: Option<String>,
-    #[serde(default)]
-    config_path: String,
-}
-
-#[derive(Deserialize, Default)]
-struct JunkSummaryDto {
-    #[serde(default)]
-    safe_senders: u64,
-    #[serde(default)]
-    safe_domains: u64,
-    #[serde(default)]
-    blocked_senders: u64,
-    #[serde(default)]
-    blocked_domains: u64,
-    #[serde(default)]
-    keywords_count: u64,
-    #[serde(default)]
-    threshold: u64,
-}
+use oo_ipc::{
+    JunkListsSummary as JunkSummaryDto, OAuthConfigStatus as OAuthStatusDto,
+    StoreSummary as StoreOpenSummary, SyncSummary as SyncSummaryDto,
+};
 
 #[derive(Deserialize)]
 struct SecretProbeResp {
@@ -968,12 +929,13 @@ pub async fn trigger_account_sync_async(ctx: &ShellCtx, account_id: Option<Strin
         .await
         {
             Ok(summary) => {
-                total_new += summary.imported;
-                total_updated += summary.updated;
-                let detail = summary
-                    .detail
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| format!("Synced {}.", summary.email));
+                total_new += summary.imported as u64;
+                total_updated += summary.updated as u64;
+                let detail = if summary.detail.is_empty() {
+                    format!("Synced {}.", summary.email)
+                } else {
+                    summary.detail
+                };
                 log(&detail, "ok");
             }
             Err(e) => {
@@ -1065,18 +1027,10 @@ pub async fn refresh_accounts_view_async(ctx: &ShellCtx) {
     ctx.borrow_mut().connected_accounts = accounts.clone();
     apply_runtime_options(ctx, settings.clone());
     update_store_metadata(ctx);
-    call_window_method("OOMainDialogs", "refreshBackstageInfoHeader", &[]);
+    crate::main_dialogs::refresh_backstage_info_header();
 
-    let ms_ready = oauth_status
-        .microsoft_client_id
-        .as_deref()
-        .map(|s| !s.is_empty())
-        .unwrap_or(false);
-    let gg_ready = oauth_status
-        .google_client_id
-        .as_deref()
-        .map(|s| !s.is_empty())
-        .unwrap_or(false);
+    let ms_ready = !oauth_status.microsoft_client_id.is_empty();
+    let gg_ready = !oauth_status.google_client_id.is_empty();
     set_text(
         "oauth-config-status-text",
         &format!(
@@ -1086,25 +1040,20 @@ pub async fn refresh_accounts_view_async(ctx: &ShellCtx) {
             oauth_status.config_path
         ),
     );
-    set_input_val(
-        "oauth-ms-client",
-        oauth_status.microsoft_client_id.as_deref().unwrap_or(""),
-    );
+    set_input_val("oauth-ms-client", &oauth_status.microsoft_client_id);
     set_input_val(
         "oauth-ms-tenant",
-        oauth_status
-            .microsoft_tenant
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .unwrap_or("consumers"),
+        if oauth_status.microsoft_tenant.is_empty() {
+            "consumers"
+        } else {
+            &oauth_status.microsoft_tenant
+        },
     );
-    set_input_val(
-        "oauth-google-client",
-        oauth_status.google_client_id.as_deref().unwrap_or(""),
-    );
+    set_input_val("oauth-google-client", &oauth_status.google_client_id);
 
     if let (Some(list_el), Some(d)) = (get_el::<Element>("accounts-list"), doc()) {
         list_el.set_inner_html("");
+        BACKSTAGE_ACCT_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
         if accounts.is_empty() {
             list_el.set_inner_html(
                 "<div class=\"empty-state\" style=\"padding:12px;\">No cloud accounts connected yet. Click <strong>Sign In with Microsoft</strong> or <strong>Sign In with Google</strong> above.</div>",
@@ -1166,7 +1115,7 @@ pub async fn refresh_accounts_view_async(ctx: &ShellCtx) {
                             });
                             let _ = btn
                                 .add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-                            cb.forget();
+                            BACKSTAGE_ACCT_CLOSURES.with(|b| b.borrow_mut().push(cb));
                             let _ = acts.append_child(&btn);
                         }
                     }
@@ -1183,7 +1132,7 @@ pub async fn refresh_accounts_view_async(ctx: &ShellCtx) {
                             });
                             let _ = btn
                                 .add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-                            cb.forget();
+                            BACKSTAGE_ACCT_CLOSURES.with(|b| b.borrow_mut().push(cb));
                             let _ = acts.append_child(&btn);
                         }
                     }
@@ -1213,7 +1162,7 @@ pub async fn refresh_accounts_view_async(ctx: &ShellCtx) {
                             });
                             let _ = btn
                                 .add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-                            cb.forget();
+                            BACKSTAGE_ACCT_CLOSURES.with(|b| b.borrow_mut().push(cb));
                             let _ = acts.append_child(&btn);
                         }
                     }

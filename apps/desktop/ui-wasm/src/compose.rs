@@ -84,47 +84,7 @@ struct AccountSummary {
     display_name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-struct ComposeAttachmentDto {
-    id: String,
-    filename: String,
-    mime_type: String,
-    size_bytes: u64,
-    #[serde(default)]
-    path: Option<String>,
-    #[serde(default)]
-    base64_data: Option<String>,
-    #[serde(default)]
-    source_store_id: Option<String>,
-    #[serde(default)]
-    source_msg_nid: Option<u32>,
-    #[serde(default)]
-    source_att_index: Option<u32>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-struct DraftComposeData {
-    #[serde(default)]
-    nid: Option<u32>,
-    #[serde(default)]
-    to: String,
-    #[serde(default)]
-    cc: String,
-    #[serde(default)]
-    bcc: String,
-    #[serde(default)]
-    subject: String,
-    #[serde(default)]
-    html: String,
-    #[serde(default)]
-    in_reply_to: Option<String>,
-    #[serde(default)]
-    references: Option<String>,
-    #[serde(default)]
-    server_draft_id: Option<String>,
-    #[serde(default)]
-    attachments: Vec<ComposeAttachmentDto>,
-}
+use oo_ipc::{ActionResult, ComposeAttachmentDto, DraftComposeData, SaveDraftResult};
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 struct RecipientDisplayEntry {
@@ -201,31 +161,11 @@ struct CheckNamesAllResult {
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
-struct SaveDraftResult {
-    #[serde(default)]
-    saved: bool,
-    #[serde(default)]
-    nid: Option<u32>,
-    #[serde(default)]
-    server_draft_id: Option<String>,
-    #[serde(default)]
-    message: String,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
 struct PreflightResult {
     #[serde(default)]
     missing_attachment_warning: bool,
     #[serde(default)]
     size_warning: Option<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-struct ActionResult {
-    #[serde(default)]
-    ok: bool,
-    #[serde(default)]
-    message: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]

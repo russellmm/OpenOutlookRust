@@ -61,7 +61,7 @@ pub(crate) struct CachedMessageRow {
 }
 
 impl CachedMessageRow {
-    fn from_msg_row(store_id: &str, store_name: &str, folder_nid: u32, r: MsgRow) -> Self {
+    pub(crate) fn from_msg_row(store_id: &str, store_name: &str, folder_nid: u32, r: MsgRow) -> Self {
         Self {
             store_id: store_id.to_string(),
             store_name: store_name.to_string(),
@@ -138,7 +138,7 @@ pub(crate) struct ActiveMessageCache {
 }
 
 impl ActiveMessageCache {
-    fn arrange(&mut self, opts: &ArrangeOptions) -> ArrangedList {
+    pub(crate) fn arrange(&mut self, opts: &ArrangeOptions) -> ArrangedList {
         let list_rows: Vec<ListRow> = self
             .rows
             .iter()
@@ -164,32 +164,37 @@ pub struct ArrangedMessagesResponse {
 }
 
 #[tauri::command]
-pub fn get_arranged_messages(
+pub async fn get_arranged_messages(
     store_id: Option<String>,
     folder_nid: u32,
     folder_name: Option<String>,
     opts: ArrangeOptions,
     state: State<'_, AppState>,
 ) -> Result<ArrangedMessagesResponse, String> {
-    let (resolved_sid, store_name, mut raw_rows) = {
-        let reg = lock_recover(&state.stores);
-        let sid = reg.resolve_id(store_id.as_deref())?;
-        let entry = reg
-            .mounted
-            .get(&sid)
-            .ok_or_else(|| "Store not found".to_string())?;
-        let rows = entry
-            .store
-            .pst()
-            .messages(folder_nid)
-            .map_err(|e| e.to_string())?;
-        (sid, entry.display_name.clone(), rows)
-    };
-    raw_rows.sort_by(|a, b| b.received.cmp(&a.received).then_with(|| a.nid.cmp(&b.nid)));
-    let cached: Vec<CachedMessageRow> = raw_rows
-        .into_iter()
-        .map(|r| CachedMessageRow::from_msg_row(&resolved_sid, &store_name, folder_nid, r))
-        .collect();
+    let stores_arc = Arc::clone(&state.stores);
+    let cached = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<CachedMessageRow>, String> {
+        let (resolved_sid, store_name, mut raw_rows) = {
+            let reg = lock_recover(&stores_arc);
+            let sid = reg.resolve_id(store_id.as_deref())?;
+            let entry = reg
+                .mounted
+                .get(&sid)
+                .ok_or_else(|| "Store not found".to_string())?;
+            let rows = entry
+                .store
+                .pst()
+                .messages(folder_nid)
+                .map_err(|e| e.to_string())?;
+            (sid, entry.display_name.clone(), rows)
+        };
+        raw_rows.sort_by(|a, b| b.received.cmp(&a.received).then_with(|| a.nid.cmp(&b.nid)));
+        Ok(raw_rows
+            .into_iter()
+            .map(|r| CachedMessageRow::from_msg_row(&resolved_sid, &store_name, folder_nid, r))
+            .collect())
+    })
+    .await
+    .map_err(|e| format!("Folder load worker failed: {e}"))??;
 
     let arranged = {
         let mut cache = lock_recover(&state.active_messages);

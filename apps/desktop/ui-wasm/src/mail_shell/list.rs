@@ -2,6 +2,7 @@
 //! column sort, All/Unread/Flagged filter tabs, Ctrl/Shift multi-select, spam infobar,
 //! Load More footer, and Search execution.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -22,12 +23,20 @@ use crate::mail_shell::reader::{
     export_message_as_eml, open_message, open_message_popout, show_message_properties,
 };
 use crate::mail_shell::state::{
-    call_window_method, clear_selection_ranges, format_bytes_mail, log, open_context_menu_at,
-    persist_ui_state, set_status, ArrangeOpts, ArrangedItem, ArrangedList, ArrangedMessagesResp,
-    MenuItem, MessageRow, ShellCtx,
+    clear_selection_ranges, format_bytes_mail, log, open_context_menu_at, persist_ui_state,
+    set_status, ArrangeOpts, ArrangedItem, ArrangedList, ArrangedMessagesResp, MenuItem,
+    MessageRow, ShellCtx,
 };
 use crate::mail_shell::tree::load_folder_messages_async;
-use crate::tauri;
+use crate::tauri::{self, ClosureBag};
+
+thread_local! {
+    static LIST_CLOSURES: RefCell<ClosureBag> = RefCell::new(ClosureBag::default());
+}
+
+fn retain_list_closure<T: 'static>(cb: T) {
+    LIST_CLOSURES.with(|b| b.borrow_mut().push(cb));
+}
 
 pub const SORT_ENTRIES: &[(&str, &str)] = &[
     ("date", "By date"),
@@ -577,6 +586,7 @@ fn paint_arranged_list(ctx: &ShellCtx, seq: u32, arranged: ArrangedList) {
     };
 
     msg_list.set_inner_html("");
+    LIST_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
     let _ = if !checked_nids.is_empty() {
         msg_list.class_list().add_1("has-checked")
     } else {
@@ -662,7 +672,7 @@ fn paint_arranged_list(ctx: &ShellCtx, seq: u32, arranged: ArrangedList) {
                     render_message_list(&c, None);
                 });
                 let _ = hdr.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-                cb.forget();
+                retain_list_closure(cb);
                 let _ = msg_list.append_child(&hdr);
             }
 
@@ -795,7 +805,7 @@ fn build_message_row_element(
                     });
                     let _ = cb
                         .add_event_listener_with_callback("click", stop_cb.as_ref().unchecked_ref());
-                    stop_cb.forget();
+                    retain_list_closure(stop_cb);
 
                     let c = Rc::clone(ctx);
                     let cb_c = cb.clone();
@@ -845,7 +855,7 @@ fn build_message_row_element(
                     });
                     let _ =
                         cb.add_event_listener_with_callback("change", on_ch.as_ref().unchecked_ref());
-                    on_ch.forget();
+                    retain_list_closure(on_ch);
                     let _ = col_chk.append_child(&cb);
                 }
             }
@@ -931,7 +941,7 @@ fn build_message_row_element(
             begin_message_pointer_drag(&c, &e, &row_c, &el_c);
         });
         let _ = el.add_event_listener_with_callback("pointerdown", cb.as_ref().unchecked_ref());
-        cb.forget();
+        retain_list_closure(cb);
     }
     // Click
     {
@@ -942,7 +952,7 @@ fn build_message_row_element(
             handle_row_click(&c, &e, &row_c, &rsid);
         });
         let _ = el.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-        cb.forget();
+        retain_list_closure(cb);
     }
     // Dblclick
     {
@@ -965,7 +975,7 @@ fn build_message_row_element(
             }
         });
         let _ = el.add_event_listener_with_callback("dblclick", cb.as_ref().unchecked_ref());
-        cb.forget();
+        retain_list_closure(cb);
     }
     // Context menu
     {
@@ -1111,14 +1121,12 @@ fn build_message_row_element(
                 MenuItem::action(
                     if multi { format!("Move ({}) to Folder…", target_nids.len()) } else { "Move to Folder…".to_string() },
                     move || {
-                        call_window_method(
-                            "OOMainDialogs",
-                            "openMoveCopyModal",
-                            &[tauri::to_json_js(&json!({
-                                "srcStoreId": s_mv,
-                                "nids": n_mv,
-                                "isCopy": false
-                            }))],
+                        crate::main_dialogs::open_move_copy_modal(
+                            crate::main_dialogs::movecopy::OpenMoveCopyArgs {
+                                src_store_id: s_mv.clone(),
+                                nids: n_mv.clone(),
+                                is_copy: false,
+                            },
                         );
                     },
                 )
@@ -1126,14 +1134,12 @@ fn build_message_row_element(
                 MenuItem::action(
                     if multi { format!("Copy ({}) to Folder…", target_nids.len()) } else { "Copy to Folder…".to_string() },
                     move || {
-                        call_window_method(
-                            "OOMainDialogs",
-                            "openMoveCopyModal",
-                            &[tauri::to_json_js(&json!({
-                                "srcStoreId": s_cp,
-                                "nids": n_cp,
-                                "isCopy": true
-                            }))],
+                        crate::main_dialogs::open_move_copy_modal(
+                            crate::main_dialogs::movecopy::OpenMoveCopyArgs {
+                                src_store_id: s_cp.clone(),
+                                nids: n_cp.clone(),
+                                is_copy: true,
+                            },
                         );
                     },
                 ),
@@ -1166,7 +1172,7 @@ fn build_message_row_element(
                 })
                 .disabled(!writable),
                 MenuItem::action("Junk: Junk E-mail Options…", || {
-                    call_window_method("OOMainDialogs", "openJunkOptionsModal", &[]);
+                    crate::main_dialogs::open_junk_options_modal("options");
                 }),
                 MenuItem::sep(),
                 MenuItem::action("Export as EML…", move || {
@@ -1181,7 +1187,7 @@ fn build_message_row_element(
             open_context_menu_at(e.client_x() as f64, e.client_y() as f64, items);
         });
         let _ = el.add_event_listener_with_callback("contextmenu", cb.as_ref().unchecked_ref());
-        cb.forget();
+        retain_list_closure(cb);
     }
 
     Some(el)

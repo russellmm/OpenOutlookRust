@@ -266,6 +266,7 @@ pub struct OAuthClient {
 impl OAuthClient {
     pub fn new() -> Result<Self> {
         let http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(15))
             .build()?;
         Ok(Self { http })

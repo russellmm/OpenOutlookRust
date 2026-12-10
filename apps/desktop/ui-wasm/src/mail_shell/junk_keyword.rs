@@ -6,7 +6,7 @@
 
 use std::rc::Rc;
 
-use leptos::task::spawn_local;
+use wasm_bindgen_futures::spawn_local;
 use serde::Deserialize;
 use serde_json::json;
 use wasm_bindgen::closure::Closure;

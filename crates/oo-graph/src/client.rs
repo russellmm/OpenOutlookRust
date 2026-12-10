@@ -123,6 +123,7 @@ impl GraphClient {
 
     pub fn with_base_url(base_url: impl Into<String>) -> Result<Self> {
         let http = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
             .build()?;
         Ok(Self {

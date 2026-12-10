@@ -108,13 +108,26 @@ impl TrayMailIndicator {
         self.latest_store_id.clone()
     }
 
-    pub fn clear_dock_badge(&mut self, app: &AppHandle) {
-        self.publish_dock_badge(app, 0);
+    pub fn clear_dock_badge_state(&mut self) -> bool {
+        if self.last_rendered_dock_count == Some(0) {
+            return false;
+        }
+        self.last_rendered_dock_count = Some(0);
+        #[cfg(target_os = "linux")]
+        {
+            if self.dock_badge_tx.is_none() {
+                self.dock_badge_tx = Some(spawn_linux_dock_badge_publisher());
+            }
+            if let Some(ref tx) = self.dock_badge_tx {
+                let _ = tx.send(0);
+            }
+        }
+        true
     }
 
-    fn publish_dock_badge(&mut self, app: &AppHandle, count: u64) {
+    fn take_dock_badge_update(&mut self, count: u64) -> Option<u64> {
         if self.last_rendered_dock_count == Some(count) {
-            return;
+            return None;
         }
         self.last_rendered_dock_count = Some(count);
 
@@ -126,28 +139,30 @@ impl TrayMailIndicator {
             if let Some(ref tx) = self.dock_badge_tx {
                 let _ = tx.send(count);
             }
-            let _ = app;
+            return None;
         }
 
-        #[cfg(target_os = "macos")]
-        {
-            if let Some(win) = app.get_webview_window("main") {
-                let badge = if count > 0 { Some(count as i64) } else { None };
-                let _ = win.set_badge_count(badge);
-            }
-        }
-
-        #[cfg(target_os = "windows")]
-        {
-            if let Some(win) = app.get_webview_window("main") {
-                if count > 0 {
-                    let _ = win.set_overlay_icon(Some(windows_overlay_badge_icon()));
-                } else {
-                    let _ = win.set_overlay_icon(None);
-                }
-            }
-        }
+        #[cfg(not(target_os = "linux"))]
+        Some(count)
     }
+}
+
+/// Pure-data diff of tray/taskbar visual updates computed while holding `TrayMailIndicator`
+/// and applied AFTER releasing the mutex on the OS UI thread (preventing Windows `AppHangB1`
+/// deadlocks between Tokio workers and the main UI thread).
+#[derive(Debug, Clone)]
+pub struct TrayVisualUpdate {
+    pub dock_count: Option<u64>,
+    pub tray: Option<TrayIconUpdate>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TrayIconUpdate {
+    pub icon_changed: bool,
+    pub show_badge: bool,
+    pub enabled: bool,
+    pub new_count: usize,
+    pub total_inbox_unread: usize,
 }
 
 #[cfg(target_os = "linux")]
@@ -458,58 +473,112 @@ where
     Ok(())
 }
 
-/// Synchronizes the OS tray icon, tooltip, menu, AND taskbar/dock unread badge
-/// (Unity LauncherEntry on Linux, dock badge on macOS, overlay icon on Windows).
-/// Only pushes OS updates when the visual state or counts actually changed.
-pub fn apply_tray_visuals(
-    app: &AppHandle,
+/// Computes any changed OS tray icon/tooltip/menu or taskbar badge visuals without
+/// performing any OS/UI calls so the caller can drop the `TrayMailIndicator` mutex first.
+pub fn compute_tray_visual_update(
     indicator: &mut TrayMailIndicator,
     enabled: bool,
     total_inbox_unread: usize,
-) {
+) -> Option<TrayVisualUpdate> {
     let new_count = indicator.new_mail_count();
     let show_badge = enabled && new_count > 0;
-    let dock_count = if enabled {
+    let dock_count_val = if enabled {
         total_inbox_unread.max(new_count) as u64
     } else {
         0
     };
 
-    // Always keep the taskbar/dock badge synchronized even if tray icon isn't present.
-    indicator.publish_dock_badge(app, dock_count);
+    let dock_count = indicator.take_dock_badge_update(dock_count_val);
 
-    if indicator.last_rendered_badge == Some(show_badge)
+    let tray = if indicator.last_rendered_badge == Some(show_badge)
         && indicator.last_rendered_count == Some(new_count)
         && indicator.last_rendered_unread == Some(total_inbox_unread)
         && indicator.last_rendered_enabled == Some(enabled)
     {
-        return;
-    }
-
-    let Some(tray) = app.tray_by_id(TRAY_ID) else {
-        return;
+        None
+    } else {
+        let icon_changed = indicator.last_rendered_badge != Some(show_badge);
+        indicator.last_rendered_badge = Some(show_badge);
+        indicator.last_rendered_count = Some(new_count);
+        indicator.last_rendered_unread = Some(total_inbox_unread);
+        indicator.last_rendered_enabled = Some(enabled);
+        Some(TrayIconUpdate {
+            icon_changed,
+            show_badge,
+            enabled,
+            new_count,
+            total_inbox_unread,
+        })
     };
 
-    if indicator.last_rendered_badge != Some(show_badge) {
-        let icon = if show_badge {
-            new_mail_tray_icon()
-        } else {
-            base_tray_icon()
-        };
-        let _ = tray.set_icon(Some(icon));
+    if dock_count.is_none() && tray.is_none() {
+        return None;
     }
 
-    let tooltip = format_tray_tooltip(enabled, new_count, total_inbox_unread);
-    let _ = tray.set_tooltip(Some(tooltip));
+    Some(TrayVisualUpdate { dock_count, tray })
+}
 
-    if let Ok(menu) = build_tray_menu(app, enabled, new_count, total_inbox_unread) {
-        let _ = tray.set_menu(Some(menu));
+fn apply_dock_badge_ui(app: &AppHandle, count: u64) {
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(win) = app.get_webview_window("main") {
+            let badge = if count > 0 { Some(count as i64) } else { None };
+            let _ = win.set_badge_count(badge);
+        }
     }
 
-    indicator.last_rendered_badge = Some(show_badge);
-    indicator.last_rendered_count = Some(new_count);
-    indicator.last_rendered_unread = Some(total_inbox_unread);
-    indicator.last_rendered_enabled = Some(enabled);
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(win) = app.get_webview_window("main") {
+            if count > 0 {
+                let _ = win.set_overlay_icon(Some(windows_overlay_badge_icon()));
+            } else {
+                let _ = win.set_overlay_icon(None);
+            }
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let _ = (app, count);
+    }
+}
+
+/// Clears the taskbar/dock badge UI without holding any mutex.
+pub fn clear_dock_badge_ui(app: &AppHandle) {
+    let app_clone = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        apply_dock_badge_ui(&app_clone, 0);
+    });
+}
+
+/// Applies a previously computed [`TrayVisualUpdate`] asynchronously on the OS main thread.
+/// Safe to call from any Tokio worker thread without ever blocking on or deadlocking the UI thread.
+pub fn apply_tray_visual_update(app: &AppHandle, update: TrayVisualUpdate) {
+    let app_clone = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(dock_count) = update.dock_count {
+            apply_dock_badge_ui(&app_clone, dock_count);
+        }
+        if let Some(t) = update.tray {
+            let Some(tray) = app_clone.tray_by_id(TRAY_ID) else {
+                return;
+            };
+            if t.icon_changed {
+                let icon = if t.show_badge {
+                    new_mail_tray_icon()
+                } else {
+                    base_tray_icon()
+                };
+                let _ = tray.set_icon(Some(icon));
+            }
+            let tooltip = format_tray_tooltip(t.enabled, t.new_count, t.total_inbox_unread);
+            let _ = tray.set_tooltip(Some(tooltip));
+            if let Ok(menu) = build_tray_menu(&app_clone, t.enabled, t.new_count, t.total_inbox_unread) {
+                let _ = tray.set_menu(Some(menu));
+            }
+        }
+    });
 }
 
 #[cfg(test)]
@@ -601,5 +670,37 @@ mod tests {
             format_tray_tooltip(true, 0, 2),
             "OpenOutlook — 2 unread in Inbox"
         );
+    }
+
+    #[test]
+    fn compute_tray_visual_update_tracks_diffs_without_ui_calls() {
+        let mut ind = TrayMailIndicator::default();
+
+        // First call computes initial update
+        let u1 = compute_tray_visual_update(&mut ind, true, 0).expect("initial update");
+        let t1 = u1.tray.expect("initial tray");
+        assert!(!t1.show_badge);
+        assert!(t1.icon_changed);
+
+        // Identical state produces None (no redundant UI dispatch)
+        assert!(compute_tray_visual_update(&mut ind, true, 0).is_none());
+
+        // New mail triggers badge + icon_changed
+        ind.record_new_mail("acct:1", &[101, 102]);
+        let u2 = compute_tray_visual_update(&mut ind, true, 2).expect("new mail update");
+        let t2 = u2.tray.expect("new mail tray");
+        assert!(t2.show_badge);
+        assert!(t2.icon_changed);
+        assert_eq!(t2.new_count, 2);
+
+        // Reading all mail clears badge + flips icon_changed back
+        ind.mark_seen("acct:1", &[101, 102]);
+        let u3 = compute_tray_visual_update(&mut ind, true, 0).expect("cleared update");
+        let t3 = u3.tray.expect("cleared tray");
+        assert!(!t3.show_badge);
+        assert!(t3.icon_changed);
+
+        // Clearing dock badge state when already 0 returns false
+        assert!(!ind.clear_dock_badge_state());
     }
 }

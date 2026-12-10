@@ -1,10 +1,11 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
-**Last Updated:** 2026-12-09  
-**Current Version:** `v0.1.35 (Rev 60)`  
+**Last Updated:** 2026-12-10  
+**Current Version:** `v0.1.36 (Rev 61)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
 **JS-to-Rust Migration Log:** [rustmigration.md](rustmigration.md)  
+**Code Review & Hardening Log:** [CODE_REVIEW_2026-12-10.md](CODE_REVIEW_2026-12-10.md)  
 **Built Linux Package:** `dist/openoutlook-rust_0.1.18_amd64.deb` (7.4 MB, gitignored)  
 **Windows 11 Standalone Build:** `scripts/build-windows-docker.sh` → `dist/windows-x64/` (`OpenOutlook.exe` + `WebView2Loader.dll` + `openoutlook-oauth.json`)
 
@@ -17,7 +18,7 @@
 - **PST engine in pure Rust (since `v0.1.9`):** `crates/openpst-rs` ([README](crates/openpst-rs/README.md)), a byte-for-byte port of the original OpenOutlook C11 engine. The app links no C code. Since v0.1.16 the C engine and its FFI crates are no longer in this repo (it lives in the OpenOutlook project); the last commit with them is `2c9cea6` (v0.1.15). Test bench: `crates/pstlab` ([README](crates/pstlab/README.md)).
 - **Cloud mirrors are replicas** of the online mailbox within the "Mail to keep offline" window (default 12 months, or All): Graph delta per folder for Microsoft, history + one copy per label for Gmail.
 - **Zero OpenSSL runtime dependency:** Pure-Rust TLS (`rustls` + `oo7` `native_crypto`).
-- **11 workspace crates, clippy 0 warnings (`-D warnings`), `cargo test --workspace` passing** (including 14 new unit tests across `oo-domain` and `oo-html`, plus ignored tests that need real PST copies).
+- **12 workspace crates (incl. `oo-ipc`), clippy 0 warnings (`-D warnings` on workspace & `oo-ui-wasm`), `cargo test --workspace` 111 passing** (plus 3 ignored tests that need real PST copies) and **43/43 headless Edge E2E tests passing**.
 - **Strict isolation from original Avalonia `OpenOutlook`:** All Rust config files live under `~/.config/OpenOutlook/openoutlook-rust-*.json` (including `openoutlook-rust-ui-state.json`, which replaced all browser `localStorage` state) so original `settings.json`, `options.json`, `reminders-state.json`, `recent-recipients.json`, `folder-order.json`, and `junk-*.json` are never overwritten (read-only import buttons are provided).
 
 ---
@@ -48,7 +49,7 @@ The Docker build runs:
 >
 > **PST engine checks** (run after any engine change; details in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing)): `cargo test -p openpst-rs`, `cargo test -p pstlab --features gui --bin pstlab -- --include-ignored`, `OO_TEST_PST=<copy> cargo test -p openoutlook-desktop real_pst -- --ignored`, ScanPST on a file written by the change (`crates/pstlab/scripts/run_scanpst.ps1`).
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `56`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `61`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -59,6 +60,7 @@ The Docker build runs:
 | `crates/openpst-rs/` | **The app's PST engine**, pure Rust (`forbid(unsafe_code)`): reader, journaled in-place writer, folder/message ops, cross-PST copy, search, RTF→HTML, `check`/`verify`/`fix` (R1–R14). [README](crates/openpst-rs/README.md) | `ndb.rs`, `ltp.rs`, `msg.rs`, `wr.rs`, `edit.rs`, `ops.rs`, `folders.rs`, `xcopy.rs`, `check.rs`, `fix.rs`, `api.rs` |
 | `crates/openpst-text/` | Unicode search folding (`unicode-normalization` + `caseless`) and HTML5 named entities (`markup5ever`), used by the engine and by message-list sorting | `src/lib.rs` |
 | `crates/pstlab/` | Engine test bench: `pstop`, PST Lab GUI + headless GUI tests, >8 GB / boundary / SCANPST scripts. [README](crates/pstlab/README.md) | `src/lib.rs`, `src/bin/*.rs`, `scripts/*` |
+| `crates/oo-ipc/` | `wasm32`-compatible shared IPC DTO crate (`EnvInfo`, `StoreSummary`, `DataFileRow`, `ActionResult`, `SyncSummary`, `DraftComposeData`, list-column schema constants) shared across `oo-domain`, `openoutlook-desktop`, and `oo-ui-wasm` | `src/lib.rs` |
 | `crates/oo-domain/` | Shared domain models, `AppSettings`, `TrustCenterSettings`, `OutlookOptions`, `UiState`, shared `display` formatters, `message_view`, `calendar_view`, `contacts_view`, `recipients`, atomic `0600` persistence | `src/models.rs`, `src/settings.rs`, `src/ui_state.rs`, `src/display.rs`, `src/message_view.rs`, `src/calendar_view.rs`, `src/contacts_view.rs`, `src/recipients.rs`, `src/paths.rs` |
 | `crates/oo-auth/` | OAuth 2.0 PKCE + loopback callback (`localhost/callback` MS, `127.0.0.1/callback` Google) + OS Credential Store (`oo7` / Windows CredMan chunking) | `src/lib.rs` |
 | `crates/oo-graph/` | Microsoft Graph client (`$batch` of 20, `Retry-After`, Mail, Calendar, Contacts, `list_folder_messages_before`, `PermanentDeleteGuard`) | `src/lib.rs` |
@@ -72,7 +74,7 @@ The Docker build runs:
 
 ---
 
-## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 56`)
+## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 61`)
 
 ### Foundation & Spike (`v0.1.0 – v0.1.1`, `Rev 1 – 3`)
 - Statically linked C `openpst` (replaced by `openpst-rs` in `v0.1.9`) + pure-Rust TLS + Tauri v2 multi-window desktop shell. The spike's platform findings now live in DESIGN_SPEC §10; `SPIKE_STATUS.md` was removed in `v0.1.16`.
@@ -474,9 +476,19 @@ The Docker build runs:
 - **Fix:** a Taj Hotels message kept only 1 of its 23 links. The mailer breaks its long tracking links across lines inside the `href` (`…&ul=` CR LF `AV0A…`). Browsers drop ASCII tab / LF / CR anywhere in a URL (WHATWG URL parsing), but `oo_html::try_parse_link` rejected any control character, so the sanitizer removed the link. It now drops tab / LF / CR first, then refuses any other control character as before. The fix is in the sanitizer, so it covers the reading pane, the popout reader and the phishing checks.
 - On a read-only copy of the user's mailbox the newest 13 Inbox messages now keep every link except `tel:` phone links (one each in the Taj and U.S. Bank mail), which the link allow-list (`http`, `https`, `mailto`) leaves out by design.
 
+**Code Review Hardening, Windows `AppHangB1` Fix, Offline Resilience & Layer 1.5 Sync Tests (`v0.1.36`, `Rev 61`, 2026-12-10):**
+- Documented full codebase audit & language split (**99.98% Rust / 0.02% JS** production logic; **86.61% Rust** incl. CSS/HTML/tests/scripts) in [CODE_REVIEW_2026-12-10.md](CODE_REVIEW_2026-12-10.md).
+- **H0 — Windows `AppHangB1` tray deadlock & offline resilience:** Split `tray.rs` into pure lock-only `compute_tray_visual_update` + lock-free `apply_tray_visual_update` dispatched via `app.run_on_main_thread(...)`, eliminating `tray_indicator` → `stores` lock nesting and main-thread hangs when background tasks overlap with tray/window calls. Added panic crash log (`openoutlook-rust-crash.log`), 10s `connect_timeout` on Graph/Gmail/OAuth, 4s DNS timeout in `remote_img.rs`, explicit offline status text (`⚠ Offline — unable to reach mail server`), and preserved active reminders & `popup_shown_reminder_keys` when offline.
+- **H1 / M4 / L3 — WASM closure-leak elimination:** Added deferred-drop `tauri::ClosureBag` across `mail_shell/*`, `tauri.rs` (`wire_email_frame_links_dyn`), and `main_dialogs/*` (fixing `RADAR_PRE_LEAK_64` on `msedgewebview2.exe`), unified `wasm_bindgen_futures::spawn_local`, and switched file dialog wrappers to `Serializer::json_compatible()`.
+- **H2 — `RemoteImageCache` lost-wakeup race:** Replaced `Arc<Notify>` with `tokio::sync::watch::Sender<bool>` in `remote_img.rs` (+ regression test `concurrent_in_flight_dedup_never_loses_wakeup`).
+- **M1 / L1 / L2 — Async PST commands & hygiene:** Converted `set_pst_editable_mode`, `get_arranged_messages`, `delete_messages`, `move_messages`, `save_attachment`, `open_attachment`, `export_message_eml`, `load_draft_for_compose`, and `load_reply_forward_data` to `async` + `spawn_blocking`; removed 8 dead legacy Tauri commands (-347 lines); expanded `RISKY_ATTACHMENT_EXTS` to 41 extensions; added startup cleanup of `openoutlook-att-*` temp dirs >24h old.
+- **M2 / M3 — Shared `crates/oo-ipc` DTO crate & typed `MainDialogsHandles`:** Created `wasm32`-compatible `crates/oo-ipc` shared across `oo-domain`, `openoutlook-desktop`, and `oo-ui-wasm`; replaced `mail_shell` → `OOMainDialogs` JS window reflection with direct typed Rust calls.
+- **T1 / T2 / T4 — Layer 1.5 sync/backend tests + event & leak guards:** Added 5 deterministic Layer 1.5 tests (`sync_engine.rs` Graph delta/410/offline/detached-outbox move-ID rebinding & Gmail full/incremental `users.history`/404 fallback; `main.rs` `RenderedCache` + `ActiveMessageCache` + writable PST reopen), live `__OO_EMIT` event tests (`sync-status`, `reminders-updated`, `open-calendar-date`, `store-updated`, `ui-state-updated`), and a 30-render closure-leak guard.
+- **Verification & Deployment:** Clippy 0 warnings (workspace + `oo-ui-wasm`), `cargo test --workspace` **111 passed / 0 failed / 3 ignored**, Layer 2 headless Edge E2E **43/43 PASS**, Windows release exe (`25,420,800` bytes; `oo_ui_wasm_bg.wasm` `2,204,223` bytes) deployed to `C:\my_programs\OpenOutlookRust\{openoutlook-desktop.exe,OpenOutlook.exe}`.
+
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).
-2. Check the headless mock against the real Tauri commands (TEST_GAP_ANALYSIS step 3): `v0.1.30` showed the mock can hide a reply-shape bug (a `null` the UI could not parse).
+2. Per-test state isolation in `suite-main.js` (**T3** in [CODE_REVIEW_2026-12-10.md](CODE_REVIEW_2026-12-10.md)) and recorded-IPC contract replay against real commands.
 3. Add a link click to the popout reader suite (it shares `wire_email_frame_links_dyn`, but only the main reading pane is tested) and check links in Compose.
 4. Junk rules suggested from the real Junk folder but not built yet: one domain sending under 3+ display names, a Subject keyword list, and more insurer / lender brands for Impersonation (checking the subject too).
 5. Optional: import messages over 25 MB into Hotmail by recreating them with Graph upload sessions (attachments up to 150 MB) instead of raw MIME import.

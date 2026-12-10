@@ -68,7 +68,7 @@ window.addEventListener("load", () => {
         assert(T.text("bs-mailbox-storage-summary").includes("2 cloud mailbox(es)"), `Unexpected storage summary: ${T.text("bs-mailbox-storage-summary")}`);
 
         await openBackstage("officeaccount");
-        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.35") && T.text("bs-office-ver-line").includes("Rev 60"), 3000, "Version line");
+        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.36") && T.text("bs-office-ver-line").includes("Rev 61"), 3000, "Version line");
         const officeUsers = T.text("bs-office-users");
         assert(officeUsers.includes("alice.tester@outlook.com") && officeUsers.includes("alice.work@gmail.com"), "Missing signed-in users");
 
@@ -334,10 +334,10 @@ window.addEventListener("load", () => {
         await T.ribbon("help");
         $("rib-about").click();
         await waitFor(() => T.visible("about-modal"), 4000, "About modal open");
-        assert(T.text("about-version-line") === "Version 0.1.35 (Rev 60)", `About header "${T.text("about-version-line")}"`);
+        assert(T.text("about-version-line") === "Version 0.1.36 (Rev 61)", `About header "${T.text("about-version-line")}"`);
         // Every detail row is filled from get_env_info (null Linux fields must not blank them).
-        const about = { "about-ver": "0.1.35", "about-rev": "Rev 60", "about-time": "2026-12-09 01:45 UTC",
-          "about-openpst": "openpst-rs 0.1.35 (Rust engine)", "about-platform": "windows / x86_64", "about-session": "native" };
+        const about = { "about-ver": "0.1.36", "about-rev": "Rev 61", "about-time": "2026-12-10 07:35 UTC",
+          "about-openpst": "openpst-rs 0.1.36 (Rust engine)", "about-platform": "windows / x86_64", "about-session": "native" };
         for (const [id, want] of Object.entries(about)) {
           assert(T.text(id) === want, `About ${id}: "${T.text(id)}", expected "${want}"`);
         }
@@ -651,6 +651,51 @@ window.addEventListener("load", () => {
         await waitFor(() => T.text("ppl-list-body").includes("Diana DailyDriver"), 5000, "Diana in People list");
         await waitFor(() => $("ppl-act-photo"), 4000, "Contact Photo button");
         await T.expectIpc("upload_contact_photo", () => $("ppl-act-photo").click());
+      },
+    ],
+    [
+      "Backend -> UI events: sync-status (incl. offline), reminders-updated, open-calendar-date, store-updated",
+      async () => {
+        // Switch back to Mail first so view transitions are observable
+        document.querySelector('.rail-btn[data-view="mail"]').click();
+        await waitFor(() => T.visible("view-mail"), 4000, "Mail view restored");
+
+        await window.__OO_EMIT("sync-status", "⚠ Offline — unable to reach mail server");
+        await waitFor(() => T.text("status-sync").includes("Offline"), 3000, () => `Offline status (got "${T.text("status-sync")}")`);
+        await window.__OO_EMIT("sync-status", "✓ Up to date");
+        await waitFor(() => T.text("status-sync").includes("Up to date"), 3000, "Up to date status");
+
+        await window.__OO_EMIT("reminders-updated", [{ event_id: "r1" }, { event_id: "r2" }]);
+        await waitFor(() => T.visible("status-reminders-btn") && T.text("status-reminders-btn").includes("2"), 3000, "Reminders badge shows 2");
+        await window.__OO_EMIT("reminders-updated", []);
+        await waitFor(() => T.hidden("status-reminders-btn"), 3000, "Reminders badge hides when empty");
+
+        await window.__OO_EMIT("open-calendar-date", "2026-12-15T10:00:00Z");
+        await waitFor(() => T.visible("view-calendar"), 4000, "open-calendar-date switches to Calendar");
+        document.querySelector('.rail-btn[data-view="mail"]').click();
+        await waitFor(() => T.visible("view-mail"), 4000, "Back to Mail");
+
+        await T.expectIpc("list_mounted_stores", () => window.__OO_EMIT("store-updated", 0));
+      },
+    ],
+    [
+      "Closure-leak & re-render stability: 30 rapid list refreshes keep single-fire row listeners and zero WASM errors",
+      async () => {
+        for (let i = 0; i < 15; i++) {
+          $("filter-tab-unread").click();
+          await waitFor(() => $("filter-tab-unread").classList.contains("active"), 2000, "Unread tab active");
+          $("filter-tab-all").click();
+          await waitFor(() => $("filter-tab-all").classList.contains("active"), 2000, "All tab active");
+        }
+        await waitFor(() => T.rows().length >= 1, 3000, "Rows rendered after rapid toggles");
+        const beforeReads = T.count("read_message");
+        T.rows()[0].click();
+        await waitFor(() => T.count("read_message") >= beforeReads + 1, 3000, "Row click fires read_message");
+        await new Promise((r) => setTimeout(r, 80));
+        assert(
+          T.count("read_message") === beforeReads + 1,
+          `Expected exactly 1 read_message after 30 re-renders, got ${T.count("read_message") - beforeReads}`
+        );
       },
     ],
   ]);

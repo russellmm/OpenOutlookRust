@@ -18,7 +18,11 @@ use web_sys::{
 };
 
 use crate::main_dialogs::{doc, get_el, set_hidden, set_input_val, set_text};
-use crate::tauri;
+use crate::tauri::{self, ClosureBag};
+
+thread_local! {
+    static POPUP_CLOSURES: RefCell<ClosureBag> = RefCell::new(ClosureBag::default());
+}
 
 // ==================== SHARED DTO TYPES ====================
 
@@ -261,35 +265,7 @@ pub struct RenderedMessage {
     pub junk_verdict: Option<JunkVerdictDto>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct EnvInfo {
-    #[serde(default)]
-    pub app_version: String,
-    #[serde(default)]
-    pub build_revision: Value,
-    #[serde(default)]
-    pub build_timestamp: String,
-    #[serde(default)]
-    pub openpst_version: String,
-    #[serde(default)]
-    pub os: String,
-    #[serde(default)]
-    pub arch: String,
-    #[serde(default, deserialize_with = "crate::tauri::null_as_default")]
-    pub xdg_session_type: String,
-    #[serde(default)]
-    pub wayland_display: Option<String>,
-}
-
-impl EnvInfo {
-    pub fn revision_str(&self) -> String {
-        match &self.build_revision {
-            Value::String(s) => s.clone(),
-            Value::Number(n) => n.to_string(),
-            _ => String::new(),
-        }
-    }
-}
+pub use oo_ipc::EnvInfo;
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct UiStateDto {
@@ -582,7 +558,7 @@ impl AppShellState {
                 "openpst_version": e.openpst_version,
                 "os": e.os,
                 "arch": e.arch,
-                "xdg_session_type": e.xdg_session_type,
+                "xdg_session_type": e.xdg_session(),
             })
         });
         json!({
@@ -916,6 +892,7 @@ pub fn close_popup_menu() {
         let _ = el.class_list().add_1("hidden");
         el.set_inner_html("");
     }
+    POPUP_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
 }
 
 fn render_popup_items(items: Vec<MenuItem>) {
@@ -923,6 +900,7 @@ fn render_popup_items(items: Vec<MenuItem>) {
         return;
     };
     menu.set_inner_html("");
+    POPUP_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
     for item in items {
         if item.sep {
             if let Ok(sep) = d.create_element("div") {
@@ -972,7 +950,7 @@ fn render_popup_items(items: Vec<MenuItem>) {
             }
         });
         let _ = btn.add_event_listener_with_callback("click", cl.as_ref().unchecked_ref());
-        cl.forget();
+        POPUP_CLOSURES.with(|b| b.borrow_mut().push(cl));
         let _ = menu.append_child(&btn);
     }
 }
@@ -1194,13 +1172,13 @@ pub fn switch_backstage_section(section: &str) {
     }
     match section {
         "security" => {
-            call_window_method("OOMainDialogs", "refreshJunkSecurityView", &[]);
+            crate::main_dialogs::refresh_junk_security_view();
         }
         "saveas" | "attachments" | "print" => {
-            call_window_method("OOMainDialogs", "refreshBackstageMessagePages", &[]);
+            crate::main_dialogs::refresh_backstage_message_pages();
         }
         "officeaccount" => {
-            call_window_method("OOMainDialogs", "refreshOfficeAccountPage", &[]);
+            crate::main_dialogs::refresh_office_account_page();
         }
         _ => {}
     }
@@ -1208,7 +1186,7 @@ pub fn switch_backstage_section(section: &str) {
 
 pub fn open_backstage(ctx: &ShellCtx, section: &str) {
     set_hidden("backstage", false);
-    call_window_method("OOMainDialogs", "refreshBackstageInfoHeader", &[]);
+    crate::main_dialogs::refresh_backstage_info_header();
     switch_backstage_section(section);
     crate::mail_shell::actions::refresh_accounts_view(ctx);
 }

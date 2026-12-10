@@ -41,9 +41,7 @@ use oo_domain::{
     parse_display_address, resolve_recipient_names, split_recipient_tokens,
 };
 use oo_gmail::{GmailClient, MimeAttachment, OutgoingMimeMessage, build_rfc2822_mime};
-use oo_graph::{
-    GRAPH_MAX_ATTACHMENT_BYTES, GraphCalendarEventUpsert, GraphClient, GraphContactUpsert,
-};
+use oo_graph::{GRAPH_MAX_ATTACHMENT_BYTES, GraphClient, GraphContactUpsert};
 use oo_html::{
     ComposeSanitizeMode, DecodedPixelBudget, HtmlImageSource, MAXIMUM_HTML_LENGTH,
     MAXIMUM_IMAGE_BYTES, MAXIMUM_IMAGE_SOURCES, SanitizeStats, ServedImageSlot,
@@ -59,12 +57,15 @@ use oo_junk::{
 use oo_mirror::{AccountMirror, MappedMessage};
 use openpst_rs::{
     AttachmentInfo, CheckReport, FixReport, FolderInfo, ImportAttachment, ImportMessage,
-    ImportRecipient, MsgRow, Pst, SearchHit, SearchOptions, VerifyReport,
+    ImportRecipient, MsgRow, Pst, SearchHit, VerifyReport,
 };
 use serde::{Deserialize, Serialize};
-use sync_engine::{
-    OAuthConfigStatus, OutgoingComposeFile, OutgoingComposePayload, StoredOAuthConfig, SyncSummary,
+use oo_ipc::{
+    ActionResult, ComposeAttachmentDto, CreateFolderResult, DataFileRow, DraftComposeData, EnvInfo,
+    JunkListsSummary, OAuthConfigStatus, SaveDraftResult, StoreSummary, SyncSummary,
+    TransferResultDto,
 };
+use sync_engine::{OutgoingComposeFile, OutgoingComposePayload, StoredOAuthConfig};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
@@ -729,11 +730,13 @@ impl AppState {
 
 /// Reconciles the tray new-mail indicator and taskbar/dock unread badge against actual unread
 /// Inbox messages in mounted account stores according to `options.taskbar_envelope_icon`.
-/// Callers MUST NOT hold `state.stores`, `state.settings`, or `state.tray_indicator` locks.
+/// Never holds any mutex across Tauri/Win32 UI calls (dispatches visual updates via
+/// `run_on_main_thread` after releasing all locks to prevent cross-thread deadlocks).
 fn reconcile_tray_indicator(app: &AppHandle, state: &AppState) {
     let enabled = lock_recover(&state.settings).options.taskbar_envelope_icon;
-    let mut ind = lock_recover(&state.tray_indicator);
 
+    // Read unread Inbox NIDs first WITHOUT holding `state.tray_indicator` so lock ordering
+    // never nests `tray_indicator` and `stores`.
     let (total_account_inbox_unread, inbox_unread_by_store) = {
         let reg = lock_recover(&state.stores);
         let mut total_unread: usize = 0;
@@ -753,14 +756,20 @@ fn reconcile_tray_indicator(app: &AppHandle, state: &AppState) {
         (total_unread, by_store)
     };
 
-    if ind.new_mail_count() > 0 {
-        ind.retain(|sid, nid| match inbox_unread_by_store.get(sid) {
-            Some(unread_set) => unread_set.contains(&nid),
-            None => true,
-        });
-    }
+    let update = {
+        let mut ind = lock_recover(&state.tray_indicator);
+        if ind.new_mail_count() > 0 {
+            ind.retain(|sid, nid| match inbox_unread_by_store.get(sid) {
+                Some(unread_set) => unread_set.contains(&nid),
+                None => true,
+            });
+        }
+        tray::compute_tray_visual_update(&mut ind, enabled, total_account_inbox_unread)
+    };
 
-    tray::apply_tray_visuals(app, &mut ind, enabled, total_account_inbox_unread);
+    if let Some(upd) = update {
+        tray::apply_tray_visual_update(app, upd);
+    }
 }
 
 fn record_new_inbox_mail(app: &AppHandle, state: &AppState, store_id: &str, unread_nids: &[u32]) {
@@ -768,33 +777,6 @@ fn record_new_inbox_mail(app: &AppHandle, state: &AppState, store_id: &str, unre
         lock_recover(&state.tray_indicator).record_new_mail(store_id, unread_nids);
     }
     reconcile_tray_indicator(app, state);
-}
-
-#[derive(Debug, Serialize)]
-struct EnvInfo {
-    app_version: String,
-    build_revision: String,
-    build_timestamp: String,
-    os: String,
-    arch: String,
-    openpst_version: String,
-    image_scheme_origin: String,
-    xdg_session_type: Option<String>,
-    wayland_display: Option<String>,
-    webkit_disable_dmabuf: Option<String>,
-    second_instance_count: u64,
-}
-
-#[derive(Debug, Serialize)]
-struct StoreSummary {
-    store_id: String,
-    path: String,
-    display_name: String,
-    writable: bool,
-    is_sample: bool,
-    account_id: Option<String>,
-    journal_pending: bool,
-    ipm_root: u32,
 }
 
 #[derive(Debug, Serialize)]
@@ -852,13 +834,6 @@ struct RenderedMessage {
 }
 
 #[derive(Debug, Serialize)]
-struct ActionResult {
-    ok: bool,
-    simulated: bool,
-    message: String,
-}
-
-#[derive(Debug, Serialize)]
 struct PstHealthReport {
     check: CheckReport,
     verify: VerifyReport,
@@ -883,61 +858,11 @@ struct FolderJunkScanResult {
     hits: Vec<FolderJunkHit>,
 }
 
-#[derive(Debug, Serialize)]
-struct JunkListsSummary {
-    safe_senders: usize,
-    safe_domains: usize,
-    blocked_senders: usize,
-    blocked_domains: usize,
-    keywords_count: usize,
-    threshold: u32,
-}
-
 #[derive(Debug, Deserialize)]
 struct ComposeInlineImage {
     filename: String,
     cid: String,
     base64_data: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct ComposeAttachmentDto {
-    id: String,
-    filename: String,
-    mime_type: String,
-    size_bytes: u64,
-    #[serde(default)]
-    path: Option<String>,
-    #[serde(default)]
-    base64_data: Option<String>,
-    #[serde(default)]
-    source_store_id: Option<String>,
-    #[serde(default)]
-    source_msg_nid: Option<u32>,
-    #[serde(default)]
-    source_att_index: Option<u32>,
-}
-
-#[derive(Debug, Serialize)]
-struct SaveDraftResult {
-    saved: bool,
-    nid: Option<u32>,
-    server_draft_id: Option<String>,
-    message: String,
-}
-
-#[derive(Debug, Serialize)]
-struct DraftComposeData {
-    nid: Option<u32>,
-    to: String,
-    cc: String,
-    bcc: String,
-    subject: String,
-    html: String,
-    in_reply_to: Option<String>,
-    references: Option<String>,
-    server_draft_id: Option<String>,
-    attachments: Vec<ComposeAttachmentDto>,
 }
 
 #[derive(Debug, Serialize)]
@@ -968,10 +893,41 @@ fn build_error_response(status: u16, msg: &str) -> tauri::http::Response<Vec<u8>
         .unwrap_or_else(|_| tauri::http::Response::new(b"Internal error".to_vec()))
 }
 
+fn install_crash_log_hook(crash_log_path: PathBuf) {
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if let Some(parent) = crash_log_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let thread = std::thread::current();
+        let tname = thread.name().unwrap_or("unnamed");
+        let bt = std::backtrace::Backtrace::force_capture();
+        let entry = format!(
+            "\n=== OpenOutlookRust PANIC (unix={ts}, thread={tname}) ===\n{info}\n{bt}\n"
+        );
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&crash_log_path)
+        {
+            use std::io::Write;
+            let _ = f.write_all(entry.as_bytes());
+        }
+        prev(info);
+    }));
+}
+
 fn main() {
     // Load saved GPU preference before GTK/WebKit or worker threads start so WebKitGTK
     // binds to the chosen GPU (or default display GPU) and avoids headless LLM GPUs.
     let early_cfg = RustConfigFiles::resolve();
+    if let Some(state_dir) = early_cfg.junk_cleaner_log.parent() {
+        install_crash_log_hook(state_dir.join("openoutlook-rust-crash.log"));
+    }
     let early_opts = AppSettings::load_or_default(&early_cfg.settings)
         .unwrap_or_default()
         .options;
@@ -1035,6 +991,26 @@ fn main() {
                 eprintln!("[openoutlook] tray icon unavailable: {err}");
             }
             spawn_background_sync_scheduler(app.handle().clone());
+            // Clean up stale temporary attachment extraction folders (>24h old) in the background.
+            tauri::async_runtime::spawn_blocking(|| {
+                let tmp = std::env::temp_dir();
+                let cutoff = std::time::SystemTime::now()
+                    .checked_sub(Duration::from_secs(24 * 60 * 60));
+                if let (Some(cutoff), Ok(entries)) = (cutoff, std::fs::read_dir(&tmp)) {
+                    for entry in entries.flatten() {
+                        let name = entry.file_name();
+                        if name.to_string_lossy().starts_with("openoutlook-att-") {
+                            if let Ok(meta) = entry.metadata() {
+                                if meta.is_dir()
+                                    && meta.modified().map(|m| m < cutoff).unwrap_or(false)
+                                {
+                                    let _ = std::fs::remove_dir_all(entry.path());
+                                }
+                            }
+                        }
+                    }
+                }
+            });
             Ok(())
         })
         .plugin(tauri_plugin_dialog::init())
@@ -1175,7 +1151,6 @@ fn main() {
             commands::accounts::start_oauth_signin,
             commands::accounts::mount_all_stores,
             commands::accounts::list_mounted_stores,
-            commands::accounts::arrange_message_list,
             commands::accounts::list_data_files,
             commands::accounts::set_default_account,
             commands::accounts::set_account_sync_window,
@@ -1197,7 +1172,6 @@ fn main() {
             commands::calendar::get_calendar_events,
             commands::calendar::list_calendars,
             commands::calendar::fetch_calendar_events,
-            commands::calendar::save_calendar_event,
             commands::calendar::delete_calendar_event,
             commands::calendar::get_reminders,
             commands::calendar::poll_reminders_now,
@@ -1211,7 +1185,6 @@ fn main() {
             commands::people::fetch_contacts,
             commands::people::save_contact,
             commands::people::delete_contact,
-            commands::people::get_contact_photo,
             commands::people::upload_contact_photo,
             // Junk Cleaner, Lists & Trust Center
             commands::junk::get_junk_summary,
@@ -1239,19 +1212,14 @@ fn main() {
             commands::junk::mark_sender_safe,
             commands::junk::mark_sender_blocked,
             // Mail, Folders, Transfers & Attachments
-            commands::mail::get_folders,
             commands::mail::get_messages,
-            commands::mail::search_messages,
             commands::mail::check_pst_health,
             commands::mail::scan_folder_junk,
             commands::mail::read_message,
             commands::mail::set_message_state,
-            commands::mail::delete_message,
             commands::mail::delete_messages,
-            commands::mail::move_message,
             commands::mail::move_messages,
             commands::mail::transfer_messages,
-            commands::mail::get_folder_orders,
             commands::mail::reorder_child_folders,
             commands::mail::create_folder,
             commands::mail::rename_folder,
@@ -1306,7 +1274,10 @@ fn main() {
         .run(|app_handle, event| {
             if let tauri::RunEvent::Exit = event {
                 if let Some(state) = app_handle.try_state::<AppState>() {
-                    lock_recover(&state.tray_indicator).clear_dock_badge(app_handle);
+                    let cleared = lock_recover(&state.tray_indicator).clear_dock_badge_state();
+                    if cleared {
+                        tray::clear_dock_badge_ui(app_handle);
+                    }
                     // Drop all mounted PST/AccountMirror handles cleanly so `.lck` files
                     // are always removed and SQLite WALs flushed on exit.
                     let mut reg = lock_recover(&state.stores);
@@ -1431,6 +1402,153 @@ mod store_registry_tests {
         assert_eq!(trees_after[0].store_id, ms_sid);
 
         drop(stores);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn layer15_rendered_cache_epoch_and_active_message_cache() {
+        let (pst_path, pst) = sample_pst::create_sample_pst_file().expect("sample pst");
+        let ipm = pst.ipm_root();
+        let inbox_nid = pst.folder_find(ipm, "Inbox").expect("Inbox");
+        let rows = pst.messages(inbox_nid).expect("messages");
+        assert!(!rows.is_empty());
+
+        // 1. RenderedMessageCache hit + epoch invalidation
+        let mut rcache = RenderedMessageCache::default();
+        let clean_verdict = JunkEngine::new(JunkLists::default(), JunkKeywords::default())
+            .evaluate(&MessageInspectInput {
+                sender_name: "Sender",
+                sender_email: "sender@example.com",
+                to: "me@example.com",
+                subject: "Hello",
+                transport_headers: Some("Authentication-Results: compauth=pass spf=pass dkim=pass"),
+                own_address: Some("me@example.com"),
+                ..Default::default()
+            });
+        let dummy = RenderedMessage {
+            nid: rows[0].nid,
+            subject: rows[0].subject.clone(),
+            sender_name: rows[0].sender.clone(),
+            sender_email: "sender@example.com".into(),
+            from_display: rows[0].sender.clone(),
+            avatar_initials: "SE".into(),
+            avatar_color: "#0078d4".into(),
+            formatted_date: "12/10/2026".into(),
+            to: "me@example.com".into(),
+            cc: String::new(),
+            sent_iso: None,
+            received_iso: None,
+            attachments: Vec::new(),
+            attachment_size_texts: Vec::new(),
+            safe_html: "<p>Safe</p>".into(),
+            plain_text: "Safe".into(),
+            external_sources: Vec::new(),
+            stats: SanitizeStats {
+                total_images_found: 0,
+                inline_images_resolved: 0,
+                remote_images_blocked: 0,
+                remote_images_loaded: 0,
+                tracking_pixels_filtered: 0,
+                css_beacon_rules_filtered: 0,
+                scripts_stripped: 0,
+                phishing_warning: None,
+            },
+            remote_loaded: false,
+            sender_trusted: false,
+            remote_errors: Vec::new(),
+            junk_verdict: clean_verdict,
+        };
+        let key = RenderedCacheKey {
+            store_id: "sample:1".into(),
+            msg_nid: rows[0].nid,
+            should_load_external: false,
+            epoch: 1,
+        };
+        rcache.insert(key.clone(), None, dummy);
+        assert!(rcache.get(&key).is_some());
+        rcache.clear();
+        assert!(rcache.get(&key).is_none());
+
+        // 2. ActiveMessageCache arrange + neighbor selection
+        let mut active = ActiveMessageCache {
+            rows: rows
+                .iter()
+                .cloned()
+                .map(|r| {
+                    commands::ui::CachedMessageRow::from_msg_row("sample:1", "Sample", inbox_nid, r)
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let arranged = active.arrange(&oo_domain::message_view::ArrangeOptions::default());
+        assert_eq!(arranged.items.len(), rows.len());
+        let removed_nid = active.rows[arranged.items[0].i as usize].nid;
+        let ordered_rows: Vec<(String, u32)> = arranged
+            .items
+            .iter()
+            .map(|it| {
+                let row = &active.rows[it.i as usize];
+                (row.store_id.clone(), row.nid)
+            })
+            .collect();
+        let next = oo_domain::message_view::compute_neighbor_after_removal(
+            &ordered_rows,
+            Some(("sample:1", removed_nid)),
+            "sample:1",
+            &[removed_nid],
+        );
+        if ordered_rows.len() > 1 {
+            assert_eq!(next, Some(ordered_rows[1].clone()));
+        }
+
+        drop(pst);
+        let _ = std::fs::remove_file(&pst_path);
+    }
+
+    #[test]
+    fn layer15_pst_backup_and_writable_reopen_roundtrip() {
+        let tmp = std::env::temp_dir().join(format!(
+            "oo_l15_pst_edit_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let pst_path = tmp.join("EditableArchive.pst");
+        Pst::create(&pst_path, "Editable Archive").expect("create pst");
+
+        // Open read-only first, verify writes are refused
+        let ro = Pst::open(&pst_path, false).expect("open ro");
+        assert!(!ro.is_writable());
+        drop(ro);
+
+        // Unlocked backup copy + writable reopen (mirrors set_pst_editable_mode)
+        let mut bak_os = pst_path.as_os_str().to_os_string();
+        bak_os.push(".bak");
+        let bak_path = PathBuf::from(bak_os);
+        std::fs::copy(&pst_path, &bak_path).expect("copy backup");
+        assert_eq!(
+            std::fs::read(&pst_path).unwrap(),
+            std::fs::read(&bak_path).unwrap()
+        );
+
+        let mut rw = Pst::open(&pst_path, true).expect("open rw");
+        assert!(rw.is_writable());
+        let ipm = rw.ipm_root();
+        let created = rw
+            .folder_create(ipm, "Projects", None)
+            .expect("create folder");
+        assert_ne!(created, 0);
+        let (check, _) = rw.check().expect("check");
+        let verify = rw.verify().expect("verify");
+        assert_eq!(check.problems, 0);
+        assert_eq!(verify.problems, 0);
+
+        drop(rw);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

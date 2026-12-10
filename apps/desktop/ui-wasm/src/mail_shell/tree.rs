@@ -1,6 +1,7 @@
 //! Multi-store folder tree rendering, store/folder collapse persistence, folder selection,
 //! auto-spam check, and folder CRUD prompts (New / Rename / Delete / Mark All Read / Empty Trash).
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use wasm_bindgen_futures::spawn_local;
@@ -21,7 +22,15 @@ use crate::mail_shell::state::{
     save_collapsed_folders, save_collapsed_stores, set_status, update_store_metadata, ArrangeOpts,
     ArrangedMessagesResp, MenuItem, MessageRow, MountedStore, ShellCtx,
 };
-use crate::tauri;
+use crate::tauri::{self, ClosureBag};
+
+thread_local! {
+    static TREE_CLOSURES: RefCell<ClosureBag> = RefCell::new(ClosureBag::default());
+}
+
+fn retain_tree_closure<T: 'static>(cb: T) {
+    TREE_CLOSURES.with(|b| b.borrow_mut().push(cb));
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -185,6 +194,7 @@ pub fn render_folder_tree(ctx: &ShellCtx) {
         return;
     };
     tree.set_inner_html("");
+    TREE_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
 
     let (stores, active_sid, active_fnid, collapsed_stores, collapsed_folders) = {
         let g = ctx.borrow();
@@ -205,13 +215,13 @@ pub fn render_folder_tree(ctx: &ShellCtx) {
             let c = Rc::clone(ctx);
             let cb = Closure::<dyn FnMut(MouseEvent)>::new(move |_| open_sample_pst(&c));
             let _ = b.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-            cb.forget();
+            retain_tree_closure(cb);
         }
         if let Some(b) = get_el::<Element>("btn-empty-file-dyn") {
             let c = Rc::clone(ctx);
             let cb = Closure::<dyn FnMut(MouseEvent)>::new(move |_| open_backstage(&c, "accounts"));
             let _ = b.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-            cb.forget();
+            retain_tree_closure(cb);
         }
         return;
     }
@@ -270,7 +280,7 @@ pub fn render_folder_tree(ctx: &ShellCtx) {
                 render_folder_tree(&c);
             });
             let _ = chev.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-            cb.forget();
+            retain_tree_closure(cb);
             let _ = root_el.append_child(&chev);
         }
 
@@ -303,7 +313,7 @@ pub fn render_folder_tree(ctx: &ShellCtx) {
                         detach_store_action(&c, sid.clone());
                     });
                     let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-                    cb.forget();
+                    retain_tree_closure(cb);
                     let _ = root_el.append_child(&btn);
                 }
             }
@@ -318,7 +328,7 @@ pub fn render_folder_tree(ctx: &ShellCtx) {
                 begin_store_reorder_drag(&c, &e, &st_c, &el_c);
             });
             let _ = root_el.add_event_listener_with_callback("pointerdown", cb.as_ref().unchecked_ref());
-            cb.forget();
+            retain_tree_closure(cb);
         }
 
         // Root click -> select top-level root
@@ -359,7 +369,7 @@ pub fn render_folder_tree(ctx: &ShellCtx) {
                 set_status(&status_msg);
             });
             let _ = root_el.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-            cb.forget();
+            retain_tree_closure(cb);
         }
 
         // Root dblclick -> toggle collapse
@@ -378,7 +388,7 @@ pub fn render_folder_tree(ctx: &ShellCtx) {
                 render_folder_tree(&c);
             });
             let _ = root_el.add_event_listener_with_callback("dblclick", cb.as_ref().unchecked_ref());
-            cb.forget();
+            retain_tree_closure(cb);
         }
 
         // Root contextmenu
@@ -457,7 +467,7 @@ pub fn render_folder_tree(ctx: &ShellCtx) {
             });
             let _ = root_el
                 .add_event_listener_with_callback("contextmenu", cb.as_ref().unchecked_ref());
-            cb.forget();
+            retain_tree_closure(cb);
         }
 
         let _ = tree.append_child(&root_el);
@@ -531,7 +541,7 @@ pub fn render_folder_tree(ctx: &ShellCtx) {
                             "pointerdown",
                             stop_pd.as_ref().unchecked_ref(),
                         );
-                        stop_pd.forget();
+                        retain_tree_closure(stop_pd);
 
                         let c = Rc::clone(ctx);
                         let sid = store.store_id.clone();
@@ -544,7 +554,7 @@ pub fn render_folder_tree(ctx: &ShellCtx) {
                             "click",
                             cb.as_ref().unchecked_ref(),
                         );
-                        cb.forget();
+                        retain_tree_closure(cb);
                     }
                     fchev.set_class_name(&ccls);
                     let _ = row.append_child(&fchev);
@@ -573,7 +583,7 @@ pub fn render_folder_tree(ctx: &ShellCtx) {
                     });
                     let _ = row
                         .add_event_listener_with_callback("pointerdown", cb.as_ref().unchecked_ref());
-                    cb.forget();
+                    retain_tree_closure(cb);
                 }
 
                 // Click select folder
@@ -589,7 +599,7 @@ pub fn render_folder_tree(ctx: &ShellCtx) {
                         select_folder(&c, sid.clone(), fnid, fname.clone());
                     });
                     let _ = row.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-                    cb.forget();
+                    retain_tree_closure(cb);
                 }
 
                 // Dblclick toggle collapse
@@ -602,7 +612,7 @@ pub fn render_folder_tree(ctx: &ShellCtx) {
                         toggle_folder_collapsed(&c, &sid, fnid);
                     });
                     let _ = row.add_event_listener_with_callback("dblclick", cb.as_ref().unchecked_ref());
-                    cb.forget();
+                    retain_tree_closure(cb);
                 }
 
                 // Context menu
@@ -690,7 +700,7 @@ pub fn render_folder_tree(ctx: &ShellCtx) {
                     });
                     let _ = row
                         .add_event_listener_with_callback("contextmenu", cb.as_ref().unchecked_ref());
-                    cb.forget();
+                    retain_tree_closure(cb);
                 }
 
                 let _ = tree.append_child(&row);

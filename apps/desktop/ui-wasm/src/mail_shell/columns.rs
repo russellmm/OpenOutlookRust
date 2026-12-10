@@ -20,22 +20,7 @@ use crate::main_dialogs::{doc, get_el, reset_modal_position_by_id, set_hidden};
 
 use super::state::{open_context_menu_at, persist_ui_state, MenuItem, ShellCtx};
 
-/// Column keys in default order (same as `oo_domain::ui_state::LIST_COLUMN_KEYS`).
-pub const COL_KEYS: [&str; 11] = [
-    "sender",
-    "subject",
-    "folder",
-    "date",
-    "size",
-    "to",
-    "cc",
-    "sent",
-    "importance",
-    "conversation",
-    "message_class",
-];
-/// Shown until the user picks fields (same as `LIST_DEFAULT_VISIBLE`).
-pub const DEFAULT_VISIBLE: [&str; 5] = ["sender", "subject", "folder", "date", "size"];
+pub use oo_ipc::{LIST_COLUMN_KEYS as COL_KEYS, LIST_DEFAULT_VISIBLE as DEFAULT_VISIBLE};
 
 /// The name the Field Chooser and menus use for a column.
 pub fn col_label(key: &str) -> &'static str {
@@ -53,8 +38,8 @@ pub fn col_label(key: &str) -> &'static str {
         _ => "Message Class",
     }
 }
-const MIN_W: f64 = 40.0;
-const MAX_W: f64 = 1200.0;
+const MIN_W: f64 = oo_ipc::LIST_COLUMN_MIN_WIDTH as f64;
+const MAX_W: f64 = oo_ipc::LIST_COLUMN_MAX_WIDTH as f64;
 /// Pointer travel (px) before a header press becomes a reorder drag.
 const DRAG_START_PX: f64 = 6.0;
 

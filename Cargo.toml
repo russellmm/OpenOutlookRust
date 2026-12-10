@@ -6,6 +6,7 @@ members = [
     "crates/openpst-rs",
     "crates/pstlab",
     "crates/oo-html",
+    "crates/oo-ipc",
     "crates/oo-domain",
     "crates/oo-auth",
     "crates/oo-mirror",
@@ -16,7 +17,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.35"
+version = "0.1.36"
 edition = "2021"
 license = "MIT"
 
@@ -24,6 +25,7 @@ license = "MIT"
 openpst-text = { path = "crates/openpst-text" }
 openpst-rs = { path = "crates/openpst-rs" }
 oo-html = { path = "crates/oo-html" }
+oo-ipc = { path = "crates/oo-ipc" }
 oo-domain = { path = "crates/oo-domain" }
 oo-auth = { path = "crates/oo-auth" }
 oo-mirror = { path = "crates/oo-mirror" }

@@ -68,6 +68,9 @@ pub fn spawn_background_sync_scheduler(app: AppHandle) {
                 ticks_since_full_sync = 0;
             }
 
+            let mut full_sync_ok: usize = 0;
+            let mut full_sync_err: usize = 0;
+
             for account in accounts {
                 let sid = account_store_id(&account.id);
                 let Ok(provider_cfg) =
@@ -169,7 +172,6 @@ pub fn spawn_background_sync_scheduler(app: AppHandle) {
                 };
 
                 let mut changed = false;
-                let mut new_unread_inbox_nids: Vec<u32> = Vec::new();
                 let _ = app.emit(
                     "sync-status",
                     format!("⟳ Syncing {}…", account.email),
@@ -195,26 +197,31 @@ pub fn spawn_background_sync_scheduler(app: AppHandle) {
                     }
                     AccountProvider::LocalPst => Err("local".into()),
                 };
-                if let Ok(output) = res {
-                    if output.summary.imported > 0 || output.summary.updated > 0 {
-                        changed = true;
+                match res {
+                    Ok(output) => {
+                        full_sync_ok += 1;
+                        if output.summary.imported > 0 || output.summary.updated > 0 {
+                            changed = true;
+                        }
+                        if !output.calendar_events.is_empty() {
+                            let mut cal = lock_recover(&state.calendar_events);
+                            cal.retain(|e| e.account_id != account.id);
+                            cal.extend(output.calendar_events);
+                            cal.sort_by(|a, b| a.start_iso.cmp(&b.start_iso));
+                        }
+                        if !output.contacts.is_empty() {
+                            let mut people = lock_recover(&state.contacts);
+                            people.retain(|c| c.account_id != account.id);
+                            people.extend(output.contacts);
+                            people.sort_by_key(|a| a.display_name.to_ascii_lowercase());
+                        }
+                        record_new_inbox_mail(&app, &state, &sid, &output.new_unread_inbox_nids);
                     }
-                    new_unread_inbox_nids = output.new_unread_inbox_nids;
-                    if !output.calendar_events.is_empty() {
-                        let mut cal = lock_recover(&state.calendar_events);
-                        cal.retain(|e| e.account_id != account.id);
-                        cal.extend(output.calendar_events);
-                        cal.sort_by(|a, b| a.start_iso.cmp(&b.start_iso));
-                    }
-                    if !output.contacts.is_empty() {
-                        let mut people = lock_recover(&state.contacts);
-                        people.retain(|c| c.account_id != account.id);
-                        people.extend(output.contacts);
-                        people.sort_by_key(|a| a.display_name.to_ascii_lowercase());
+                    Err(err) => {
+                        full_sync_err += 1;
+                        eprintln!("[openoutlook] background sync for {} skipped/failed: {err}", account.email);
                     }
                 }
-
-                record_new_inbox_mail(&app, &state, &sid, &new_unread_inbox_nids);
 
                 if changed {
                     let _ = app.emit("store-updated", 0u32);
@@ -222,7 +229,14 @@ pub fn spawn_background_sync_scheduler(app: AppHandle) {
             }
 
             if full_sync_due {
-                let _ = app.emit("sync-status", "✓ Up to date");
+                let status_msg = if full_sync_err > 0 && full_sync_ok == 0 {
+                    "⚠ Offline — unable to reach mail server"
+                } else if full_sync_err > 0 {
+                    "⚠ Synced with errors (some accounts offline)"
+                } else {
+                    "✓ Up to date"
+                };
+                let _ = app.emit("sync-status", status_msg);
             }
 
             // (Periodic Calendar Reminders poller runs in its own task above so mailbox sync never blocks popups.)

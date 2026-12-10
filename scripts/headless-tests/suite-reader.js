@@ -20,6 +20,11 @@ window.addEventListener("load", () => {
         assert(T.text("r-plain").includes("attached Q4 budget spreadsheet"), `Unexpected plain text: ${T.text("r-plain")}`);
         btnPlain.click();
         await waitFor(() => !btnPlain.classList.contains("active-toggle") && T.hidden("r-plain"), 2000, "Plain text off");
+
+        await window.__OO_EMIT("ui-state-updated", { theme: "dark" });
+        await waitFor(() => document.documentElement.getAttribute("data-theme") === "dark", 3000, "Popout syncs dark theme via ui-state-updated");
+        await window.__OO_EMIT("ui-state-updated", { theme: "light" });
+        await waitFor(() => !document.documentElement.getAttribute("data-theme"), 3000, "Popout syncs light theme via ui-state-updated");
       },
     ],
     [

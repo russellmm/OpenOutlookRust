@@ -14,26 +14,9 @@ use crate::paths::ensure_private_dir;
 
 const MAX_UI_STATE_BYTES: u64 = 1024 * 1024;
 
-/// Message-list columns that can be reordered and resized, in default order:
-/// the five standard columns, then the Field Chooser columns.
-pub const LIST_COLUMN_KEYS: [&str; 11] = [
-    "sender",
-    "subject",
-    "folder",
-    "date",
-    "size",
-    "to",
-    "cc",
-    "sent",
-    "importance",
-    "conversation",
-    "message_class",
-];
-/// Columns shown when the user has not used the Field Chooser.
-pub const LIST_DEFAULT_VISIBLE: [&str; 5] = ["sender", "subject", "folder", "date", "size"];
-/// Width limits (px) for a resized message-list column.
-pub const LIST_COLUMN_MIN_WIDTH: u32 = 40;
-pub const LIST_COLUMN_MAX_WIDTH: u32 = 1200;
+pub use oo_ipc::{
+    LIST_COLUMN_KEYS, LIST_COLUMN_MAX_WIDTH, LIST_COLUMN_MIN_WIDTH, LIST_DEFAULT_VISIBLE,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]

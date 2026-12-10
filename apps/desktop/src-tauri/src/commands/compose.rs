@@ -537,45 +537,54 @@ pub async fn open_compose_window(
 }
 
 #[tauri::command]
-pub fn load_draft_for_compose(
+pub async fn load_draft_for_compose(
     store_id: Option<String>,
     msg_nid: u32,
     state: State<'_, AppState>,
 ) -> Result<DraftComposeData, String> {
-    let reg = lock_recover(&state.stores);
-    let resolved_sid = reg.resolve_id(store_id.as_deref())?;
-    let store = reg.get(Some(&resolved_sid))?;
-    let pst = store.pst();
+    let stores_arc = Arc::clone(&state.stores);
+    let (to, cc, bcc, subject, raw_html, cid_map, server_draft_id, attachments) =
+        tauri::async_runtime::spawn_blocking(move || {
+            let reg = lock_recover(&stores_arc);
+            let resolved_sid = reg.resolve_id(store_id.as_deref())?;
+            let store = reg.get(Some(&resolved_sid))?;
+            let pst = store.pst();
 
-    let ipm = pst.ipm_root();
-    let drafts_nid = pst
-        .folder_find(ipm, "Drafts")
-        .map_err(|_| "Drafts folder not found in open PST".to_string())?;
-    let draft_rows = pst.messages(drafts_nid).map_err(|e| e.to_string())?;
-    if !draft_rows.iter().any(|r| r.nid == msg_nid) {
-        return Err(format!(
-            "Refused: message NID 0x{msg_nid:X} is not in the Drafts folder"
-        ));
-    }
+            let ipm = pst.ipm_root();
+            let drafts_nid = pst
+                .folder_find(ipm, "Drafts")
+                .map_err(|_| "Drafts folder not found in open PST".to_string())?;
+            let draft_rows = pst.messages(drafts_nid).map_err(|e| e.to_string())?;
+            if !draft_rows.iter().any(|r| r.nid == msg_nid) {
+                return Err(format!(
+                    "Refused: message NID 0x{msg_nid:X} is not in the Drafts folder"
+                ));
+            }
 
-    let server_draft_id = match store {
-        OpenStore::AccountMirror { mirror, .. } => mirror
-            .sync_db()
-            .get_message_by_pst_nid(msg_nid)
-            .ok()
-            .flatten()
-            .map(|m| m.remote_id),
-        _ => None,
-    };
+            let server_draft_id = match store {
+                OpenStore::AccountMirror { mirror, .. } => mirror
+                    .sync_db()
+                    .get_message_by_pst_nid(msg_nid)
+                    .ok()
+                    .flatten()
+                    .map(|m| m.remote_id),
+                _ => None,
+            };
 
-    let msg = pst.open_message(msg_nid).map_err(|e| e.to_string())?;
-    let to = msg.to();
-    let cc = msg.cc();
-    let bcc = msg.bcc();
-    let subject = msg.subject();
-    let (raw_html, cid_map) = extract_sanitizable_body(&msg);
+            let msg = pst.open_message(msg_nid).map_err(|e| e.to_string())?;
+            let to = msg.to();
+            let cc = msg.cc();
+            let bcc = msg.bcc();
+            let subject = msg.subject();
+            let (raw_html, cid_map) = extract_sanitizable_body(&msg);
+            let attachments = extract_regular_attachments_for_compose(&resolved_sid, msg_nid, &msg);
+            Ok::<_, String>((to, cc, bcc, subject, raw_html, cid_map, server_draft_id, attachments))
+        })
+        .await
+        .map_err(|e| format!("Load draft worker failed: {e}"))??;
+
+    // Sanitize outside `state.stores` lock
     let safe_fragment = sanitize_for_compose_editor(&raw_html, &cid_map, &state)?;
-    let attachments = extract_regular_attachments_for_compose(&resolved_sid, msg_nid, &msg);
 
     Ok(DraftComposeData {
         nid: Some(msg_nid),
@@ -592,34 +601,71 @@ pub fn load_draft_for_compose(
 }
 
 #[tauri::command]
-pub fn load_reply_forward_data(
+pub async fn load_reply_forward_data(
     store_id: Option<String>,
     msg_nid: u32,
     mode: String,
     state: State<'_, AppState>,
 ) -> Result<DraftComposeData, String> {
-    let reg = lock_recover(&state.stores);
-    let resolved_sid = reg.resolve_id(store_id.as_deref())?;
-    let store = reg.get(Some(&resolved_sid))?;
-    let own_email = reg
-        .mounted
-        .get(&resolved_sid)
-        .and_then(store_own_email)
-        .map(|s| s.to_ascii_lowercase());
-    let msg = store.pst().open_message(msg_nid).map_err(|e| e.to_string())?;
+    let stores_arc = Arc::clone(&state.stores);
+    let mode_work = mode.clone();
+    let (
+        orig_subj,
+        sender_email,
+        sender_name,
+        orig_to,
+        orig_cc,
+        orig_mid,
+        date_str,
+        own_email,
+        raw_html,
+        cid_map,
+        attachments,
+    ) = tauri::async_runtime::spawn_blocking(move || {
+        let reg = lock_recover(&stores_arc);
+        let resolved_sid = reg.resolve_id(store_id.as_deref())?;
+        let store = reg.get(Some(&resolved_sid))?;
+        let own_email = reg
+            .mounted
+            .get(&resolved_sid)
+            .and_then(store_own_email)
+            .map(|s| s.to_ascii_lowercase());
+        let msg = store.pst().open_message(msg_nid).map_err(|e| e.to_string())?;
 
-    let orig_subj = msg.subject();
-    let sender_email = msg.sender_email();
-    let sender_name = msg.sender_name();
-    let orig_to = msg.to();
-    let orig_cc = msg.cc();
-    let orig_mid = msg
-        .str_prop(0x1035)
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    let date_str = openpst_rs::filetime_to_iso(msg.received())
-        .or_else(|| openpst_rs::filetime_to_iso(msg.sent()))
-        .unwrap_or_default();
+        let orig_subj = msg.subject();
+        let sender_email = msg.sender_email();
+        let sender_name = msg.sender_name();
+        let orig_to = msg.to();
+        let orig_cc = msg.cc();
+        let orig_mid = msg
+            .str_prop(0x1035)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let date_str = openpst_rs::filetime_to_iso(msg.received())
+            .or_else(|| openpst_rs::filetime_to_iso(msg.sent()))
+            .unwrap_or_default();
+        let attachments = if mode_work == "forward" {
+            extract_regular_attachments_for_compose(&resolved_sid, msg_nid, &msg)
+        } else {
+            Vec::new()
+        };
+        let (raw_html, cid_map) = extract_sanitizable_body(&msg);
+        Ok::<_, String>((
+            orig_subj,
+            sender_email,
+            sender_name,
+            orig_to,
+            orig_cc,
+            orig_mid,
+            date_str,
+            own_email,
+            raw_html,
+            cid_map,
+            attachments,
+        ))
+    })
+    .await
+    .map_err(|e| format!("Load reply/forward worker failed: {e}"))??;
 
     let (to, cc, subject) = match mode.as_str() {
         "reply" => (
@@ -661,14 +707,7 @@ pub fn load_reply_forward_data(
         _ => (String::new(), String::new(), orig_subj.clone()),
     };
 
-    // Preserve all non-inline file attachments when forwarding
-    let attachments = if mode == "forward" {
-        extract_regular_attachments_for_compose(&resolved_sid, msg_nid, &msg)
-    } else {
-        Vec::new()
-    };
-
-    let (raw_html, cid_map) = extract_sanitizable_body(&msg);
+    // Sanitize outside `state.stores` lock
     let quoted_body = sanitize_for_compose_editor(&raw_html, &cid_map, &state)?;
 
     let from_disp = escape_html(&if sender_email.is_empty() {

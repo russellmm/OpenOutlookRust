@@ -168,36 +168,6 @@ pub async fn delete_contact(
 }
 
 #[tauri::command]
-pub async fn get_contact_photo(
-    account_id: Option<String>,
-    contact_id: String,
-    state: State<'_, AppState>,
-) -> Result<Option<String>, String> {
-    if contact_id.trim().is_empty() {
-        return Ok(None);
-    }
-    let (account, token) = get_microsoft_account_and_token(&state, account_id.as_deref()).await?;
-    let cache_key = format!("{}|{contact_id}", account.id);
-    if let Some(cached) = lock_recover(&state.contact_photos).get(&cache_key).cloned() {
-        return Ok(cached);
-    }
-    let graph = GraphClient::new().map_err(|e| e.to_string())?;
-    let data_url = match graph.get_contact_photo(&token, &contact_id).await {
-        Ok(Some((_ct, bytes))) => {
-            if let Ok(info) = validate_image(&bytes) {
-                let b64 = base64::engine::general_purpose::STANDARD.encode(&bytes);
-                Some(format!("data:{};base64,{b64}", info.mime_type))
-            } else {
-                None
-            }
-        }
-        _ => None,
-    };
-    lock_recover(&state.contact_photos).insert(cache_key, data_url.clone());
-    Ok(data_url)
-}
-
-#[tauri::command]
 pub async fn upload_contact_photo(
     account_id: Option<String>,
     contact_id: String,

@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use leptos::task::spawn_local;
+use wasm_bindgen_futures::spawn_local;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
@@ -13,7 +13,11 @@ use crate::main_dialogs::{
     bind_backdrop_close, bind_click, bind_event, doc, flatten_folders, get_el, get_shell_snapshot,
     input_val, reset_modal_position_by_id, set_disabled, set_hidden, set_input_val, set_text,
 };
-use crate::tauri;
+use crate::tauri::{self, ClosureBag};
+
+thread_local! {
+    static MC_TREE_CLOSURES: RefCell<ClosureBag> = RefCell::new(ClosureBag::default());
+}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -193,6 +197,7 @@ pub fn init() -> MoveCopyApi {
             };
             let q = input_val("mc-filter").trim().to_ascii_lowercase();
             tree_el.set_inner_html("");
+            MC_TREE_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
 
             let snap = get_shell_snapshot();
             let writable_stores: Vec<_> = snap
@@ -280,7 +285,7 @@ pub fn init() -> MoveCopyApi {
                     });
                     let _ = root_node
                         .add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-                    cb.forget();
+                    MC_TREE_CLOSURES.with(|b| b.borrow_mut().push(cb));
                     let _ = tree_el.append_child(&root_node);
                 }
 
@@ -352,7 +357,7 @@ pub fn init() -> MoveCopyApi {
                                 "click",
                                 cb_click.as_ref().unchecked_ref(),
                             );
-                            cb_click.forget();
+                            MC_TREE_CLOSURES.with(|b| b.borrow_mut().push(cb_click));
 
                             let st_d = Rc::clone(&state);
                             let conf_d = Rc::clone(&confirm_modal);
@@ -373,7 +378,7 @@ pub fn init() -> MoveCopyApi {
                                 "dblclick",
                                 cb_dbl.as_ref().unchecked_ref(),
                             );
-                            cb_dbl.forget();
+                            MC_TREE_CLOSURES.with(|b| b.borrow_mut().push(cb_dbl));
                         }
                         let _ = tree_el.append_child(&node_el);
                     }

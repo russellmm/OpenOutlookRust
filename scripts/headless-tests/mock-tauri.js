@@ -594,12 +594,12 @@
         // Exactly what the Windows backend sends (commands/settings.rs): the
         // revision is a string and the Linux-only fields are null.
         return {
-          app_version: "0.1.35",
-          build_revision: "60",
-          build_timestamp: "2026-12-09 01:45 UTC",
+          app_version: "0.1.36",
+          build_revision: "61",
+          build_timestamp: "2026-12-10 07:35 UTC",
           os: "windows",
           arch: "x86_64",
-          openpst_version: "0.1.35",
+          openpst_version: "0.1.36",
           image_scheme_origin: "http://oo-img.localhost",
           xdg_session_type: null,
           wayland_display: null,
@@ -687,8 +687,6 @@
       }
       case "open_file_location":
         return `Opened folder for ${args.path}`;
-      case "get_folder_orders":
-        return JSON.parse(JSON.stringify(state.folderOrders));
       case "get_arranged_messages": {
         const key = `${args.storeId}:${args.folderNid}`;
         state.lastCachedFolderKey = key;

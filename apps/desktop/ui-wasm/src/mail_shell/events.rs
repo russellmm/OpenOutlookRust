@@ -99,15 +99,11 @@ fn toggle_folder_pane() {
 }
 
 fn open_move_copy_modal(src_store_id: &str, nids: &[u32], is_copy: bool) {
-    let opts = json!({
-        "srcStoreId": src_store_id,
-        "nids": nids,
-        "isCopy": is_copy,
+    crate::main_dialogs::open_move_copy_modal(crate::main_dialogs::movecopy::OpenMoveCopyArgs {
+        src_store_id: src_store_id.to_string(),
+        nids: nids.to_vec(),
+        is_copy,
     });
-    // Must be a plain JS object: serde_wasm_bindgen::to_value() turns a serde_json map into a JS Map,
-    // which OpenMoveCopyArgs cannot deserialize, so the dialog silently never opened (Ctrl+Shift+V,
-    // ribbon Move > Move to Other Folder / Copy to Folder).
-    call_window_method("OOMainDialogs", "openMoveCopyModal", &[tauri::to_json_js(&opts)]);
 }
 
 #[derive(Serialize)]
@@ -441,25 +437,13 @@ pub fn wire_all_events(ctx: &ShellCtx) {
                     .disabled(!has_msg),
                     MenuItem::sep(),
                     MenuItem::action("Clean Junk Folder Now…", move || {
-                        let arg = match active_sid.as_deref() {
-                            Some(s) => wasm_bindgen::JsValue::from_str(s),
-                            None => wasm_bindgen::JsValue::NULL,
-                        };
-                        call_window_method("OOMainDialogs", "openCleanJunkModal", &[arg]);
+                        crate::main_dialogs::open_clean_junk_modal(active_sid.clone());
                     }),
                     MenuItem::action("Junk E-mail Options…", || {
-                        call_window_method(
-                            "OOMainDialogs",
-                            "openJunkOptionsModal",
-                            &[wasm_bindgen::JsValue::from_str("options")],
-                        );
+                        crate::main_dialogs::open_junk_options_modal("options");
                     }),
                     MenuItem::action("Junk Cleaner & 19 Rules Settings…", || {
-                        call_window_method(
-                            "OOMainDialogs",
-                            "openAccountSettingsModal",
-                            &[wasm_bindgen::JsValue::from_str("junk")],
-                        );
+                        crate::main_dialogs::open_account_settings_modal("junk");
                     }),
                 ],
             );
@@ -770,11 +754,7 @@ pub fn wire_all_events(ctx: &ShellCtx) {
         });
     }
     on_click("rib-account-settings", || {
-        call_window_method(
-            "OOMainDialogs",
-            "openAccountSettingsModal",
-            &[wasm_bindgen::JsValue::from_str("email")],
-        );
+        crate::main_dialogs::open_account_settings_modal("email");
     });
 
     // ==================== RIBBON FOLDER ====================
@@ -947,11 +927,7 @@ pub fn wire_all_events(ctx: &ShellCtx) {
                 ),
                 MenuItem::sep(),
                 MenuItem::action("Options…", || {
-                    call_window_method(
-                        "OOMainDialogs",
-                        "openReadingPaneOptionsModal",
-                        &[wasm_bindgen::JsValue::from_bool(true)],
-                    );
+                    crate::main_dialogs::open_reading_pane_options_modal(true);
                 }),
             ],
         );
@@ -976,10 +952,10 @@ pub fn wire_all_events(ctx: &ShellCtx) {
             let Some(env) = env_opt else {
                 return;
             };
-            let sess = if env.xdg_session_type.is_empty() {
+            let sess = if env.xdg_session().is_empty() {
                 "native"
             } else {
-                env.xdg_session_type.as_str()
+                env.xdg_session()
             };
             let text = format!(
                 "OpenOutlook v{} (Rev {}) | Built {} | openpst-rs {} | {}/{} ({sess})",
@@ -1229,22 +1205,14 @@ pub fn wire_all_events(ctx: &ShellCtx) {
                         },
                         move || {
                             if is_junk {
-                                let arg = match s_clean.as_deref() {
-                                    Some(s) => wasm_bindgen::JsValue::from_str(s),
-                                    None => wasm_bindgen::JsValue::NULL,
-                                };
-                                call_window_method("OOMainDialogs", "openCleanJunkModal", &[arg]);
+                                crate::main_dialogs::open_clean_junk_modal(s_clean.clone());
                             } else {
                                 open_backstage(&c4, "security");
                             }
                         },
                     ),
                     MenuItem::action("Junk E-mail Options…", || {
-                        call_window_method(
-                            "OOMainDialogs",
-                            "openJunkOptionsModal",
-                            &[wasm_bindgen::JsValue::from_str("options")],
-                        );
+                        crate::main_dialogs::open_junk_options_modal("options");
                     }),
                     MenuItem::sep(),
                     MenuItem::action("Turn Off Automatic Inbox Spam Check", move || {
@@ -1800,35 +1768,35 @@ pub fn wire_all_events(ctx: &ShellCtx) {
                     return;
                 }
                 if is_modal_open("signatures-modal") {
-                    call_window_method("OOMainDialogs", "closeSignaturesModal", &[]);
+                    crate::main_dialogs::close_signatures_modal();
                     return;
                 }
                 if is_modal_open("editor-options-modal") {
-                    call_window_method("OOMainDialogs", "closeEditorOptionsModal", &[]);
+                    crate::main_dialogs::close_editor_options_modal();
                     return;
                 }
                 if is_modal_open("reading-pane-options-modal") {
-                    call_window_method("OOMainDialogs", "closeReadingPaneOptionsModal", &[]);
+                    crate::main_dialogs::close_reading_pane_options_modal();
                     return;
                 }
                 if is_modal_open("outlook-options-modal") {
-                    call_window_method("OOMainDialogs", "closeOutlookOptionsModal", &[]);
+                    crate::main_dialogs::close_outlook_options_modal();
                     return;
                 }
                 if is_modal_open("datafile-settings-modal") {
-                    call_window_method("OOMainDialogs", "closeDataFileSettingsModal", &[]);
+                    crate::main_dialogs::close_data_file_settings_modal();
                     return;
                 }
                 if is_modal_open("account-settings-modal") {
-                    call_window_method("OOMainDialogs", "closeAccountSettingsModal", &[]);
+                    crate::main_dialogs::close_account_settings_modal();
                     return;
                 }
                 if is_modal_open("junk-options-modal") {
-                    call_window_method("OOMainDialogs", "closeJunkOptionsModal", &[]);
+                    crate::main_dialogs::close_junk_options_modal();
                     return;
                 }
                 if is_modal_open("clean-junk-modal") {
-                    call_window_method("OOMainDialogs", "closeCleanJunkModal", &[]);
+                    crate::main_dialogs::close_clean_junk_modal();
                     return;
                 }
                 if is_modal_open("props-modal") {
@@ -1836,7 +1804,7 @@ pub fn wire_all_events(ctx: &ShellCtx) {
                     return;
                 }
                 if is_modal_open("move-copy-modal") {
-                    call_window_method("OOMainDialogs", "closeMoveCopyModal", &[]);
+                    crate::main_dialogs::close_move_copy_modal();
                     return;
                 }
                 if is_modal_open("about-modal") {
@@ -2668,10 +2636,10 @@ pub fn boot_app(ctx: &ShellCtx) {
         sync_filter_tabs_ui(&c);
 
         if let Ok(env) = tauri::invoke_no_args::<EnvInfo>("get_env_info").await {
-            let sess = if env.xdg_session_type.is_empty() {
+            let sess = if env.xdg_session().is_empty() {
                 "native"
             } else {
-                env.xdg_session_type.as_str()
+                env.xdg_session()
             };
             set_text(
                 "badge-env",
@@ -2705,7 +2673,7 @@ pub fn boot_app(ctx: &ShellCtx) {
                 let empty = stores.is_empty();
                 c.borrow_mut().mounted_stores = stores;
                 update_store_metadata(&c);
-                call_window_method("OOMainDialogs", "refreshBackstageInfoHeader", &[]);
+                crate::main_dialogs::refresh_backstage_info_header();
                 render_folder_tree(&c);
                 if !empty {
                     if let Some((sid, nid, name)) = first_pick {

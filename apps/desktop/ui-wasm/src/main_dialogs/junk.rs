@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use leptos::task::spawn_local;
+use wasm_bindgen_futures::spawn_local;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use wasm_bindgen::closure::Closure;
@@ -17,7 +17,13 @@ use crate::main_dialogs::{
     get_shell_snapshot, input_val, is_checked, is_hidden, reset_modal_position_by_id, set_checked,
     set_disabled, set_hidden, set_input_val, set_text, SharedState,
 };
-use crate::tauri::{self, OpenDialogOptions, SaveDialogFilter, SaveDialogOptions};
+use crate::tauri::{self, ClosureBag, OpenDialogOptions, SaveDialogFilter, SaveDialogOptions};
+
+thread_local! {
+    static JC_RULES_CLOSURES: RefCell<ClosureBag> = RefCell::new(ClosureBag::default());
+    static JK_LIST_CLOSURES: RefCell<ClosureBag> = RefCell::new(ClosureBag::default());
+    static CJ_LIST_CLOSURES: RefCell<ClosureBag> = RefCell::new(ClosureBag::default());
+}
 
 pub fn rule_id_to_field(id: &str) -> Option<&'static str> {
     match id {
@@ -328,6 +334,7 @@ pub fn init(shared: SharedState) -> JunkDialogsApi {
             };
             if let Ok(lines) = tauri::invoke_no_args::<Vec<String>>("get_junk_cleaner_log").await {
                 box_el.set_inner_html("");
+            CJ_LIST_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
                 if lines.is_empty() {
                     if let Ok(div) = d.create_element("div") {
                         div.set_class_name("log-line info");
@@ -430,6 +437,7 @@ pub fn init(shared: SharedState) -> JunkDialogsApi {
             set_input_val("jc-bulk-level", &bulk.to_string());
 
             rules_box.set_inner_html("");
+            JC_RULES_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
             let catalog = bundle
                 .get("rule_catalog")
                 .and_then(|v| v.as_array())
@@ -471,7 +479,7 @@ pub fn init(shared: SharedState) -> JunkDialogsApi {
                                 "change",
                                 ev_cb.as_ref().unchecked_ref(),
                             );
-                            ev_cb.forget();
+                            JC_RULES_CLOSURES.with(|b| b.borrow_mut().push(ev_cb));
                         }
                         let _ = lbl.append_child(&cb);
                     }
@@ -523,6 +531,7 @@ pub fn init(shared: SharedState) -> JunkDialogsApi {
             set_input_val("jk-comma-input", &comma_joined.join(", "));
 
             list_el.set_inner_html("");
+            JK_LIST_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
             if kws.is_empty() {
                 list_el.set_inner_html(
                     "<div class=\"empty-state\" style=\"padding:12px;\">No From-line junk keywords configured yet. Type comma-separated keywords above or click <strong>Import Original OpenOutlook Rules &amp; Keywords</strong>.</div>",
@@ -560,7 +569,7 @@ pub fn init(shared: SharedState) -> JunkDialogsApi {
                             }
                         });
                         let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-                        cb.forget();
+                        JK_LIST_CLOSURES.with(|b| b.borrow_mut().push(cb));
                         let _ = row.append_child(&btn);
                     }
                 }
@@ -753,6 +762,7 @@ pub fn init(shared: SharedState) -> JunkDialogsApi {
             let items = cj_preview_items.borrow().clone();
             let sel_count = cj_selected_nids.borrow().len();
             box_el.set_inner_html("");
+            CJ_LIST_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
             set_text("cj-selected-count", &format!("{sel_count} of {} selected", items.len()));
             set_disabled("btn-cj-run", sel_count == 0);
             if items.is_empty() {
@@ -785,7 +795,7 @@ pub fn init(shared: SharedState) -> JunkDialogsApi {
                             set_disabled("btn-cj-run", n == 0);
                         });
                         let _ = cb.add_event_listener_with_callback("change", on_ch.as_ref().unchecked_ref());
-                        on_ch.forget();
+                        CJ_LIST_CLOSURES.with(|b| b.borrow_mut().push(on_ch));
                         let _ = row.append_child(&cb);
                     }
                 }

@@ -1,7 +1,7 @@
 # OpenOutlookRust — Test Suite Gap Analysis
 
 Reviewed: commit `e3ab7d0` (daily-driver E2E suite), 2026-12-09.
-Scope: `scripts/test-daily-driver.ps1` → Layer 1 (`apps/desktop/src-tauri/tests/daily_driver_e2e.rs`, 6 scenarios) and Layer 2 (`scripts/headless-tests/*`, 18 headless Edge tests across 5 suites at review time; 41 across 6 suites as of v0.1.35, see sections 5a–5b).
+Scope: `scripts/test-daily-driver.ps1` → Layer 1 (`apps/desktop/src-tauri/tests/daily_driver_e2e.rs`, 6 scenarios), Layer 1.5 (`sync_engine.rs` & `main.rs`, 5 integration tests), and Layer 2 (`scripts/headless-tests/*`, 18 headless Edge tests across 5 suites at review time; 43 across 6 suites as of v0.1.36, see sections 5a–5b).
 
 ## TL;DR
 
@@ -189,7 +189,11 @@ There are also a few misleading or no-op checks:
 - **v0.1.33 (Rev 58):** `suite-shortcuts.js` now checks that `↓` scrolls the message list only when the next row would leave view, and then only far enough to show it at the bottom (it fails on the v0.1.32 build). `↑` / `↓` selection itself is now exercised.
 - **v0.1.34 (Rev 59):** reading-pane link clicks had been broken since the v0.1.26 move to Rust, and no test clicked a link: the mock only stubbed `open_external_url`, and no mock message contained one. The Rust 1.90 mock message now has an `https:` link (with nested text) and a `mailto:` link under the backend's real CSP head, and `suite-main.js` clicks both (it fails on the v0.1.33 build). Still open: the same check in the popout reader suite, and links in the Compose window.
 - **v0.1.35 (Rev 60):** `oo-html` unit test `links_wrapped_across_lines_are_kept` (an href broken across lines, as bulk mailers send it, stays a link; other control characters and `javascript:` are still refused).
-- **Status of section 6:** steps 1–2 done; the keyboard part of step 5 is done with synthetic events. Steps 3, 4, 6, 7 and 8 are still open.
+- **v0.1.36 (Rev 61):**
+  - Removed the 8 dead legacy Tauri commands (`P0-2` dead-code list) and extracted shared `crates/oo-ipc` DTO crate so core IPC reply/request shapes are compile-time verified between `src-tauri` and `ui-wasm`.
+  - **Step 4 done (Backend → UI events via `window.__OO_EMIT`):** `suite-main.js` now fires `sync-status` (including offline banner), `reminders-updated`, `open-calendar-date`, and `store-updated`; `suite-reader.js` fires cross-window `ui-state-updated` dark/light theme sync. Added a 30-render closure-leak/single-fire listener guard in `suite-main.js`. Layer 2: **43/43**.
+  - **Layer 1.5 started (Step 3 / Step 7):** Added 5 deterministic integration tests in `sync_engine.rs` (Graph `@odata.nextLink`/tombstones/HTTP 410 full-resync/offline preservation, detached outbox push with Graph move remote-ID rebinding & offline retry, Gmail full sync/incremental `users.history`/HTTP 404 expired `historyId` fallback) and `main.rs` (`RenderedCache` + `ActiveMessageCache` + neighbor selection, read-only→backup→writable PST reopen & `Pst::check`), plus `remote_img.rs` concurrent dedup wakeup test and `tray.rs` lock-free diff test. `cargo test --workspace`: **111 passed / 0 failed / 3 ignored**.
+- **Status of section 6:** steps 1, 2, and 4 done; step 3 & step 7 partially done (`crates/oo-ipc` + Layer 1.5 `sync_engine`/cache/PST tests; full recorded-IPC contract replay still open); the keyboard part of step 5 is done with synthetic events. Steps 5 (CDP input), 6, 8, and `suite-main.js` per-test isolation (`P1-6` / `T3`) remain open.
 
 ## 6. Suggested order of work
 

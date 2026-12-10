@@ -2,6 +2,7 @@
 //! attachment Save/Open, EML export, Popout Reader launch, Message/Folder Properties modal,
 //! PST Integrity Report modal, and About OpenOutlook modal.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use wasm_bindgen_futures::spawn_local;
@@ -18,7 +19,12 @@ use crate::mail_shell::state::{
     ShellCtx,
 };
 use crate::mail_shell::tree::refresh_mounted_stores;
-use crate::tauri::{self, SaveDialogFilter, SaveDialogOptions};
+use crate::tauri::{self, ClosureBag, SaveDialogFilter, SaveDialogOptions};
+
+thread_local! {
+    static ATT_CLOSURES: RefCell<ClosureBag> = RefCell::new(ClosureBag::default());
+    static MARK_READ_CLOSURES: RefCell<ClosureBag> = RefCell::new(ClosureBag::default());
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -192,7 +198,9 @@ pub fn clear_reading_pane(ctx: &ShellCtx) {
             if let Some(win) = web_sys::window() {
                 win.clear_timeout_with_handle(tid);
             }
+            MARK_READ_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
         }
+        ATT_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
         g.active_msg_nid = None;
         g.active_msg_store_id = None;
         g.active_rendered_msg = None;
@@ -322,6 +330,7 @@ pub async fn open_message_async(
             if let Some(win) = web_sys::window() {
                 win.clear_timeout_with_handle(tid);
             }
+            MARK_READ_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
         }
         let opts = g
             .cached_app_settings
@@ -499,9 +508,11 @@ pub async fn open_message_async(
                 .collect();
             if let (Some(atts_el), Some(d)) = (get_el::<Element>("hdr-attachments"), doc()) {
                 if visible_atts.is_empty() {
+                    ATT_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
                     set_hidden("hdr-attachments", true);
                 } else {
                     atts_el.set_inner_html("");
+                    ATT_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
                     for (att, size_txt) in visible_atts {
                         if let Ok(b_el) = d.create_element("button") {
                             if let Ok(chip) = b_el.dyn_into::<HtmlButtonElement>() {
@@ -540,7 +551,7 @@ pub async fn open_message_async(
                                     "click",
                                     cb.as_ref().unchecked_ref(),
                                 );
-                                cb.forget();
+                                ATT_CLOSURES.with(|b| b.borrow_mut().push(cb));
                                 let _ = atts_el.append_child(&chip);
                             }
                         }
@@ -639,10 +650,12 @@ pub async fn open_message_async(
                 if wait_secs == 0 {
                     mark_message_read_optimistic(ctx, sid, msg_nid);
                 } else if let Some(win) = web_sys::window() {
+                    MARK_READ_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
                     let c = Rc::clone(ctx);
                     let sid_t = sid;
                     let cb = Closure::once(move || {
                         c.borrow_mut().mark_read_timer = None;
+                        MARK_READ_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
                         let still_same = {
                             let g = c.borrow();
                             g.active_msg_nid == Some(msg_nid)
@@ -657,8 +670,8 @@ pub async fn open_message_async(
                         (wait_secs * 1000) as i32,
                     ) {
                         ctx.borrow_mut().mark_read_timer = Some(tid);
+                        MARK_READ_CLOSURES.with(|b| b.borrow_mut().push(cb));
                     }
-                    cb.forget();
                 }
             }
         }
@@ -1148,12 +1161,12 @@ pub fn open_about_modal(ctx: &ShellCtx) {
             &format!("openpst-rs {} (Rust engine)", env.openpst_version),
         );
         set_text("about-platform", &format!("{} / {}", env.os, env.arch));
-        let sess = if env.xdg_session_type.is_empty() {
+        let sess = if env.xdg_session().is_empty() {
             "native".to_string()
         } else if let Some(wl) = env.wayland_display.as_deref().filter(|s| !s.is_empty()) {
-            format!("{} ({wl})", env.xdg_session_type)
+            format!("{} ({wl})", env.xdg_session())
         } else {
-            env.xdg_session_type.clone()
+            env.xdg_session().to_string()
         };
         set_text("about-session", &sess);
     }

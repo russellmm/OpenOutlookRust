@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use leptos::task::spawn_local;
+use wasm_bindgen_futures::spawn_local;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use wasm_bindgen::closure::Closure;
@@ -21,41 +21,17 @@ use crate::main_dialogs::{
     reset_modal_position_by_id, set_checked, set_disabled, set_hidden, set_input_val, set_text,
     AccountSummaryDto, PopupItem, SharedState,
 };
-use crate::tauri::{self, SaveDialogFilter, SaveDialogOptions};
+use crate::tauri::{self, ClosureBag, SaveDialogFilter, SaveDialogOptions};
 
-#[derive(Debug, Clone, Default, Deserialize)]
-struct DataFileRowDto {
-    #[serde(default)]
-    store_id: String,
-    #[serde(default)]
-    name: String,
-    #[serde(default)]
-    location: String,
-    #[serde(default)]
-    size_bytes: u64,
-    #[serde(default)]
-    kind: String,
-    #[serde(default)]
-    status: String,
-    #[serde(default)]
-    writable: bool,
-    #[serde(default)]
-    is_default: bool,
-    #[serde(default)]
-    can_enable_editing: bool,
-    #[serde(default)]
-    account_id: Option<String>,
+thread_local! {
+    static BS_ATTS_CLOSURES: RefCell<ClosureBag> = RefCell::new(ClosureBag::default());
+    static AS_EMAIL_CLOSURES: RefCell<ClosureBag> = RefCell::new(ClosureBag::default());
+    static AS_DF_CLOSURES: RefCell<ClosureBag> = RefCell::new(ClosureBag::default());
+    static AS_JUNK_RULES_CLOSURES: RefCell<ClosureBag> = RefCell::new(ClosureBag::default());
+    static AS_INBOX_RULES_CLOSURES: RefCell<ClosureBag> = RefCell::new(ClosureBag::default());
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
-struct PstSummaryDto {
-    #[serde(default)]
-    store_id: String,
-    #[serde(default)]
-    display_name: String,
-    #[serde(default)]
-    path: String,
-}
+use oo_ipc::{DataFileRow as DataFileRowDto, StoreSummary as PstSummaryDto};
 
 #[derive(Debug, Clone, Default, Deserialize)]
 struct CheckReport {
@@ -312,6 +288,7 @@ pub fn init(
         // Save Attachments
         if let (Some(att_list), Some(d)) = (get_el::<Element>("bs-atts-list"), doc()) {
             att_list.set_inner_html("");
+            BS_ATTS_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
             let visible_atts: Vec<_> = snap
                 .active_rendered_msg
                 .as_ref()
@@ -370,7 +347,7 @@ pub fn init(
                                 "click",
                                 cb.as_ref().unchecked_ref(),
                             );
-                            cb.forget();
+                            BS_ATTS_CLOSURES.with(|b| b.borrow_mut().push(cb));
                             let _ = row.append_child(&btn);
                         }
                     }
@@ -395,7 +372,7 @@ pub fn init(
                                 "click",
                                 cb.as_ref().unchecked_ref(),
                             );
-                            cb.forget();
+                            BS_ATTS_CLOSURES.with(|b| b.borrow_mut().push(cb));
                             let _ = row.append_child(&btn);
                         }
                     }
@@ -629,6 +606,7 @@ pub fn init(
                 return;
             };
             tbody.set_inner_html("");
+            AS_EMAIL_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
             let accts = as_accounts.borrow().clone();
             if accts.is_empty() {
                 if let Ok(tr) = d.create_element("tr") {
@@ -728,7 +706,7 @@ pub fn init(
                                 "click",
                                 stop_cb.as_ref().unchecked_ref(),
                             );
-                            stop_cb.forget();
+                            AS_EMAIL_CLOSURES.with(|b| b.borrow_mut().push(stop_cb));
 
                             let sel_c = sel.clone();
                             let aid = acct.id.clone();
@@ -782,7 +760,7 @@ pub fn init(
                                 "change",
                                 ch_cb.as_ref().unchecked_ref(),
                             );
-                            ch_cb.forget();
+                            AS_EMAIL_CLOSURES.with(|b| b.borrow_mut().push(ch_cb));
                             let _ = td_win.append_child(&sel);
                         }
                     }
@@ -799,7 +777,7 @@ pub fn init(
                     }
                 });
                 let _ = tr.add_event_listener_with_callback("click", click_cb.as_ref().unchecked_ref());
-                click_cb.forget();
+                AS_EMAIL_CLOSURES.with(|b| b.borrow_mut().push(click_cb));
                 let _ = tbody.append_child(&tr);
             }
             update_tb();
@@ -820,6 +798,7 @@ pub fn init(
                 return;
             };
             tbody.set_inner_html("");
+            AS_DF_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
             let rows = as_data_files.borrow().clone();
             if rows.is_empty() {
                 if let Ok(tr) = d.create_element("tr") {
@@ -922,7 +901,7 @@ pub fn init(
                     }
                 });
                 let _ = tr.add_event_listener_with_callback("click", click_cb.as_ref().unchecked_ref());
-                click_cb.forget();
+                AS_DF_CLOSURES.with(|b| b.borrow_mut().push(click_cb));
 
                 let sel_d = Rc::clone(&as_selected_store_id);
                 let open_d = Rc::clone(&open_dfs);
@@ -932,7 +911,7 @@ pub fn init(
                     open_d(row_d.clone());
                 });
                 let _ = tr.add_event_listener_with_callback("dblclick", dbl_cb.as_ref().unchecked_ref());
-                dbl_cb.forget();
+                AS_DF_CLOSURES.with(|b| b.borrow_mut().push(dbl_cb));
 
                 let _ = tbody.append_child(&tr);
             }
@@ -965,6 +944,12 @@ pub fn init(
             let rule_set = draft.get(rules_key).cloned().unwrap_or_else(|| json!({}));
 
             box_el.set_inner_html("");
+            let is_inbox_rules = rules_key == "inbox_rules";
+            if is_inbox_rules {
+                AS_INBOX_RULES_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
+            } else {
+                AS_JUNK_RULES_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
+            }
             for r in catalog {
                 let rid = r.get("id").and_then(|v| v.as_str()).unwrap_or("");
                 let rname = r.get("name").and_then(|v| v.as_str()).unwrap_or("");
@@ -999,7 +984,11 @@ pub fn init(
                                 "change",
                                 on_ch.as_ref().unchecked_ref(),
                             );
-                            on_ch.forget();
+                            if is_inbox_rules {
+                                AS_INBOX_RULES_CLOSURES.with(|b| b.borrow_mut().push(on_ch));
+                            } else {
+                                AS_JUNK_RULES_CLOSURES.with(|b| b.borrow_mut().push(on_ch));
+                            }
                         }
                         let _ = lbl.append_child(&cb);
                     }

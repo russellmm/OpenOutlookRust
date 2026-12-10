@@ -2,7 +2,7 @@
 
 [package]
 name = "oo-ui-wasm"
-version = "0.1.35"
+version = "0.1.36"
 edition = "2021"
 license = "MIT"
 description = "Shared Leptos Rust-WASM UI bundle for OpenOutlookRust windows and views"
@@ -11,6 +11,7 @@ description = "Shared Leptos Rust-WASM UI bundle for OpenOutlookRust windows and
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+oo-ipc = { path = "../../../crates/oo-ipc" }
 leptos = { version = "0.7", features = ["csr"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"

@@ -17,17 +17,8 @@ use oo_mirror::{
     AccountMirror, MAX_MIRROR_ATTACHMENT_BYTES, PendingOp, PendingOpPayload,
     RemoteMirrorAttachment,
 };
+use oo_ipc::{OAuthConfigStatus, SyncSummary};
 use serde::{Deserialize, Serialize};
-
-/// Non-secret summary of configured OAuth client IDs shown in the Accounts UI.
-#[derive(Debug, Clone, Serialize)]
-pub struct OAuthConfigStatus {
-    pub microsoft_client_id: String,
-    pub microsoft_tenant: String,
-    pub google_client_id: String,
-    pub google_has_secret: bool,
-    pub config_path: String,
-}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct StoredOAuthConfig {
@@ -177,19 +168,6 @@ impl StoredOAuthConfig {
             AccountProvider::LocalPst => Err("Local PST accounts do not use OAuth".into()),
         }
     }
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct SyncSummary {
-    pub account_id: String,
-    pub email: String,
-    pub folders_mapped: usize,
-    pub imported: usize,
-    pub updated: usize,
-    pub pushed_ops: usize,
-    pub calendar_count: usize,
-    pub contacts_count: usize,
-    pub detail: String,
 }
 
 #[derive(Debug, Clone)]
@@ -438,7 +416,15 @@ pub async fn sync_microsoft_account(
         .await
         .map_err(|e| format!("Token refresh failed: {e}"))?;
     let graph = GraphClient::new().map_err(|e| e.to_string())?;
+    sync_microsoft_account_with_client(account, host, &token, &graph).await
+}
 
+pub(crate) async fn sync_microsoft_account_with_client(
+    account: &AccountConfig,
+    host: &impl MirrorHost,
+    token: &str,
+    graph: &GraphClient,
+) -> Result<SyncOutput, String> {
     // 1. Push optimistic local outbox operations via $batch of 20
     let mut pushed_ops = 0usize;
     let ops = host.with_mirror(|m| m.pending_ops(60).map_err(|e| e.to_string()))??;
@@ -448,7 +434,7 @@ pub async fn sync_microsoft_account(
             .filter_map(|op| op.message_remote_id.clone().map(|rid| (op.id, rid)))
             .collect();
         let results = graph
-            .push_pending_ops(&token, &ops, PermanentDeleteGuard::Confirmed)
+            .push_pending_ops(token, &ops, PermanentDeleteGuard::Confirmed)
             .await
             .map_err(|e| e.to_string())?;
         pushed_ops = host.with_mirror(|mirror| {
@@ -475,7 +461,7 @@ pub async fn sync_microsoft_account(
 
     // 2. Sync mail folder list & newest-first message pages (Inbox first; resilient per folder)
     let mut folders = graph
-        .list_folders(&token)
+        .list_folders(token)
         .await
         .map_err(|e| format!("Failed listing Graph mailFolders: {e}"))?;
     folders.sort_by_key(|f| {
@@ -533,7 +519,7 @@ pub async fn sync_microsoft_account(
 
         while pages < MAX_DELTA_PAGES_PER_SYNC {
             let page = match graph
-                .sync_folder_delta_page(&token, &folder.id, link.as_deref(), since_iso.as_deref())
+                .sync_folder_delta_page(token, &folder.id, link.as_deref(), since_iso.as_deref())
                 .await
             {
                 Ok(p) => p,
@@ -589,7 +575,7 @@ pub async fn sync_microsoft_account(
                 // Only fetch full body/attachments if brand new; existing rows update metadata directly
                 if is_existing {
                     full_msgs.push(stub.to_mirror_message());
-                } else if let Some(m) = graph_full_message(&graph, &token, &stub.id).await {
+                } else if let Some(m) = graph_full_message(graph, token, &stub.id).await {
                     full_msgs.push(m);
                 } else {
                     full_msgs.push(stub.to_mirror_message());
@@ -639,7 +625,7 @@ pub async fn sync_microsoft_account(
         // A finished first round has seen every message the folder holds: clear out local leftovers from before
         // (messages moved or deleted elsewhere while the mirror didn't track changes). Later rounds report removals.
         if complete && first_round {
-            match graph.list_folder_message_ids(&token, &folder.id, since_iso.as_deref()).await {
+            match graph.list_folder_message_ids(token, &folder.id, since_iso.as_deref()).await {
                 Ok(ids) => {
                     let server: std::collections::HashSet<String> = ids.into_iter().collect();
                     match host.with_mirror(|m| m.reconcile_folder(&folder.id, &server, cutoff))? {
@@ -667,11 +653,11 @@ pub async fn sync_microsoft_account(
     let start_iso = unix_to_iso_utc(now_secs - 7 * 86_400);
     let end_iso = unix_to_iso_utc(now_secs + 60 * 86_400);
     let calendar_events = graph
-        .list_calendar_events(&token, &account.id, &start_iso, &end_iso)
+        .list_calendar_events(token, &account.id, &start_iso, &end_iso)
         .await
         .unwrap_or_default();
     let contacts = graph
-        .list_contacts(&token, &account.id)
+        .list_contacts(token, &account.id)
         .await
         .unwrap_or_default();
 
@@ -915,9 +901,17 @@ pub async fn sync_google_account(
         .await
         .map_err(|e| format!("Token refresh failed: {e}"))?;
     let gmail = GmailClient::new().map_err(|e| e.to_string())?;
+    sync_google_account_with_client(account, host, &token, &gmail).await
+}
 
+pub(crate) async fn sync_google_account_with_client(
+    account: &AccountConfig,
+    host: &impl MirrorHost,
+    token: &str,
+    gmail: &GmailClient,
+) -> Result<SyncOutput, String> {
     // 0. Push any queued local optimistic mutations (read/unread, star/flag, move, trash) to Gmail first
-    let pushed_ops = push_pending_ops_gmail(&gmail, &token, host).await;
+    let pushed_ops = push_pending_ops_gmail(gmail, token, host).await;
 
     // Clean up any stale unmapped empty Outlook-default folders (e.g. Sent Items / Junk Email / Drafts)
     // before mapping/renaming Gmail's real labels so there are zero rename collisions.
@@ -926,7 +920,7 @@ pub async fn sync_google_account(
     })?;
 
     let labels = gmail
-        .list_labels(&token)
+        .list_labels(token)
         .await
         .map_err(|e| format!("Failed listing Gmail labels: {e}"))?;
 
@@ -961,7 +955,7 @@ pub async fn sync_google_account(
 
     // 1. Changes since the last finished pass
     if !full_pass {
-        match gmail_sync_history(&gmail, &token, host, &history_id, &mapped, cutoff, had_initial_sync, &mut budget, &mut st)
+        match gmail_sync_history(gmail, token, host, &history_id, &mapped, cutoff, had_initial_sync, &mut budget, &mut st)
             .await?
         {
             Some(next) => {
@@ -977,7 +971,7 @@ pub async fn sync_google_account(
     // 2. Full listing pass: every label within the window, then local leftovers removed
     if full_pass {
         mode = "full";
-        let start_hist = gmail.get_profile_history_id(&token).await.map_err(|e| e.to_string())?;
+        let start_hist = gmail.get_profile_history_id(token).await.map_err(|e| e.to_string())?;
         let query = gmail_after_query(cutoff);
         let mut order: Vec<String> = Vec::new();
         let mut labels_of: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
@@ -986,7 +980,7 @@ pub async fn sync_google_account(
         let mut list_order: Vec<&String> = mapped_labels.iter().filter(|l| *l == "INBOX").collect();
         list_order.extend(mapped_labels.iter().filter(|l| *l != "INBOX"));
         for label in list_order {
-            match gmail_list_all_ids(&gmail, &token, label, query.as_deref()).await {
+            match gmail_list_all_ids(gmail, token, label, query.as_deref()).await {
                 Ok(ids) => {
                     for id in ids {
                         let e = labels_of.entry(id.clone()).or_default();
@@ -1003,7 +997,7 @@ pub async fn sync_google_account(
             }
         }
         let unread: std::collections::HashSet<String> =
-            match gmail_list_all_ids(&gmail, &token, "UNREAD", query.as_deref()).await {
+            match gmail_list_all_ids(gmail, token, "UNREAD", query.as_deref()).await {
                 Ok(ids) => ids.into_iter().collect(),
                 Err(e) => {
                     list_errors += 1;
@@ -1026,7 +1020,7 @@ pub async fn sync_google_account(
             })
             .collect();
         if list_errors == 0 {
-            gmail_apply_wanted(&gmail, &token, host, &wanted, had_initial_sync, &mut budget, &mut st).await?;
+            gmail_apply_wanted(gmail, token, host, &wanted, had_initial_sync, &mut budget, &mut st).await?;
 
             // local messages within the window that no label lists any more
             let stale: Vec<GmailWanted> = host.with_mirror(|m| {
@@ -1042,7 +1036,7 @@ pub async fn sync_google_account(
                 }
                 out
             })?;
-            gmail_apply_wanted(&gmail, &token, host, &stale, false, &mut budget, &mut st).await?;
+            gmail_apply_wanted(gmail, token, host, &stale, false, &mut budget, &mut st).await?;
 
             if st.errors.is_empty() && st.deferred == 0 {
                 host.with_mirror(|m| m.sync_db().set_meta(oo_mirror::GMAIL_HISTORY_META, &start_hist))?
@@ -1252,16 +1246,33 @@ pub async fn push_pending_ops_detached(
         .get_valid_access_token(&account.id, provider_cfg)
         .await
         .map_err(|e| format!("Token refresh failed: {e}"))?;
+    push_pending_ops_detached_with_base_urls(account, pending, &token, None, None).await
+}
+
+pub(crate) async fn push_pending_ops_detached_with_base_urls(
+    account: &AccountConfig,
+    pending: &[PendingOp],
+    token: &str,
+    graph_base_url: Option<&str>,
+    gmail_base_url: Option<&str>,
+) -> Result<Vec<(i64, Option<String>, Result<Option<String>, String>)>, String> {
+    if pending.is_empty() {
+        return Ok(Vec::new());
+    }
 
     match account.provider {
         AccountProvider::Microsoft => {
-            let graph = GraphClient::new().map_err(|e| e.to_string())?;
+            let graph = match graph_base_url {
+                Some(u) => GraphClient::with_base_url(u),
+                None => GraphClient::new(),
+            }
+            .map_err(|e| e.to_string())?;
             let old_ids: std::collections::HashMap<i64, String> = pending
                 .iter()
                 .filter_map(|op| op.message_remote_id.clone().map(|rid| (op.id, rid)))
                 .collect();
             let outcomes = graph
-                .push_pending_ops(&token, pending, PermanentDeleteGuard::NotConfirmed)
+                .push_pending_ops(token, pending, PermanentDeleteGuard::NotConfirmed)
                 .await
                 .map_err(|e| e.to_string())?;
             Ok(outcomes
@@ -1270,10 +1281,14 @@ pub async fn push_pending_ops_detached(
                 .collect())
         }
         AccountProvider::Google => {
-            let gmail = GmailClient::new().map_err(|e| e.to_string())?;
+            let gmail = match gmail_base_url {
+                Some(u) => GmailClient::with_base_url(u),
+                None => GmailClient::new(),
+            }
+            .map_err(|e| e.to_string())?;
             let mut outcomes = Vec::with_capacity(pending.len());
             for op in pending {
-                let res = gmail_push_op(&gmail, &token, op).await;
+                let res = gmail_push_op(&gmail, token, op).await;
                 outcomes.push((op.id, op.message_remote_id.clone(), res));
             }
             Ok(outcomes)
@@ -1871,4 +1886,619 @@ pub async fn refresh_inbox_remote(
 pub(crate) fn unix_to_iso_utc(unix_secs: i64) -> String {
     let ft = oo_mirror::unix_to_filetime(unix_secs.max(0));
     openpst_rs::filetime_to_iso(ft).unwrap_or_else(|| "2026-01-01T00:00:00Z".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+    use serde_json::{Value, json};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    struct TestMirrorHost {
+        mirror: Mutex<AccountMirror>,
+    }
+
+    impl MirrorHost for TestMirrorHost {
+        fn with_mirror<T>(&self, f: impl FnOnce(&mut AccountMirror) -> T) -> Result<T, String> {
+            let mut g = self
+                .mirror
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            Ok(f(&mut g))
+        }
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "oo_sync_engine_l15_{tag}_{}_{}",
+            std::process::id(),
+            nanos
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    async fn spawn_scripted_http<F>(handler: F) -> String
+    where
+        F: Fn(&str, &str, &str) -> (u16, String) + Send + Sync + 'static,
+    {
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let handler = Arc::new(handler);
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let h = Arc::clone(&handler);
+                tokio::spawn(async move {
+                    let mut buf = Vec::with_capacity(4096);
+                    let mut tmp = [0u8; 4096];
+                    let mut header_end = None;
+                    let mut content_len = 0usize;
+                    loop {
+                        let Ok(n) = stream.read(&mut tmp).await else {
+                            return;
+                        };
+                        if n == 0 {
+                            break;
+                        }
+                        buf.extend_from_slice(&tmp[..n]);
+                        if header_end.is_none() {
+                            if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                                header_end = Some(pos + 4);
+                                let hdr_str = String::from_utf8_lossy(&buf[..pos]);
+                                for line in hdr_str.lines() {
+                                    if let Some((k, v)) = line.split_once(':') {
+                                        if k.trim().eq_ignore_ascii_case("content-length") {
+                                            content_len = v.trim().parse().unwrap_or(0);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(he) = header_end {
+                            if buf.len() >= he + content_len {
+                                break;
+                            }
+                        }
+                    }
+                    let Some(he) = header_end else {
+                        return;
+                    };
+                    let head = String::from_utf8_lossy(&buf[..he]).to_string();
+                    let body = String::from_utf8_lossy(&buf[he..buf.len().min(he + content_len)])
+                        .to_string();
+                    let mut first = head.lines().next().unwrap_or("GET / HTTP/1.1").split_whitespace();
+                    let method = first.next().unwrap_or("GET");
+                    let path = first.next().unwrap_or("/");
+                    let (status, resp_body) = h(method, path, &body);
+                    let reason = match status {
+                        200 => "OK",
+                        404 => "Not Found",
+                        410 => "Gone",
+                        _ => "Error",
+                    };
+                    let raw = format!(
+                        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_body}",
+                        resp_body.len()
+                    );
+                    let _ = stream.write_all(raw.as_bytes()).await;
+                    let _ = stream.shutdown().await;
+                });
+            }
+        });
+        format!("http://{addr}")
+    }
+
+    fn recent_iso() -> String {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs() as i64;
+        unix_to_iso_utc(now - 3600)
+    }
+
+    #[tokio::test]
+    async fn microsoft_delta_sync_nextlink_removal_410_and_offline() {
+        let dir = temp_dir("ms_delta");
+        let mirror = AccountMirror::open_or_create(&dir, "acct-ms", "alice@outlook.com", "Alice", 12)
+            .expect("open mirror");
+        let host = TestMirrorHost {
+            mirror: Mutex::new(mirror),
+        };
+        let account = AccountConfig {
+            id: "acct-ms".into(),
+            provider: AccountProvider::Microsoft,
+            email: "alice@outlook.com".into(),
+            display_name: "Alice".into(),
+            pst_path: None,
+            read_only: false,
+            enabled: true,
+            sync_months: 12,
+            auto_check_minutes: 5,
+        };
+
+        let phase = Arc::new(std::sync::atomic::AtomicUsize::new(1));
+        let base_holder: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
+        let ph = Arc::clone(&phase);
+        let bh = Arc::clone(&base_holder);
+        let recv_ts = recent_iso();
+
+        let base_url = spawn_scripted_http(move |method, path, _body| {
+            let p = ph.load(std::sync::atomic::Ordering::SeqCst);
+            let base = bh.lock().unwrap().clone();
+            if method == "GET" && path.starts_with("/me/mailFolders?") {
+                return (
+                    200,
+                    json!({
+                        "value": [
+                            { "id": "f-inbox", "displayName": "Inbox", "totalItemCount": 2, "unreadItemCount": 1 },
+                            { "id": "f-deleted", "displayName": "Deleted Items", "totalItemCount": 0, "unreadItemCount": 0 }
+                        ]
+                    })
+                    .to_string(),
+                );
+            }
+            if path.contains("/mailFolders/f-deleted/messages/delta") {
+                return (
+                    200,
+                    json!({
+                        "value": [],
+                        "@odata.deltaLink": format!("{base}/delta/deleted-1")
+                    })
+                    .to_string(),
+                );
+            }
+            if path.contains("/mailFolders/f-inbox/messages/delta") {
+                return (
+                    200,
+                    json!({
+                        "value": [{
+                            "id": "m-1",
+                            "internetMessageId": "<m1@example.com>",
+                            "subject": "Page 1 Msg",
+                            "from": { "emailAddress": { "name": "Bob", "address": "bob@example.com" } },
+                            "toRecipients": [{ "emailAddress": { "name": "Alice", "address": "alice@outlook.com" } }],
+                            "receivedDateTime": recv_ts,
+                            "sentDateTime": recv_ts,
+                            "isRead": true,
+                            "hasAttachments": false,
+                            "body": { "contentType": "html", "content": "<p>First page</p>" }
+                        }],
+                        "@odata.nextLink": format!("{base}/delta/inbox-page2")
+                    })
+                    .to_string(),
+                );
+            }
+            if path == "/delta/inbox-page2" {
+                return (
+                    200,
+                    json!({
+                        "value": [{
+                            "id": "m-2",
+                            "internetMessageId": "<m2@example.com>",
+                            "subject": "Page 2 Msg",
+                            "from": { "emailAddress": { "name": "Carol", "address": "carol@example.com" } },
+                            "toRecipients": [{ "emailAddress": { "name": "Alice", "address": "alice@outlook.com" } }],
+                            "receivedDateTime": recv_ts,
+                            "sentDateTime": recv_ts,
+                            "isRead": false,
+                            "hasAttachments": false,
+                            "body": { "contentType": "html", "content": "<p>Second page</p>" }
+                        }],
+                        "@odata.deltaLink": format!("{base}/delta/inbox-final")
+                    })
+                    .to_string(),
+                );
+            }
+            if path == "/delta/inbox-final" {
+                if p == 2 {
+                    return (
+                        200,
+                        json!({
+                            "value": [
+                                { "id": "m-1", "@removed": { "reason": "deleted" } },
+                                {
+                                    "id": "m-3",
+                                    "internetMessageId": "<m3@example.com>",
+                                    "subject": "New Unread Msg",
+                                    "from": { "emailAddress": { "name": "Dan", "address": "dan@example.com" } },
+                                    "toRecipients": [{ "emailAddress": { "name": "Alice", "address": "alice@outlook.com" } }],
+                                    "receivedDateTime": recv_ts,
+                                    "sentDateTime": recv_ts,
+                                    "isRead": false,
+                                    "hasAttachments": false,
+                                    "body": { "contentType": "html", "content": "<p>Fresh mail</p>" }
+                                }
+                            ],
+                            "@odata.deltaLink": format!("{base}/delta/inbox-v2")
+                        })
+                        .to_string(),
+                    );
+                }
+                return (410, json!({ "error": { "code": "SyncStateNotFound" } }).to_string());
+            }
+            if path == "/delta/inbox-v2" {
+                return (410, json!({ "error": { "code": "SyncStateNotFound" } }).to_string());
+            }
+            if path.contains("/messages?") && path.contains("f-inbox") {
+                return (200, json!({ "value": [{ "id": "m-1" }, { "id": "m-2" }] }).to_string());
+            }
+            if path.contains("/messages?") || path.contains("/calendarView") || path.contains("/contacts") {
+                return (200, json!({ "value": [] }).to_string());
+            }
+            if path == "/delta/deleted-1" {
+                return (
+                    200,
+                    json!({ "value": [], "@odata.deltaLink": format!("{base}/delta/deleted-1") })
+                        .to_string(),
+                );
+            }
+            (200, json!({ "value": [] }).to_string())
+        })
+        .await;
+        *base_holder.lock().unwrap() = base_url.clone();
+
+        let graph = GraphClient::with_base_url(&base_url).expect("graph client");
+
+        // Pass 1: nextLink paging imports both m-1 and m-2 and saves delta token
+        let out1 = sync_microsoft_account_with_client(&account, &host, "tok", &graph)
+            .await
+            .expect("pass 1 sync");
+        assert_eq!(out1.summary.imported, 2);
+        assert!(out1.new_unread_inbox_nids.is_empty(), "initial sync must not ring new-mail badge");
+        let saved_tok = host
+            .with_mirror(|m| {
+                m.sync_db()
+                    .list_folders()
+                    .unwrap()
+                    .into_iter()
+                    .find(|f| f.remote_id == "f-inbox")
+                    .and_then(|f| f.delta_token)
+            })
+            .unwrap();
+        assert!(
+            saved_tok.as_deref().unwrap_or("").starts_with("delta:"),
+            "expected saved delta token, got {saved_tok:?}"
+        );
+
+        // Pass 2: incremental delta removes m-1 and imports unread m-3 (reported in new_unread_inbox_nids)
+        phase.store(2, std::sync::atomic::Ordering::SeqCst);
+        let out2 = sync_microsoft_account_with_client(&account, &host, "tok", &graph)
+            .await
+            .expect("pass 2 sync");
+        assert_eq!(out2.summary.imported, 1);
+        assert_eq!(out2.new_unread_inbox_nids.len(), 1);
+        let mapped_ids: Vec<String> = host
+            .with_mirror(|m| {
+                let mut ids = m
+                    .sync_db()
+                    .list_message_ids_in_folder("f-inbox", 0)
+                    .unwrap();
+                ids.sort();
+                ids
+            })
+            .unwrap();
+        assert_eq!(mapped_ids, vec!["m-2", "m-3"]);
+
+        // Pass 3: 410 Gone clears the stale delta token cleanly without losing local mail
+        phase.store(3, std::sync::atomic::Ordering::SeqCst);
+        let _out3 = sync_microsoft_account_with_client(&account, &host, "tok", &graph)
+            .await
+            .expect("pass 3 handles 410 per folder cleanly");
+        let cleared_tok = host
+            .with_mirror(|m| {
+                m.sync_db()
+                    .list_folders()
+                    .unwrap()
+                    .into_iter()
+                    .find(|f| f.remote_id == "f-inbox")
+                    .and_then(|f| f.delta_token)
+            })
+            .unwrap();
+        assert!(cleared_tok.is_none(), "410 must clear stale delta token for next full round");
+
+        // Pass 4: offline (unreachable loopback port) fails fast cleanly without corrupting mirror
+        let dead = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let dead_addr = dead.local_addr().unwrap();
+        drop(dead);
+        let offline_graph = GraphClient::with_base_url(format!("http://{dead_addr}")).unwrap();
+        assert!(
+            sync_microsoft_account_with_client(&account, &host, "tok", &offline_graph)
+                .await
+                .is_err()
+        );
+        let still_there = host
+            .with_mirror(|m| m.sync_db().list_message_ids_in_folder("f-inbox", 0).unwrap().len())
+            .unwrap();
+        assert_eq!(still_there, 2, "offline error must preserve local mirror messages");
+
+        drop(host);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn microsoft_outbox_detached_push_rebinds_moved_id_and_survives_offline() {
+        let dir = temp_dir("ms_outbox");
+        let mut mirror =
+            AccountMirror::open_or_create(&dir, "acct-ms", "alice@outlook.com", "Alice", 12)
+                .expect("mirror");
+        mirror
+            .ensure_folder_mapping("f-inbox", "Inbox", None, oo_domain::FolderRole::Inbox)
+            .unwrap();
+        mirror
+            .ensure_folder_mapping("f-archive", "Archive", None, oo_domain::FolderRole::Archive)
+            .unwrap();
+        mirror
+            .apply_remote_messages(
+                "f-inbox",
+                &[oo_mirror::RemoteMirrorMessage {
+                    remote_id: "m-orig".into(),
+                    internet_message_id: Some("<orig@example.com>".into()),
+                    etag: None,
+                    subject: "Move Me".into(),
+                    sender_name: "Bob".into(),
+                    sender_email: "bob@example.com".into(),
+                    transport_headers: None,
+                    importance: 1,
+                    received_unix: 1_765_000_000,
+                    sent_unix: 1_765_000_000,
+                    is_read: false,
+                    flag_status: FlagStatus::None,
+                    size_bytes: 128,
+                    body_html: Some("<p>hi</p>".into()),
+                    body_text: Some("hi".into()),
+                    recipients: Vec::new(),
+                    attachments: Vec::new(),
+                }],
+                false,
+            )
+            .unwrap();
+        let nid = mirror
+            .sync_db()
+            .get_message_by_remote_id("m-orig")
+            .unwrap()
+            .unwrap()
+            .pst_nid;
+        mirror.local_move_messages(&[nid], "f-archive").unwrap();
+        let pending = mirror.pending_ops(20).unwrap();
+        assert_eq!(pending.len(), 1);
+
+        let account = AccountConfig {
+            id: "acct-ms".into(),
+            provider: AccountProvider::Microsoft,
+            email: "alice@outlook.com".into(),
+            display_name: "Alice".into(),
+            pst_path: None,
+            read_only: false,
+            enabled: true,
+            sync_months: 12,
+            auto_check_minutes: 5,
+        };
+
+        // 1. Offline: fails cleanly, pending op stays queued
+        let dead = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let dead_url = format!("http://{}", dead.local_addr().unwrap());
+        drop(dead);
+        assert!(
+            push_pending_ops_detached_with_base_urls(&account, &pending, "tok", Some(&dead_url), None)
+                .await
+                .is_err()
+        );
+        assert_eq!(mirror.pending_ops(20).unwrap().len(), 1);
+
+        // 2. Online: $batch /move returns reassigned Graph ID "m-moved-new"
+        let base_url = spawn_scripted_http(|method, path, body| {
+            if method == "POST" && path == "/$batch" {
+                let req: Value = serde_json::from_str(body).unwrap_or_default();
+                let req_id = req["requests"][0]["id"].as_str().unwrap_or("1").to_string();
+                return (
+                    200,
+                    json!({
+                        "responses": [{
+                            "id": req_id,
+                            "status": 201,
+                            "body": { "id": "m-moved-new" }
+                        }]
+                    })
+                    .to_string(),
+                );
+            }
+            (404, "{}".into())
+        })
+        .await;
+
+        let outcomes = push_pending_ops_detached_with_base_urls(
+            &account,
+            &pending,
+            "tok",
+            Some(&base_url),
+            None,
+        )
+        .await
+        .expect("detached push ok");
+        assert_eq!(outcomes.len(), 1);
+        assert_eq!(outcomes[0].1.as_deref(), Some("m-orig"));
+        assert_eq!(outcomes[0].2.as_ref().unwrap().as_deref(), Some("m-moved-new"));
+
+        drop(mirror);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn google_sync_full_pass_history_incremental_and_expired_fallback() {
+        let dir = temp_dir("gm_sync");
+        let mirror =
+            AccountMirror::open_or_create(&dir, "acct-gm", "alice@gmail.com", "Alice Gmail", 12)
+                .expect("open mirror");
+        let host = TestMirrorHost {
+            mirror: Mutex::new(mirror),
+        };
+        let account = AccountConfig {
+            id: "acct-gm".into(),
+            provider: AccountProvider::Google,
+            email: "alice@gmail.com".into(),
+            display_name: "Alice Gmail".into(),
+            pst_path: None,
+            read_only: false,
+            enabled: true,
+            sync_months: 12,
+            auto_check_minutes: 5,
+        };
+
+        let phase = Arc::new(std::sync::atomic::AtomicUsize::new(1));
+        let ph = Arc::clone(&phase);
+        let now_ms = (SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            - 1800)
+            * 1000;
+        let b64_body = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode("<p>Hello Gmail</p>");
+
+        let base_url = spawn_scripted_http(move |_method, path, _body| {
+            let p = ph.load(std::sync::atomic::Ordering::SeqCst);
+            if path.ends_with("/users/me/labels") {
+                return (
+                    200,
+                    json!({
+                        "labels": [
+                            { "id": "INBOX", "name": "INBOX", "type": "system" },
+                            { "id": "Label_Work", "name": "Work", "type": "user" }
+                        ]
+                    })
+                    .to_string(),
+                );
+            }
+            if path.ends_with("/users/me/profile") {
+                let hid = if p == 1 { "100" } else { "200" };
+                return (
+                    200,
+                    json!({ "emailAddress": "alice@gmail.com", "historyId": hid }).to_string(),
+                );
+            }
+            if path.contains("/users/me/history?") {
+                if p == 2 {
+                    return (
+                        200,
+                        json!({
+                            "historyId": "105",
+                            "history": [{
+                                "id": "105",
+                                "messagesAdded": [{
+                                    "message": { "id": "g-2", "labelIds": ["INBOX", "UNREAD"] }
+                                }]
+                            }]
+                        })
+                        .to_string(),
+                    );
+                }
+                // Phase 3: expired historyId -> 404 forces full-pass reconciliation
+                return (404, json!({ "error": { "code": 404, "message": "Not Found" } }).to_string());
+            }
+            if path.contains("/users/me/messages?") {
+                if path.contains("labelIds=INBOX") {
+                    let list = if p == 1 {
+                        json!([{ "id": "g-1" }])
+                    } else {
+                        json!([{ "id": "g-1" }, { "id": "g-2" }])
+                    };
+                    return (200, json!({ "messages": list }).to_string());
+                }
+                if path.contains("labelIds=Label_Work") {
+                    return (200, json!({ "messages": [{ "id": "g-1" }] }).to_string());
+                }
+                return (200, json!({ "messages": [] }).to_string());
+            }
+            if path.contains("/users/me/messages/g-1") {
+                return (
+                    200,
+                    json!({
+                        "id": "g-1",
+                        "labelIds": ["INBOX", "Label_Work"],
+                        "internalDate": now_ms.to_string(),
+                        "payload": {
+                            "mimeType": "text/html",
+                            "headers": [
+                                { "name": "From", "value": "Boss <boss@work.example>" },
+                                { "name": "To", "value": "alice@gmail.com" },
+                                { "name": "Subject", "value": "Multi-label Project" },
+                                { "name": "Message-ID", "value": "<g1@work.example>" }
+                            ],
+                            "body": { "data": b64_body }
+                        }
+                    })
+                    .to_string(),
+                );
+            }
+            if path.contains("/users/me/messages/g-2") {
+                return (
+                    200,
+                    json!({
+                        "id": "g-2",
+                        "labelIds": ["INBOX", "UNREAD"],
+                        "internalDate": now_ms.to_string(),
+                        "payload": {
+                            "mimeType": "text/html",
+                            "headers": [
+                                { "name": "From", "value": "Friend <friend@example.com>" },
+                                { "name": "To", "value": "alice@gmail.com" },
+                                { "name": "Subject", "value": "History Added Mail" },
+                                { "name": "Message-ID", "value": "<g2@example.com>" }
+                            ],
+                            "body": { "data": b64_body }
+                        }
+                    })
+                    .to_string(),
+                );
+            }
+            (200, json!({}).to_string())
+        })
+        .await;
+
+        let gmail = GmailClient::with_base_url(&base_url).expect("gmail client");
+
+        // Pass 1: full pass creates 2 label copies of g-1 (INBOX + Work) and saves historyId=100
+        let out1 = sync_google_account_with_client(&account, &host, "tok", &gmail)
+            .await
+            .expect("gmail pass 1");
+        assert_eq!(out1.summary.imported, 2);
+        let h1 = host
+            .with_mirror(|m| m.sync_db().get_meta(oo_mirror::GMAIL_HISTORY_META).unwrap())
+            .unwrap();
+        assert_eq!(h1.as_deref(), Some("100"));
+
+        // Pass 2: incremental history imports unread g-2 and advances historyId to 105
+        phase.store(2, std::sync::atomic::Ordering::SeqCst);
+        let out2 = sync_google_account_with_client(&account, &host, "tok", &gmail)
+            .await
+            .expect("gmail pass 2");
+        assert_eq!(out2.summary.imported, 1);
+        assert_eq!(out2.new_unread_inbox_nids.len(), 1);
+        let h2 = host
+            .with_mirror(|m| m.sync_db().get_meta(oo_mirror::GMAIL_HISTORY_META).unwrap())
+            .unwrap();
+        assert_eq!(h2.as_deref(), Some("105"));
+
+        // Pass 3: expired history (404) falls back to full pass and updates historyId to 200
+        phase.store(3, std::sync::atomic::Ordering::SeqCst);
+        let _out3 = sync_google_account_with_client(&account, &host, "tok", &gmail)
+            .await
+            .expect("gmail pass 3 fallback");
+        let h3 = host
+            .with_mirror(|m| m.sync_db().get_meta(oo_mirror::GMAIL_HISTORY_META).unwrap())
+            .unwrap();
+        assert_eq!(h3.as_deref(), Some("200"));
+
+        drop(host);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

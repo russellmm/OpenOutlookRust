@@ -224,7 +224,10 @@ pub fn get_gpu_info(state: State<'_, AppState>) -> gpu_select::GpuInventory {
 
 #[tauri::command]
 pub fn exit_app(state: State<'_, AppState>, app: AppHandle) {
-    lock_recover(&state.tray_indicator).clear_dock_badge(&app);
+    let cleared = lock_recover(&state.tray_indicator).clear_dock_badge_state();
+    if cleared {
+        tray::clear_dock_badge_ui(&app);
+    }
     app.exit(0);
 }
 

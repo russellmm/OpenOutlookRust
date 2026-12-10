@@ -1,0 +1,15 @@
+[package]
+name = "oo-ipc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "WASM-compatible shared IPC DTOs and UI layout constants shared between openoutlook-desktop and oo-ui-wasm"
+
+[dependencies]
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

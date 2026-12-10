@@ -34,20 +34,6 @@ pub fn build_folder_tree(
 }
 
 #[tauri::command]
-pub fn get_folders(
-    store_id: Option<String>,
-    state: State<'_, AppState>,
-) -> Result<Vec<FolderNode>, String> {
-    let reg = lock_recover(&state.stores);
-    let sid = reg.resolve_id(store_id.as_deref())?;
-    let entry = reg
-        .mounted
-        .get(&sid)
-        .ok_or_else(|| "No mailbox or PST store is open".to_string())?;
-    Ok(build_mounted_store_tree(entry).folders)
-}
-
-#[tauri::command]
 pub fn get_messages(
     store_id: Option<String>,
     folder_nid: u32,
@@ -58,63 +44,6 @@ pub fn get_messages(
     let mut rows = store.pst().messages(folder_nid).map_err(|e| e.to_string())?;
     rows.sort_by(|a, b| b.received.cmp(&a.received).then_with(|| a.nid.cmp(&b.nid)));
     Ok(rows)
-}
-
-#[tauri::command]
-pub async fn search_messages(
-    query: String,
-    store_id: Option<String>,
-    folder_nid: Option<u32>,
-    search_body: Option<bool>,
-    skip_deleted: Option<bool>,
-    state: State<'_, AppState>,
-) -> Result<Vec<MultiStoreSearchHit>, String> {
-    let trimmed = query.trim().to_string();
-    if trimmed.is_empty() {
-        return Ok(Vec::new());
-    }
-    let search_body = search_body.unwrap_or(false);
-    let skip_deleted = skip_deleted.unwrap_or(false);
-    let stores_arc = Arc::clone(&state.stores);
-    tauri::async_runtime::spawn_blocking(move || -> Result<Vec<MultiStoreSearchHit>, String> {
-        let reg = lock_recover(&stores_arc);
-        let target_ids: Vec<String> = match store_id.as_deref().filter(|s| !s.trim().is_empty()) {
-            Some(sid) => vec![reg.resolve_id(Some(sid))?],
-            None => reg.order.clone(),
-        };
-        let folder_slice = folder_nid.map(|nid| vec![nid]);
-        let mut all_hits = Vec::new();
-        for sid in target_ids {
-            let Some(entry) = reg.mounted.get(&sid) else {
-                continue;
-            };
-            let opts = SearchOptions {
-                search_body,
-                skip_deleted,
-                limit: 300,
-                folders: folder_slice.as_deref(),
-                cancel: None,
-            };
-            if let Ok(hits) = entry.store.pst().search(&trimmed, &opts) {
-                for hit in hits {
-                    all_hits.push(MultiStoreSearchHit {
-                        store_id: entry.store_id.clone(),
-                        store_name: entry.display_name.clone(),
-                        hit,
-                    });
-                }
-            }
-        }
-        all_hits.sort_by(|a, b| {
-            b.hit
-                .received
-                .cmp(&a.hit.received)
-                .then_with(|| a.hit.nid.cmp(&b.hit.nid))
-        });
-        Ok(all_hits)
-    })
-    .await
-    .map_err(|e| format!("Search worker failed: {e}"))?
 }
 
 #[tauri::command]
@@ -631,145 +560,7 @@ pub async fn set_message_state(
 }
 
 #[tauri::command]
-pub fn delete_message(
-    store_id: Option<String>,
-    msg_nid: u32,
-    permanent: bool,
-    state: State<'_, AppState>,
-    app: AppHandle,
-) -> Result<ActionResult, String> {
-    let (resolved_sid, res) = {
-        let mut reg = lock_recover(&state.stores);
-        let sid = reg.resolve_id(store_id.as_deref())?;
-        let store = reg.get_mut(Some(&sid))?;
-        let res = match store {
-            OpenStore::AccountMirror { mirror, .. } => {
-                mirror
-                    .local_delete_messages(&[msg_nid], permanent)
-                    .map_err(|e| e.to_string())?;
-                ActionResult {
-                    ok: true,
-                    simulated: false,
-                    message: format!(
-                        "Deleted NID 0x{msg_nid:X} in local mirror (tombstoned & queued for remote sync)."
-                    ),
-                }
-            }
-            OpenStore::RawPst {
-                pst,
-                is_sample,
-                allow_editing,
-                ..
-            } if (*is_sample || *allow_editing) && pst.is_writable() => {
-                if permanent {
-                    pst.purge_messages(&[msg_nid])
-                        .map_err(|e| e.to_string())?;
-                    ActionResult {
-                        ok: true,
-                        simulated: false,
-                        message: format!("Permanently purged message NID 0x{msg_nid:X}."),
-                    }
-                } else {
-                    let res = pst
-                        .delete_messages(&[msg_nid])
-                        .map_err(|e| e.to_string())?;
-                    let verb = if res.purged > 0 {
-                        "Permanently purged (was in Deleted Items)"
-                    } else {
-                        "Moved to Deleted Items"
-                    };
-                    ActionResult {
-                        ok: true,
-                        simulated: false,
-                        message: format!("{verb}: NID 0x{msg_nid:X}."),
-                    }
-                }
-            }
-            _ => ActionResult {
-                ok: false,
-                simulated: true,
-                message: "Read-only safety mode: delete skipped (real PST untouched).".into(),
-            },
-        };
-        (sid, res)
-    };
-    if res.ok {
-        state.bump_render_epoch();
-        lock_recover(&state.tray_indicator).mark_seen(&resolved_sid, &[msg_nid]);
-        reconcile_tray_indicator(&app, &state);
-    }
-    Ok(res)
-}
-
-#[tauri::command]
-pub fn move_message(
-    store_id: Option<String>,
-    msg_nid: u32,
-    dest_folder_nid: u32,
-    state: State<'_, AppState>,
-    app: AppHandle,
-) -> Result<ActionResult, String> {
-    let res = {
-        let mut reg = lock_recover(&state.stores);
-        let store = reg.get_mut(store_id.as_deref())?;
-
-        match store {
-            OpenStore::AccountMirror { mirror, .. } => {
-                let dest_folder = mirror
-                    .sync_db()
-                    .list_folders()
-                    .map_err(|e| e.to_string())?
-                    .into_iter()
-                    .find(|f| f.pst_nid == dest_folder_nid)
-                    .ok_or_else(|| {
-                        "Destination folder is not mapped in sync database".to_string()
-                    })?;
-                mirror
-                    .local_move_messages(&[msg_nid], &dest_folder.remote_id)
-                    .map_err(|e| e.to_string())?;
-                ActionResult {
-                    ok: true,
-                    simulated: false,
-                    message: format!(
-                        "Moved message NID 0x{msg_nid:X} to '{}' & queued remote move.",
-                        dest_folder.display_name
-                    ),
-                }
-            }
-            OpenStore::RawPst {
-                pst,
-                is_sample,
-                allow_editing,
-                ..
-            } if (*is_sample || *allow_editing) && pst.is_writable() => {
-                pst.move_messages(&[msg_nid], dest_folder_nid)
-                    .map_err(|e| e.to_string())?;
-                ActionResult {
-                    ok: true,
-                    simulated: false,
-                    message: format!(
-                        "Moved message NID 0x{msg_nid:X} to folder 0x{dest_folder_nid:X}."
-                    ),
-                }
-            }
-            _ => ActionResult {
-                ok: false,
-                simulated: true,
-                message: format!(
-                    "Read-only safety mode: simulated drop of message NID 0x{msg_nid:X} onto folder 0x{dest_folder_nid:X} (real PST untouched)."
-                ),
-            },
-        }
-    };
-    if res.ok {
-        state.bump_render_epoch();
-        reconcile_tray_indicator(&app, &state);
-    }
-    Ok(res)
-}
-
-#[tauri::command]
-pub fn delete_messages(
+pub async fn delete_messages(
     store_id: Option<String>,
     msg_nids: Vec<u32>,
     permanent: bool,
@@ -783,19 +574,21 @@ pub fn delete_messages(
             message: "No messages selected.".into(),
         });
     }
-    let (resolved_sid, res) = {
-        let mut reg = lock_recover(&state.stores);
+    let stores_arc = Arc::clone(&state.stores);
+    let nids_work = msg_nids.clone();
+    let (resolved_sid, res) = tauri::async_runtime::spawn_blocking(move || -> Result<(String, ActionResult), String> {
+        let mut reg = lock_recover(&stores_arc);
         let sid = reg.resolve_id(store_id.as_deref())?;
         let store = reg.get_mut(Some(&sid))?;
         let res = match store {
             OpenStore::AccountMirror { mirror, .. } => {
                 mirror
-                    .local_delete_messages(&msg_nids, permanent)
+                    .local_delete_messages(&nids_work, permanent)
                     .map_err(|e| e.to_string())?;
                 ActionResult {
                     ok: true,
                     simulated: false,
-                    message: format!("Deleted {} message(s) in local mirror.", msg_nids.len()),
+                    message: format!("Deleted {} message(s) in local mirror.", nids_work.len()),
                 }
             }
             OpenStore::RawPst {
@@ -805,14 +598,14 @@ pub fn delete_messages(
                 ..
             } if (*is_sample || *allow_editing) && pst.is_writable() => {
                 if permanent {
-                    pst.purge_messages(&msg_nids).map_err(|e| e.to_string())?;
+                    pst.purge_messages(&nids_work).map_err(|e| e.to_string())?;
                 } else {
-                    pst.delete_messages(&msg_nids).map_err(|e| e.to_string())?;
+                    pst.delete_messages(&nids_work).map_err(|e| e.to_string())?;
                 }
                 ActionResult {
                     ok: true,
                     simulated: false,
-                    message: format!("Deleted {} message(s).", msg_nids.len()),
+                    message: format!("Deleted {} message(s).", nids_work.len()),
                 }
             }
             _ => ActionResult {
@@ -821,8 +614,10 @@ pub fn delete_messages(
                 message: "Read-only safety mode: delete skipped (real PST untouched).".into(),
             },
         };
-        (sid, res)
-    };
+        Ok((sid, res))
+    })
+    .await
+    .map_err(|e| format!("Delete worker failed: {e}"))??;
     if res.ok {
         state.bump_render_epoch();
         lock_recover(&state.tray_indicator).mark_seen(&resolved_sid, &msg_nids);
@@ -832,7 +627,7 @@ pub fn delete_messages(
 }
 
 #[tauri::command]
-pub fn move_messages(
+pub async fn move_messages(
     store_id: Option<String>,
     dest_store_id: Option<String>,
     msg_nids: Vec<u32>,
@@ -847,8 +642,9 @@ pub fn move_messages(
             message: "No messages selected.".into(),
         });
     }
-    let res = {
-        let mut reg = lock_recover(&state.stores);
+    let stores_arc = Arc::clone(&state.stores);
+    let res = tauri::async_runtime::spawn_blocking(move || -> Result<ActionResult, String> {
+        let mut reg = lock_recover(&stores_arc);
         let src_id = reg.resolve_id(store_id.as_deref())?;
         let dst_id = reg.resolve_id(dest_store_id.as_deref().or(Some(src_id.as_str())))?;
 
@@ -901,7 +697,7 @@ pub fn move_messages(
         }
 
         let store = reg.get_mut(Some(&src_id))?;
-        match store {
+        Ok(match store {
             OpenStore::AccountMirror { mirror, .. } => {
                 let dest_folder = mirror
                     .sync_db()
@@ -944,36 +740,15 @@ pub fn move_messages(
                 simulated: true,
                 message: "Read-only safety mode: move skipped (real PST untouched).".into(),
             },
-        }
-    };
+        })
+    })
+    .await
+    .map_err(|e| format!("Move worker failed: {e}"))??;
     if res.ok {
         state.bump_render_epoch();
         reconcile_tray_indicator(&app, &state);
     }
     Ok(res)
-}
-
-#[derive(Debug, Serialize)]
-pub struct CreateFolderResult {
-    ok: bool,
-    simulated: bool,
-    nid: Option<u32>,
-    name: String,
-    message: String,
-}
-
-#[derive(Debug, Serialize)]
-pub struct TransferResultDto {
-    ok: bool,
-    transferred: usize,
-    removed: usize,
-    failed: usize,
-    message: String,
-}
-
-#[tauri::command]
-pub fn get_folder_orders(state: State<'_, AppState>) -> HashMap<String, Vec<String>> {
-    lock_recover(&state.folder_orders).orders.clone()
 }
 
 #[tauri::command]
@@ -1898,9 +1673,10 @@ pub struct FolderPropertiesDto {
 }
 
 const RISKY_ATTACHMENT_EXTS: &[&str] = &[
-    "exe", "msi", "msp", "bat", "cmd", "com", "pif", "scr", "vbs", "vbe", "js", "jse", "wsf",
-    "wsh", "ps1", "psm1", "sh", "bash", "zsh", "csh", "lnk", "jar", "dll", "cpl", "hta", "reg",
-    "appimage", "deb", "rpm",
+    "exe", "msi", "msp", "msix", "bat", "cmd", "com", "pif", "scr", "vbs", "vbe", "js", "jse",
+    "wsf", "wsh", "ps1", "psm1", "sh", "bash", "zsh", "csh", "lnk", "jar", "dll", "cpl", "hta",
+    "reg", "appimage", "deb", "rpm", "iso", "img", "vhd", "vhdx", "chm", "one", "url", "desktop",
+    "svg", "html", "htm",
 ];
 
 pub fn sanitize_attachment_filename(raw: &str) -> String {
@@ -1944,7 +1720,7 @@ pub fn write_file_safely_no_symlink(dest: &std::path::Path, bytes: &[u8]) -> Res
 }
 
 #[tauri::command]
-pub fn save_attachment(
+pub async fn save_attachment(
     store_id: Option<String>,
     msg_nid: u32,
     att_index: u32,
@@ -1952,61 +1728,72 @@ pub fn save_attachment(
     state: State<'_, AppState>,
 ) -> Result<String, String> {
     let dest = PathBuf::from(dest_path.trim());
-    let (filename, bytes) = {
-        let reg = lock_recover(&state.stores);
-        let store = reg.get(store_id.as_deref())?;
-        let msg = store.pst().open_message(msg_nid).map_err(|e| e.to_string())?;
-        let atts = msg.attachments().map_err(|e| e.to_string())?;
-        let att = atts
-            .iter()
-            .find(|a| a.index == att_index)
-            .ok_or_else(|| format!("Attachment index {att_index} not found"))?;
-        let data = msg.attachment_data(att_index).map_err(|e| e.to_string())?;
-        (att.filename.clone(), data)
-    };
-    write_file_safely_no_symlink(&dest, &bytes)?;
-    Ok(format!(
-        "Saved attachment '{}' ({} bytes) to {}",
-        filename,
-        bytes.len(),
-        dest.display()
-    ))
+    let stores_arc = Arc::clone(&state.stores);
+    tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+        let (filename, bytes) = {
+            let reg = lock_recover(&stores_arc);
+            let store = reg.get(store_id.as_deref())?;
+            let msg = store.pst().open_message(msg_nid).map_err(|e| e.to_string())?;
+            let atts = msg.attachments().map_err(|e| e.to_string())?;
+            let att = atts
+                .iter()
+                .find(|a| a.index == att_index)
+                .ok_or_else(|| format!("Attachment index {att_index} not found"))?;
+            let data = msg.attachment_data(att_index).map_err(|e| e.to_string())?;
+            (att.filename.clone(), data)
+        };
+        write_file_safely_no_symlink(&dest, &bytes)?;
+        Ok(format!(
+            "Saved attachment '{}' ({} bytes) to {}",
+            filename,
+            bytes.len(),
+            dest.display()
+        ))
+    })
+    .await
+    .map_err(|e| format!("Save attachment worker failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn open_attachment(
+pub async fn open_attachment(
     store_id: Option<String>,
     msg_nid: u32,
     att_index: u32,
     state: State<'_, AppState>,
     app: AppHandle,
 ) -> Result<String, String> {
-    let (raw_name, bytes) = {
-        let reg = lock_recover(&state.stores);
-        let store = reg.get(store_id.as_deref())?;
-        let msg = store.pst().open_message(msg_nid).map_err(|e| e.to_string())?;
-        let atts = msg.attachments().map_err(|e| e.to_string())?;
-        let att = atts
-            .iter()
-            .find(|a| a.index == att_index)
-            .ok_or_else(|| format!("Attachment index {att_index} not found"))?;
-        let data = msg.attachment_data(att_index).map_err(|e| e.to_string())?;
-        (att.filename.clone(), data)
-    };
-    let safe_name = sanitize_attachment_filename(&raw_name);
-    if let Some(ext) = safe_name.rsplit('.').next() {
-        let lower_ext = ext.to_ascii_lowercase();
-        if safe_name.contains('.') && RISKY_ATTACHMENT_EXTS.contains(&lower_ext.as_str()) {
-            return Err(format!(
-                "Refused opening '{safe_name}': .{lower_ext} files are blocked for security. Use Save As instead."
-            ));
+    let stores_arc = Arc::clone(&state.stores);
+    let (safe_name, file_path) = tauri::async_runtime::spawn_blocking(move || -> Result<(String, PathBuf), String> {
+        let (raw_name, bytes) = {
+            let reg = lock_recover(&stores_arc);
+            let store = reg.get(store_id.as_deref())?;
+            let msg = store.pst().open_message(msg_nid).map_err(|e| e.to_string())?;
+            let atts = msg.attachments().map_err(|e| e.to_string())?;
+            let att = atts
+                .iter()
+                .find(|a| a.index == att_index)
+                .ok_or_else(|| format!("Attachment index {att_index} not found"))?;
+            let data = msg.attachment_data(att_index).map_err(|e| e.to_string())?;
+            (att.filename.clone(), data)
+        };
+        let safe_name = sanitize_attachment_filename(&raw_name);
+        if let Some(ext) = safe_name.rsplit('.').next() {
+            let lower_ext = ext.to_ascii_lowercase();
+            if safe_name.contains('.') && RISKY_ATTACHMENT_EXTS.contains(&lower_ext.as_str()) {
+                return Err(format!(
+                    "Refused opening '{safe_name}': .{lower_ext} files are blocked for security. Use Save As instead."
+                ));
+            }
         }
-    }
 
-    let dir = std::env::temp_dir().join(format!("openoutlook-att-{}", generate_random_token()));
-    oo_domain::ensure_private_dir(&dir).map_err(|e| format!("Failed creating temp dir: {e}"))?;
-    let file_path = dir.join(&safe_name);
-    write_file_safely_no_symlink(&file_path, &bytes)?;
+        let dir = std::env::temp_dir().join(format!("openoutlook-att-{}", generate_random_token()));
+        oo_domain::ensure_private_dir(&dir).map_err(|e| format!("Failed creating temp dir: {e}"))?;
+        let file_path = dir.join(&safe_name);
+        write_file_safely_no_symlink(&file_path, &bytes)?;
+        Ok((safe_name, file_path))
+    })
+    .await
+    .map_err(|e| format!("Open attachment worker failed: {e}"))??;
 
     app.opener()
         .open_path(file_path.to_string_lossy().as_ref(), None::<&str>)
@@ -2015,79 +1802,84 @@ pub fn open_attachment(
 }
 
 #[tauri::command]
-pub fn export_message_eml(
+pub async fn export_message_eml(
     store_id: Option<String>,
     msg_nid: u32,
     dest_path: String,
     state: State<'_, AppState>,
 ) -> Result<String, String> {
     let dest = PathBuf::from(dest_path.trim());
-    let eml_bytes = {
-        let reg = lock_recover(&state.stores);
-        let store = reg.get(store_id.as_deref())?;
-        let msg = store.pst().open_message(msg_nid).map_err(|e| e.to_string())?;
-        let from_addr = if msg.sender_email().trim().is_empty() {
-            "unknown@openoutlook.local".to_string()
-        } else {
-            msg.sender_email()
-        };
-        let mut to_list = split_email_list(&msg.to());
-        if to_list.is_empty() {
-            to_list.push("undisclosed-recipients@openoutlook.local".to_string());
-        }
-        let cc_list = split_email_list(&msg.cc());
-        let atts_info = msg.attachments().unwrap_or_default();
-        let mut mime_atts = Vec::new();
-        for att in &atts_info {
-            if att.method != 1 {
-                continue;
-            }
-            if let Ok(data) = msg.attachment_data(att.index) {
-                let cid = att.cid.trim().trim_matches(|c| c == '<' || c == '>');
-                mime_atts.push(MimeAttachment {
-                    filename: sanitize_attachment_filename(&att.filename),
-                    mime_type: if att.mime.trim().is_empty() {
-                        "application/octet-stream".to_string()
-                    } else {
-                        att.mime.clone()
-                    },
-                    content_id: if cid.is_empty() {
-                        None
-                    } else {
-                        Some(cid.to_string())
-                    },
-                    data,
-                });
-            }
-        }
-        let from_header = {
-            let sname = msg.sender_name();
-            if sname.trim().is_empty() || sname.trim().eq_ignore_ascii_case(&from_addr) {
-                from_addr
+    let stores_arc = Arc::clone(&state.stores);
+    tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+        let eml_bytes = {
+            let reg = lock_recover(&stores_arc);
+            let store = reg.get(store_id.as_deref())?;
+            let msg = store.pst().open_message(msg_nid).map_err(|e| e.to_string())?;
+            let from_addr = if msg.sender_email().trim().is_empty() {
+                "unknown@openoutlook.local".to_string()
             } else {
-                format!("{} <{from_addr}>", sname.trim())
+                msg.sender_email()
+            };
+            let mut to_list = split_email_list(&msg.to());
+            if to_list.is_empty() {
+                to_list.push("undisclosed-recipients@openoutlook.local".to_string());
             }
+            let cc_list = split_email_list(&msg.cc());
+            let atts_info = msg.attachments().unwrap_or_default();
+            let mut mime_atts = Vec::new();
+            for att in &atts_info {
+                if att.method != 1 {
+                    continue;
+                }
+                if let Ok(data) = msg.attachment_data(att.index) {
+                    let cid = att.cid.trim().trim_matches(|c| c == '<' || c == '>');
+                    mime_atts.push(MimeAttachment {
+                        filename: sanitize_attachment_filename(&att.filename),
+                        mime_type: if att.mime.trim().is_empty() {
+                            "application/octet-stream".to_string()
+                        } else {
+                            att.mime.clone()
+                        },
+                        content_id: if cid.is_empty() {
+                            None
+                        } else {
+                            Some(cid.to_string())
+                        },
+                        data,
+                    });
+                }
+            }
+            let from_header = {
+                let sname = msg.sender_name();
+                if sname.trim().is_empty() || sname.trim().eq_ignore_ascii_case(&from_addr) {
+                    from_addr
+                } else {
+                    format!("{} <{from_addr}>", sname.trim())
+                }
+            };
+            let outgoing = OutgoingMimeMessage {
+                from: from_header,
+                to: to_list,
+                cc: cc_list,
+                bcc: Vec::new(),
+                subject: msg.subject(),
+                body_text: msg.text_body(),
+                body_html: msg.html_body(),
+                in_reply_to: None,
+                references: None,
+                attachments: mime_atts,
+            };
+            build_rfc2822_mime(&outgoing).map_err(|e| format!("EML build failed: {e}"))?
         };
-        let outgoing = OutgoingMimeMessage {
-            from: from_header,
-            to: to_list,
-            cc: cc_list,
-            bcc: Vec::new(),
-            subject: msg.subject(),
-            body_text: msg.text_body(),
-            body_html: msg.html_body(),
-            in_reply_to: None,
-            references: None,
-            attachments: mime_atts,
-        };
-        build_rfc2822_mime(&outgoing).map_err(|e| format!("EML build failed: {e}"))?
-    };
-    write_file_safely_no_symlink(&dest, &eml_bytes)?;
-    Ok(format!(
-        "Exported EML ({} bytes) to {}",
-        eml_bytes.len(),
-        dest.display()
-    ))
+        write_file_safely_no_symlink(&dest, &eml_bytes)?;
+        Ok(format!(
+            "Exported EML ({} bytes) to {}",
+            eml_bytes.len(),
+            dest.display()
+        ))
+    })
+    .await
+    .map_err(|e| format!("EML export worker failed: {e}"))?
 }
 
 #[tauri::command]

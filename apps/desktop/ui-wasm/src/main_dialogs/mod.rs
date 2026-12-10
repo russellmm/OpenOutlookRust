@@ -21,7 +21,11 @@ use web_sys::{
     HtmlTextAreaElement, MouseEvent, PointerEvent,
 };
 
-use crate::tauri;
+use crate::tauri::{self, ClosureBag};
+
+thread_local! {
+    static DIALOG_POPUP_CLOSURES: RefCell<ClosureBag> = RefCell::new(ClosureBag::default());
+}
 
 // ==================== SHARED STATE ACROSS DIALOGS ====================
 
@@ -364,6 +368,7 @@ pub fn flatten_folders(nodes: &[FolderNodeDto], depth: usize, out: &mut Vec<Flat
 }
 
 pub fn open_popup_menu(anchor: &Element, items: Vec<PopupItem>) {
+    DIALOG_POPUP_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
     let arr = js_sys::Array::new();
     for item in items {
         let obj = Object::new();
@@ -383,7 +388,7 @@ pub fn open_popup_menu(anchor: &Element, items: Vec<PopupItem>) {
                     }
                 });
                 let _ = Reflect::set(&obj, &JsValue::from_str("onClick"), cl.as_ref());
-                cl.forget();
+                DIALOG_POPUP_CLOSURES.with(|b| b.borrow_mut().push(cl));
             }
         }
         arr.push(&obj);
@@ -541,6 +546,149 @@ pub fn init_draggable_modals() {
     }
 }
 
+// ==================== TYPED RUST HANDLES (ZERO-REFLECTION CROSS-MODULE CALLS) ====================
+
+struct MainDialogsHandles {
+    junk: junk::JunkDialogsApi,
+    movecopy: movecopy::MoveCopyApi,
+    accounts: accounts::AccountsDialogsApi,
+    options: options::OptionsDialogsApi,
+}
+
+thread_local! {
+    static MAIN_DIALOGS: RefCell<Option<MainDialogsHandles>> = const { RefCell::new(None) };
+}
+
+fn with_main_dialogs<R>(f: impl FnOnce(&MainDialogsHandles) -> R) -> Option<R> {
+    MAIN_DIALOGS.with(|slot| slot.borrow().as_ref().map(f))
+}
+
+pub fn open_move_copy_modal(args: movecopy::OpenMoveCopyArgs) {
+    let cb = with_main_dialogs(|h| Rc::clone(&h.movecopy.open_move_copy));
+    if let Some(cb) = cb {
+        cb(args);
+    }
+}
+
+pub fn close_move_copy_modal() {
+    let cb = with_main_dialogs(|h| Rc::clone(&h.movecopy.close_move_copy));
+    if let Some(cb) = cb {
+        cb();
+    }
+}
+
+pub fn open_junk_options_modal(tab: &str) {
+    let cb = with_main_dialogs(|h| Rc::clone(&h.junk.open_junk_options));
+    if let Some(cb) = cb {
+        cb(tab.to_string());
+    }
+}
+
+pub fn close_junk_options_modal() {
+    let cb = with_main_dialogs(|h| Rc::clone(&h.junk.close_junk_options));
+    if let Some(cb) = cb {
+        cb();
+    }
+}
+
+pub fn open_clean_junk_modal(store_id: Option<String>) {
+    let cb = with_main_dialogs(|h| Rc::clone(&h.junk.open_clean_junk));
+    if let Some(cb) = cb {
+        cb(store_id);
+    }
+}
+
+pub fn close_clean_junk_modal() {
+    let cb = with_main_dialogs(|h| Rc::clone(&h.junk.close_clean_junk));
+    if let Some(cb) = cb {
+        cb();
+    }
+}
+
+pub fn refresh_junk_security_view() {
+    let cb = with_main_dialogs(|h| Rc::clone(&h.junk.refresh_junk_security));
+    if let Some(cb) = cb {
+        cb();
+    }
+}
+
+pub fn refresh_backstage_info_header() {
+    let cb = with_main_dialogs(|h| Rc::clone(&h.accounts.refresh_backstage_info_header));
+    if let Some(cb) = cb {
+        cb();
+    }
+}
+
+pub fn refresh_backstage_message_pages() {
+    let cb = with_main_dialogs(|h| Rc::clone(&h.accounts.refresh_backstage_message_pages));
+    if let Some(cb) = cb {
+        cb();
+    }
+}
+
+pub fn refresh_office_account_page() {
+    let cb = with_main_dialogs(|h| Rc::clone(&h.accounts.refresh_office_account_page));
+    if let Some(cb) = cb {
+        cb();
+    }
+}
+
+pub fn open_account_settings_modal(tab: &str) {
+    let cb = with_main_dialogs(|h| Rc::clone(&h.accounts.open_account_settings));
+    if let Some(cb) = cb {
+        cb(tab.to_string());
+    }
+}
+
+pub fn close_account_settings_modal() {
+    let cb = with_main_dialogs(|h| Rc::clone(&h.accounts.close_account_settings));
+    if let Some(cb) = cb {
+        cb();
+    }
+}
+
+pub fn close_data_file_settings_modal() {
+    let cb = with_main_dialogs(|h| Rc::clone(&h.accounts.close_data_file_settings));
+    if let Some(cb) = cb {
+        cb();
+    }
+}
+
+pub fn close_outlook_options_modal() {
+    let cb = with_main_dialogs(|h| Rc::clone(&h.options.close_options));
+    if let Some(cb) = cb {
+        cb();
+    }
+}
+
+pub fn open_reading_pane_options_modal(standalone: bool) {
+    let cb = with_main_dialogs(|h| Rc::clone(&h.options.open_reading_pane));
+    if let Some(cb) = cb {
+        cb(standalone);
+    }
+}
+
+pub fn close_reading_pane_options_modal() {
+    let cb = with_main_dialogs(|h| Rc::clone(&h.options.close_reading_pane));
+    if let Some(cb) = cb {
+        cb();
+    }
+}
+
+pub fn close_editor_options_modal() {
+    let cb = with_main_dialogs(|h| Rc::clone(&h.options.close_editor_options));
+    if let Some(cb) = cb {
+        cb();
+    }
+}
+
+pub fn close_signatures_modal() {
+    let cb = with_main_dialogs(|h| Rc::clone(&h.options.close_signatures));
+    if let Some(cb) = cb {
+        cb();
+    }
+}
+
 // ==================== ENTRYPOINT & `window.OOMainDialogs` BRIDGE ====================
 
 pub fn mount_main_dialogs() {
@@ -560,6 +708,38 @@ pub fn mount_main_dialogs() {
     // Populate Backstage headers if `bootApp()` already loaded stores/accounts before WASM finished booting.
     (acct_api.refresh_backstage_info_header)();
     (acct_api.refresh_office_account_page)();
+
+    MAIN_DIALOGS.with(|slot| {
+        *slot.borrow_mut() = Some(MainDialogsHandles {
+            junk: junk::JunkDialogsApi {
+                open_junk_options: Rc::clone(&junk_api.open_junk_options),
+                close_junk_options: Rc::clone(&junk_api.close_junk_options),
+                open_clean_junk: Rc::clone(&junk_api.open_clean_junk),
+                close_clean_junk: Rc::clone(&junk_api.close_clean_junk),
+                refresh_junk_security: Rc::clone(&junk_api.refresh_junk_security),
+            },
+            movecopy: movecopy::MoveCopyApi {
+                open_move_copy: Rc::clone(&mc_api.open_move_copy),
+                close_move_copy: Rc::clone(&mc_api.close_move_copy),
+            },
+            accounts: accounts::AccountsDialogsApi {
+                refresh_backstage_info_header: Rc::clone(&acct_api.refresh_backstage_info_header),
+                refresh_backstage_message_pages: Rc::clone(&acct_api.refresh_backstage_message_pages),
+                refresh_office_account_page: Rc::clone(&acct_api.refresh_office_account_page),
+                open_account_settings: Rc::clone(&acct_api.open_account_settings),
+                close_account_settings: Rc::clone(&acct_api.close_account_settings),
+                close_data_file_settings: Rc::clone(&acct_api.close_data_file_settings),
+            },
+            options: options::OptionsDialogsApi {
+                open_options: Rc::clone(&opt_api.open_options),
+                close_options: Rc::clone(&opt_api.close_options),
+                open_reading_pane: Rc::clone(&opt_api.open_reading_pane),
+                close_reading_pane: Rc::clone(&opt_api.close_reading_pane),
+                close_editor_options: Rc::clone(&opt_api.close_editor_options),
+                close_signatures: Rc::clone(&opt_api.close_signatures),
+            },
+        });
+    });
 
     let bridge = Object::new();
 

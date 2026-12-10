@@ -11,6 +11,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 openpst-rs = { workspace = true }
 oo-html = { workspace = true }
+oo-ipc = { workspace = true }
 oo-domain = { workspace = true }
 oo-auth = { workspace = true }
 oo-mirror = { workspace = true }

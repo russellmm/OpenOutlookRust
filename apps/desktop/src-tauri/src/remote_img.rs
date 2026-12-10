@@ -9,7 +9,7 @@ use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::header::{ACCEPT, CONTENT_LENGTH, LOCATION, USER_AGENT};
 use reqwest::redirect::Policy;
 use tokio::net::lookup_host;
-use tokio::sync::{Notify, Semaphore};
+use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout, timeout_at};
 use url::Url;
@@ -73,8 +73,15 @@ impl Resolve for PublicOnlyDnsResolver {
             }
         }
         Box::pin(async move {
-            let public_addrs: Vec<SocketAddr> = lookup_host((host.as_str(), 0))
-                .await?
+            let resolved = timeout(Duration::from_secs(4), lookup_host((host.as_str(), 0)))
+                .await
+                .map_err(|_| {
+                    Box::new(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        "DNS lookup timed out",
+                    )) as Box<dyn std::error::Error + Send + Sync>
+                })??;
+            let public_addrs: Vec<SocketAddr> = resolved
                 .filter(|a| is_public_ip(a.ip()))
                 .collect();
             if public_addrs.is_empty() {
@@ -153,7 +160,9 @@ struct RemoteCacheInner {
     lru: VecDeque<String>,
     entries: HashMap<String, RemoteCacheEntry>,
     total_bytes: usize,
-    in_flight: HashMap<String, Arc<Notify>>,
+    /// Maps an in-flight URL to a completion `watch` channel (`false` -> `true` on finish/drop).
+    /// Using `watch::Sender<bool>` avoids the lost-wakeup race inherent in `Notify::notify_waiters`.
+    in_flight: HashMap<String, watch::Sender<bool>>,
 }
 
 /// Cross-message LRU cache + in-flight deduplicator for validated remote email images.
@@ -274,16 +283,18 @@ impl RemoteImageCache {
                         }
                     }
                 }
-                if let Some(notify) = g.in_flight.get(url) {
-                    Some(Arc::clone(notify))
+                if let Some(tx) = g.in_flight.get(url) {
+                    Some(tx.subscribe())
                 } else {
-                    g.in_flight.insert(url.to_string(), Arc::new(Notify::new()));
+                    let (tx, _rx) = watch::channel(false);
+                    g.in_flight.insert(url.to_string(), tx);
                     None
                 }
             };
 
-            if let Some(notify) = waiter {
-                notify.notified().await;
+            if let Some(mut rx) = waiter {
+                // Returns immediately if the fetcher already sent `true` or dropped the sender.
+                let _ = rx.wait_for(|done| *done).await;
                 continue;
             }
 
@@ -294,15 +305,15 @@ impl RemoteImageCache {
             }
             impl Drop for InFlightGuard<'_> {
                 fn drop(&mut self) {
-                    let notify = {
+                    let tx = {
                         let mut g = self
                             .inner
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner);
                         g.in_flight.remove(&self.url)
                     };
-                    if let Some(n) = notify {
-                        n.notify_waiters();
+                    if let Some(tx) = tx {
+                        let _ = tx.send(true);
                     }
                 }
             }
@@ -605,5 +616,31 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err3.contains("exceeded 512-byte cap"));
+    }
+
+    #[tokio::test]
+    async fn concurrent_in_flight_dedup_never_loses_wakeup() {
+        let cache = Arc::new(RemoteImageCache::new());
+        // Spawn 16 concurrent callers requesting the same blocked URL simultaneously;
+        // every waiter must observe completion promptly without hanging.
+        let mut set = JoinSet::new();
+        for _ in 0..16 {
+            let c = Arc::clone(&cache);
+            set.spawn(async move {
+                c.get_or_fetch("http://127.0.0.1/dup-test.png", MAXIMUM_IMAGE_BYTES)
+                    .await
+            });
+        }
+        let finished = timeout(Duration::from_secs(3), async {
+            let mut errs = 0usize;
+            while let Some(res) = set.join_next().await {
+                assert!(res.expect("task joined").is_err());
+                errs += 1;
+            }
+            errs
+        })
+        .await
+        .expect("concurrent waiters must not hang on lost wakeup");
+        assert_eq!(finished, 16);
     }
 }

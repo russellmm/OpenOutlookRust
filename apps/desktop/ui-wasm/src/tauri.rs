@@ -1,14 +1,42 @@
 //! Shared, typed Rust-WASM bindings to Tauri v2's global `window.__TAURI__` API,
 //! browser DOM helpers, email iframe link interception, and `window.OO` shell hooks.
 
+use std::any::Any;
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use js_sys::{Function, Object, Promise, Reflect};
-use leptos::task::spawn_local;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_futures::JsFuture;
+use wasm_bindgen_futures::{spawn_local, JsFuture};
 use web_sys::{Element, Event, HtmlIFrameElement, MouseEvent, Node};
+
+/// Owns dynamically attached `wasm_bindgen::Closure` handles for a DOM container and frees
+/// them on the next microtask when the container is re-rendered or cleared.
+///
+/// Deferring the drop via `spawn_local` guarantees safety even when a closure triggers a
+/// synchronous re-render of its own container during execution, while eliminating the
+/// unbounded WASM heap / externref leaks caused by `Closure::forget()` in render loops.
+#[derive(Default)]
+pub struct ClosureBag(Vec<Box<dyn Any>>);
+
+impl ClosureBag {
+    pub fn push<T: 'static>(&mut self, closure: T) {
+        self.0.push(Box::new(closure));
+    }
+
+    pub fn clear_deferred(&mut self) {
+        if self.0.is_empty() {
+            return;
+        }
+        let old = std::mem::take(&mut self.0);
+        spawn_local(async move {
+            drop(old);
+        });
+    }
+}
 
 fn tauri_root() -> Result<JsValue, String> {
     let win = web_sys::window().ok_or_else(|| "Missing browser window".to_string())?;
@@ -138,8 +166,9 @@ pub async fn dialog_save(opts: &SaveDialogOptions<'_>) -> Result<Option<String>,
         .dyn_into::<Function>()
         .map_err(|_| "__TAURI__.dialog.save is not a function".to_string())?;
 
-    let js_opts =
-        serde_wasm_bindgen::to_value(opts).map_err(|e| format!("dialog.save encode: {e}"))?;
+    let js_opts = opts
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .map_err(|e| format!("dialog.save encode: {e}"))?;
     let promise = save_fn
         .call1(&dialog, &js_opts)
         .map_err(format_js_err)?
@@ -170,8 +199,9 @@ pub async fn dialog_open_file(opts: &OpenDialogOptions<'_>) -> Result<Option<Str
         .dyn_into::<Function>()
         .map_err(|_| "__TAURI__.dialog.open is not a function".to_string())?;
 
-    let js_opts =
-        serde_wasm_bindgen::to_value(opts).map_err(|e| format!("dialog.open encode: {e}"))?;
+    let js_opts = opts
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .map_err(|e| format!("dialog.open encode: {e}"))?;
     let promise = open_fn
         .call1(&dialog, &js_opts)
         .map_err(format_js_err)?
@@ -194,8 +224,9 @@ pub async fn dialog_open_files(opts: &OpenDialogOptions<'_>) -> Result<Vec<Strin
         .dyn_into::<Function>()
         .map_err(|_| "__TAURI__.dialog.open is not a function".to_string())?;
 
-    let js_opts =
-        serde_wasm_bindgen::to_value(opts).map_err(|e| format!("dialog.open encode: {e}"))?;
+    let js_opts = opts
+        .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
+        .map_err(|e| format!("dialog.open encode: {e}"))?;
     let promise = open_fn
         .call1(&dialog, &js_opts)
         .map_err(format_js_err)?
@@ -383,9 +414,11 @@ pub fn wire_email_frame_links_dyn(
     frame: &HtmlIFrameElement,
     get_store_id: impl Fn() -> Option<String> + 'static,
 ) {
-    let get_store_id = std::rc::Rc::new(get_store_id);
+    let get_store_id = Rc::new(get_store_id);
     let frame_clone = frame.clone();
+    let click_bag: Rc<RefCell<ClosureBag>> = Rc::new(RefCell::new(ClosureBag::default()));
     let on_load = Closure::<dyn FnMut(Event)>::new(move |_ev: Event| {
+        click_bag.borrow_mut().clear_deferred();
         let Some(doc) = frame_clone.content_document() else {
             return;
         };
@@ -440,7 +473,7 @@ pub fn wire_email_frame_links_dyn(
             on_click.as_ref().unchecked_ref(),
             true,
         );
-        on_click.forget();
+        click_bag.borrow_mut().push(on_click);
     });
     let _ = frame.add_event_listener_with_callback("load", on_load.as_ref().unchecked_ref());
     on_load.forget();

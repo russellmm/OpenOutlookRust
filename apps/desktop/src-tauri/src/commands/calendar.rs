@@ -44,35 +44,6 @@ pub async fn get_microsoft_account_and_token(
 }
 
 #[derive(Debug, Deserialize)]
-pub struct CalendarEventInputDto {
-    subject: String,
-    start_iso: String,
-    end_iso: String,
-    #[serde(default)]
-    is_all_day: bool,
-    #[serde(default)]
-    location: String,
-    #[serde(default)]
-    body_text: String,
-    #[serde(default)]
-    attendees: Vec<String>,
-    #[serde(default)]
-    show_as: String,
-    #[serde(default = "default_true_dto")]
-    is_reminder_on: bool,
-    #[serde(default = "default_15_dto")]
-    reminder_minutes_before_start: u32,
-}
-
-pub fn default_true_dto() -> bool {
-    true
-}
-
-pub fn default_15_dto() -> u32 {
-    15
-}
-
-#[derive(Debug, Deserialize)]
 pub struct ReminderTargetDto {
     account_id: String,
     event_id: String,
@@ -125,61 +96,6 @@ pub async fn fetch_calendar_events(
         cache.sort_by(|a, b| a.start_iso.cmp(&b.start_iso));
     }
     Ok(events)
-}
-
-#[tauri::command]
-pub async fn save_calendar_event(
-    account_id: Option<String>,
-    calendar_id: Option<String>,
-    event_id: Option<String>,
-    input: CalendarEventInputDto,
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<CalendarEvent, String> {
-    if input.subject.trim().is_empty() {
-        return Err("Event subject cannot be empty.".into());
-    }
-    let (account, token) = get_microsoft_account_and_token(&state, account_id.as_deref()).await?;
-    let graph = GraphClient::new().map_err(|e| e.to_string())?;
-    let upsert = GraphCalendarEventUpsert {
-        subject: input.subject.trim().to_string(),
-        start_iso: input.start_iso.trim().to_string(),
-        end_iso: input.end_iso.trim().to_string(),
-        is_all_day: input.is_all_day,
-        location: input.location.trim().to_string(),
-        body_text: input.body_text,
-        attendees: input
-            .attendees
-            .into_iter()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect(),
-        show_as: if input.show_as.trim().is_empty() {
-            "busy".into()
-        } else {
-            input.show_as.trim().to_string()
-        },
-        is_reminder_on: input.is_reminder_on,
-        reminder_minutes_before_start: input.reminder_minutes_before_start,
-    };
-    let saved = match event_id.as_deref().filter(|s| !s.trim().is_empty()) {
-        Some(eid) => graph
-            .update_calendar_event(&token, &account.id, eid, calendar_id.as_deref(), &upsert)
-            .await
-            .map_err(|e| format!("Failed updating calendar event: {e}"))?,
-        None => graph
-            .create_calendar_event(&token, &account.id, calendar_id.as_deref(), &upsert)
-            .await
-            .map_err(|e| format!("Failed creating calendar event: {e}"))?,
-    };
-    {
-        let mut cache = lock_recover(&state.calendar_events);
-        cache.retain(|e| !(e.account_id == account.id && e.event_id == saved.event_id));
-        cache.push(saved.clone());
-        cache.sort_by(|a, b| a.start_iso.cmp(&b.start_iso));
-    }
-    let _ = app.emit("calendar-updated", &account.id);
-    Ok(saved)
 }
 
 #[tauri::command]
@@ -289,6 +205,7 @@ pub async fn poll_reminders_inner(
     };
 
     let mut collected: Vec<ReminderItem> = Vec::new();
+    let mut any_succeeded = false;
     for acct in &accounts {
         let Ok(token) = token_mgr
             .get_valid_access_token(&acct.id, &provider_cfg)
@@ -300,8 +217,15 @@ pub async fn poll_reminders_inner(
             .list_reminders(&token, &acct.id, &acct.email, &start_iso, &end_iso)
             .await
         {
+            any_succeeded = true;
             collected.extend(items);
         }
+    }
+
+    // When offline (all Graph requests failed), keep previously fetched active reminders
+    // and popup-shown tracking intact rather than wiping them.
+    if !any_succeeded {
+        return lock_recover(&state.active_reminders).clone();
     }
 
     let due: Vec<ReminderItem> = {

@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use leptos::task::spawn_local;
+use wasm_bindgen_futures::spawn_local;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use wasm_bindgen::closure::Closure;
@@ -19,7 +19,12 @@ use crate::main_dialogs::{
     is_checked, reset_modal_position_by_id, set_checked, set_disabled, set_hidden, set_input_val,
     set_text,
 };
-use crate::tauri;
+use crate::tauri::{self, ClosureBag};
+
+thread_local! {
+    static TRUSTED_SENDERS_CLOSURES: RefCell<ClosureBag> = RefCell::new(ClosureBag::default());
+    static TRUSTED_DOMAINS_CLOSURES: RefCell<ClosureBag> = RefCell::new(ClosureBag::default());
+}
 
 fn placeholder_label(cat: &str) -> Option<(&'static str, &'static str)> {
     match cat {
@@ -282,6 +287,7 @@ pub fn init(open_account_settings: Rc<dyn Fn(String)>) -> OptionsDialogsApi {
             let tc = settings.get("trust_center");
             if let Some(senders_box) = get_el::<Element>("tc-trusted-senders-list") {
                 senders_box.set_inner_html("");
+                TRUSTED_SENDERS_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
                 let list: Vec<String> = tc
                     .and_then(|t| t.get("trusted_senders"))
                     .and_then(|v| v.as_array())
@@ -353,7 +359,7 @@ pub fn init(open_account_settings: Rc<dyn Fn(String)>) -> OptionsDialogsApi {
                                         "click",
                                         cb.as_ref().unchecked_ref(),
                                     );
-                                    cb.forget();
+                                    TRUSTED_SENDERS_CLOSURES.with(|b| b.borrow_mut().push(cb));
                                     let _ = row.append_child(&btn);
                                 }
                             }
@@ -364,6 +370,7 @@ pub fn init(open_account_settings: Rc<dyn Fn(String)>) -> OptionsDialogsApi {
             }
             if let Some(domains_box) = get_el::<Element>("tc-trusted-domains-list") {
                 domains_box.set_inner_html("");
+                TRUSTED_DOMAINS_CLOSURES.with(|b| b.borrow_mut().clear_deferred());
                 let list: Vec<String> = tc
                     .and_then(|t| t.get("trusted_domains"))
                     .and_then(|v| v.as_array())
@@ -435,7 +442,7 @@ pub fn init(open_account_settings: Rc<dyn Fn(String)>) -> OptionsDialogsApi {
                                         "click",
                                         cb.as_ref().unchecked_ref(),
                                     );
-                                    cb.forget();
+                                    TRUSTED_DOMAINS_CLOSURES.with(|b| b.borrow_mut().push(cb));
                                     let _ = row.append_child(&btn);
                                 }
                             }
