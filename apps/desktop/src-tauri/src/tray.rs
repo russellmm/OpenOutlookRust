@@ -447,6 +447,9 @@ where
                 on_clear_indicator(app);
             }
             MENU_QUIT_ID => {
+                if let Some(st) = app.try_state::<crate::AppState>() {
+                    crate::capture_main_window_geometry(app, &st, true);
+                }
                 app.exit(0);
             }
             _ => {}

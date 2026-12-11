@@ -26,7 +26,7 @@ use commands::ui::ActiveMessageCache;
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -641,6 +641,9 @@ struct AppState {
     second_instance_count: AtomicU64,
     sync_lock: Arc<tokio::sync::Mutex<()>>,
     tray_indicator: Mutex<tray::TrayMailIndicator>,
+    window_restore_done: AtomicBool,
+    window_save_seq: AtomicU64,
+    startup_inbox_refresh_started: AtomicBool,
 }
 
 const EMBEDDED_OAUTH_JSON: &str = include_str!(concat!(env!("OUT_DIR"), "/embedded_oauth.json"));
@@ -703,6 +706,9 @@ impl AppState {
             second_instance_count: AtomicU64::new(0),
             sync_lock: Arc::new(tokio::sync::Mutex::new(())),
             tray_indicator: Mutex::new(tray::TrayMailIndicator::default()),
+            window_restore_done: AtomicBool::new(false),
+            window_save_seq: AtomicU64::new(0),
+            startup_inbox_refresh_started: AtomicBool::new(false),
         }
     }
 
@@ -921,6 +927,128 @@ fn install_crash_log_hook(crash_log_path: PathBuf) {
     }));
 }
 
+fn restore_main_window_geometry(app: &AppHandle, state: &AppState) {
+    let saved = lock_recover(&state.ui_state).main_window.clone();
+    let Some(win) = app.get_webview_window("main") else {
+        state.window_restore_done.store(true, Ordering::Release);
+        return;
+    };
+    if let Some(saved_geom) = saved {
+        let monitors: Vec<oo_domain::ui_state::MonitorRect> = win
+            .available_monitors()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|m| oo_domain::ui_state::MonitorRect {
+                x: m.position().x,
+                y: m.position().y,
+                width: m.size().width,
+                height: m.size().height,
+            })
+            .collect();
+        let geom = oo_domain::ui_state::validate_window_geometry(&saved_geom, &monitors);
+        let _ = win.set_size(tauri::PhysicalSize::new(geom.width, geom.height));
+        if let (Some(x), Some(y)) = (geom.x, geom.y) {
+            let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+        }
+        let _ = win.show();
+        let _ = win.unminimize();
+        if geom.maximized {
+            let _ = win.maximize();
+        }
+        let _ = win.set_focus();
+    } else {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+    }
+    state.window_restore_done.store(true, Ordering::Release);
+}
+
+/// Captures the main window's position, size, and maximized flag into `AppState::ui_state`
+/// without holding any mutex across Win32/GTK window queries. When `save_to_disk` is true,
+/// atomically persists `openoutlook-rust-ui-state.json`.
+pub(crate) fn capture_main_window_geometry(app: &AppHandle, state: &AppState, save_to_disk: bool) {
+    if !state.window_restore_done.load(Ordering::Acquire) {
+        return;
+    }
+    let Some(win) = app.get_webview_window("main") else {
+        return;
+    };
+    if win.is_minimized().unwrap_or(false) {
+        return;
+    }
+    let maximized = win.is_maximized().unwrap_or(false);
+    let normal_bounds = if maximized {
+        None
+    } else {
+        win.inner_size()
+            .ok()
+            .filter(|s| s.width >= 300 && s.height >= 200)
+            .map(|size| {
+                let pos = win.outer_position().ok().filter(|p| {
+                    p.x > -16_000 && p.x < 32_000 && p.y > -16_000 && p.y < 32_000
+                });
+                (pos.map(|p| p.x), pos.map(|p| p.y), size.width, size.height)
+            })
+    };
+
+    let to_save = {
+        let mut ui = lock_recover(&state.ui_state);
+        let prev = ui.main_window.clone();
+        let next = if maximized {
+            // Preserve the last known un-maximized bounds so un-maximizing restores them.
+            let mut base = prev.clone().unwrap_or_default();
+            base.maximized = true;
+            Some(base.sanitized())
+        } else if let Some((x, y, width, height)) = normal_bounds {
+            Some(
+                oo_domain::ui_state::WindowGeometry {
+                    x,
+                    y,
+                    width,
+                    height,
+                    maximized: false,
+                }
+                .sanitized(),
+            )
+        } else {
+            prev.clone()
+        };
+        let changed = next != prev;
+        if changed {
+            ui.main_window = next;
+        }
+        if save_to_disk && (changed || ui.main_window.is_some()) {
+            Some(ui.clone())
+        } else {
+            None
+        }
+    };
+
+    if let Some(snapshot) = to_save {
+        let _ = snapshot.save_atomic(&state.config_files.ui_state);
+    }
+}
+
+fn schedule_debounced_window_geometry_save(app: &AppHandle, state: &AppState) {
+    if !state.window_restore_done.load(Ordering::Acquire) {
+        return;
+    }
+    let seq = state.window_save_seq.fetch_add(1, Ordering::AcqRel) + 1;
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        if let Some(st) = app_clone.try_state::<AppState>() {
+            if st.window_save_seq.load(Ordering::Acquire) == seq {
+                let snapshot = lock_recover(&st.ui_state).clone();
+                let path = st.config_files.ui_state.clone();
+                let _ = tauri::async_runtime::spawn_blocking(move || snapshot.save_atomic(&path))
+                    .await;
+            }
+        }
+    });
+}
+
 fn main() {
     // Load saved GPU preference before GTK/WebKit or worker threads start so WebKitGTK
     // binds to the chosen GPU (or default display GPU) and avoids headless LLM GPUs.
@@ -962,13 +1090,13 @@ fn main() {
         .manage(app_state)
         .setup(|app| {
             eprintln!("[openoutlook] setup() starting");
-            if let Some(win) = app.get_webview_window("main") {
+            if let Some(st) = app.try_state::<AppState>() {
+                restore_main_window_geometry(app.handle(), &st);
+                lock_recover(&st.tray_indicator).start_dock_badge_publisher();
+            } else if let Some(win) = app.get_webview_window("main") {
                 let _ = win.show();
                 let _ = win.unminimize();
                 let _ = win.set_focus();
-            }
-            if let Some(st) = app.try_state::<AppState>() {
-                lock_recover(&st.tray_indicator).start_dock_badge_publisher();
             }
             if let Err(err) = tray::setup_tray(
                 app,
@@ -1012,6 +1140,27 @@ fn main() {
                 }
             });
             Ok(())
+        })
+        .on_window_event(|win, event| {
+            if win.label() != "main" {
+                return;
+            }
+            match event {
+                tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
+                    let app = win.app_handle();
+                    if let Some(st) = app.try_state::<AppState>() {
+                        capture_main_window_geometry(app, &st, false);
+                        schedule_debounced_window_geometry_save(app, &st);
+                    }
+                }
+                tauri::WindowEvent::CloseRequested { .. } => {
+                    let app = win.app_handle();
+                    if let Some(st) = app.try_state::<AppState>() {
+                        capture_main_window_geometry(app, &st, true);
+                    }
+                }
+                _ => {}
+            }
         })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())

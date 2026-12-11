@@ -1,5 +1,97 @@
 use crate::*;
 
+/// Runs a single fast, non-blocking Inbox refresh across all mounted cloud accounts right after
+/// startup store mounting finishes, so newly arrived emails appear immediately instead of waiting
+/// for the first periodic scheduler tick.
+pub fn spawn_startup_inbox_refresh(app: AppHandle) {
+    if std::env::var("OPENOUTLOOK_NO_MIRROR").as_deref() == Ok("1") {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let Some(state) = app.try_state::<AppState>() else {
+            return;
+        };
+        let sync_lock = Arc::clone(&state.sync_lock);
+        let _sync_guard = sync_lock.lock().await;
+
+        let (accounts, auto_sync_enabled) = {
+            let s = lock_recover(&state.settings);
+            (s.accounts.clone(), s.options.new_mail_check_enabled)
+        };
+        if !auto_sync_enabled || accounts.is_empty() {
+            return;
+        }
+
+        let cloud_accounts: Vec<AccountConfig> = accounts
+            .into_iter()
+            .filter(|a| matches!(a.provider, AccountProvider::Microsoft | AccountProvider::Google))
+            .collect();
+        if cloud_accounts.is_empty() {
+            return;
+        }
+
+        let _ = app.emit("sync-status", "⟳ Checking for new mail…");
+
+        let mut ok_count: usize = 0;
+        let mut err_count: usize = 0;
+        let mut any_imported = false;
+
+        for account in cloud_accounts {
+            let sid = account_store_id(&account.id);
+            if !lock_recover(&state.stores).mounted.contains_key(&sid) {
+                continue;
+            }
+            let Ok(provider_cfg) =
+                lock_recover(&state.oauth_config).provider_config(account.provider)
+            else {
+                continue;
+            };
+            let token_mgr = Arc::clone(&state.token_mgr);
+            let host = RegistryMirrorHost {
+                stores: &state.stores,
+                store_id: sid.clone(),
+            };
+            match sync_engine::refresh_inbox_remote(&account, &host, &token_mgr, &provider_cfg)
+                .await
+            {
+                Ok(refresh_out) => {
+                    ok_count += 1;
+                    if !refresh_out.new_unread_nids.is_empty() {
+                        record_new_inbox_mail(
+                            &app,
+                            &state,
+                            &sid,
+                            &refresh_out.new_unread_nids,
+                        );
+                    }
+                    if refresh_out.imported > 0 {
+                        any_imported = true;
+                    }
+                }
+                Err(err) => {
+                    err_count += 1;
+                    eprintln!(
+                        "[openoutlook] startup inbox refresh for {} skipped/failed: {err}",
+                        account.email
+                    );
+                }
+            }
+        }
+
+        if any_imported {
+            let _ = app.emit("store-updated", 0u32);
+        }
+        let status_msg = if err_count > 0 && ok_count == 0 {
+            "⚠ Offline — unable to reach mail server"
+        } else if err_count > 0 {
+            "⚠ Synced with errors (some accounts offline)"
+        } else {
+            "✓ Up to date"
+        };
+        let _ = app.emit("sync-status", status_msg);
+    });
+}
+
 /// Spawns the background Tokio outbox-push (every 4s, silent & non-blocking) and periodic mailbox
 /// sync (every 3 minutes) unless `OPENOUTLOOK_NO_MIRROR=1` is set.
 pub fn spawn_background_sync_scheduler(app: AppHandle) {

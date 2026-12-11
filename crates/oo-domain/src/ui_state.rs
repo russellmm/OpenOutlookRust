@@ -18,6 +18,119 @@ pub use oo_ipc::{
     LIST_COLUMN_KEYS, LIST_COLUMN_MAX_WIDTH, LIST_COLUMN_MIN_WIDTH, LIST_DEFAULT_VISIBLE,
 };
 
+pub const WINDOW_MIN_WIDTH: u32 = 960;
+pub const WINDOW_MIN_HEIGHT: u32 = 620;
+const WINDOW_MAX_DIM: u32 = 16_384;
+/// Windows reports minimized windows around `(-32000, -32000)`.
+const WINDOW_COORD_MIN: i32 = -16_000;
+const WINDOW_COORD_MAX: i32 = 32_000;
+
+/// Saved OS window geometry in physical pixels (matches Tauri's `PhysicalPosition`/`PhysicalSize`
+/// and `Monitor::position`/`Monitor::size` across mixed-DPI multi-monitor setups).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WindowGeometry {
+    pub x: Option<i32>,
+    pub y: Option<i32>,
+    pub width: u32,
+    pub height: u32,
+    pub maximized: bool,
+}
+
+impl Default for WindowGeometry {
+    fn default() -> Self {
+        Self {
+            x: None,
+            y: None,
+            width: 1440,
+            height: 900,
+            maximized: false,
+        }
+    }
+}
+
+impl WindowGeometry {
+    pub fn sanitized(mut self) -> Self {
+        self.width = self.width.clamp(WINDOW_MIN_WIDTH, WINDOW_MAX_DIM);
+        self.height = self.height.clamp(WINDOW_MIN_HEIGHT, WINDOW_MAX_DIM);
+        let valid_x = self
+            .x
+            .filter(|&v| (WINDOW_COORD_MIN..=WINDOW_COORD_MAX).contains(&v));
+        let valid_y = self
+            .y
+            .filter(|&v| (WINDOW_COORD_MIN..=WINDOW_COORD_MAX).contains(&v));
+        match (valid_x, valid_y) {
+            (Some(x), Some(y)) => {
+                self.x = Some(x);
+                self.y = Some(y);
+            }
+            _ => {
+                self.x = None;
+                self.y = None;
+            }
+        }
+        self
+    }
+}
+
+/// Physical-pixel bounding rectangle of an attached monitor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MonitorRect {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Validates and clamps a saved [`WindowGeometry`] against the currently attached monitors.
+/// If the saved `(x, y)` no longer places at least a draggable top-bar region on any monitor
+/// (e.g. a secondary display was unplugged), clears `(x, y)` so the OS centers the window on
+/// the primary monitor while preserving `width`, `height` (clamped), and `maximized`.
+pub fn validate_window_geometry(
+    saved: &WindowGeometry,
+    monitors: &[MonitorRect],
+) -> WindowGeometry {
+    let mut g = saved.clone().sanitized();
+    if monitors.is_empty() {
+        return g;
+    }
+    if let (Some(x), Some(y)) = (g.x, g.y) {
+        let wx0 = i64::from(x);
+        let wy0 = i64::from(y);
+        let wx1 = wx0 + i64::from(g.width);
+        let wy1 = wy0 + i64::from(g.height);
+        // Find a monitor that contains a usable portion of the window AND keeps the title bar reachable.
+        let matching = monitors.iter().find(|m| {
+            let mx0 = i64::from(m.x);
+            let my0 = i64::from(m.y);
+            let mx1 = mx0 + i64::from(m.width);
+            let my1 = my0 + i64::from(m.height);
+            let overlap_w = wx1.min(mx1) - wx0.max(mx0);
+            let overlap_h = wy1.min(my1) - wy0.max(my0);
+            let title_visible = wy0 >= my0 - 16 && wy0 <= my1 - 48;
+            overlap_w >= 120 && overlap_h >= 60 && title_visible
+        });
+        if let Some(m) = matching {
+            let max_w = m.width.max(WINDOW_MIN_WIDTH.min(m.width));
+            let max_h = m.height.max(WINDOW_MIN_HEIGHT.min(m.height));
+            g.width = g.width.min(max_w);
+            g.height = g.height.min(max_h);
+            return g;
+        }
+        // Saved position is off-screen (e.g. disconnected monitor): fall back to OS placement.
+        g.x = None;
+        g.y = None;
+    }
+    let primary = monitors[0];
+    if primary.width > 0 {
+        g.width = g.width.min(primary.width);
+    }
+    if primary.height > 0 {
+        g.height = g.height.min(primary.height);
+    }
+    g
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UiState {
@@ -40,6 +153,8 @@ pub struct UiState {
     /// Columns chosen in the Field Chooser; empty = [`LIST_DEFAULT_VISIBLE`].
     /// Always includes `subject` and `folder` (shown only in search results).
     pub list_visible_columns: Vec<String>,
+    /// Saved main OS window position, size, and maximized flag.
+    pub main_window: Option<WindowGeometry>,
 }
 
 impl Default for UiState {
@@ -60,6 +175,7 @@ impl Default for UiState {
             list_columns: Vec::new(),
             list_column_widths: BTreeMap::new(),
             list_visible_columns: Vec::new(),
+            main_window: None,
         }
     }
 }
@@ -125,6 +241,7 @@ impl UiState {
             .map(|(k, w)| (k, w.clamp(LIST_COLUMN_MIN_WIDTH, LIST_COLUMN_MAX_WIDTH)))
             .collect();
         self.list_visible_columns = sanitize_visible_columns(&self.list_visible_columns);
+        self.main_window = self.main_window.map(WindowGeometry::sanitized);
         self
     }
 
@@ -283,6 +400,66 @@ mod tests {
         let loaded = UiState::load_or_default(&path);
         assert_eq!(loaded, st);
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn window_geometry_validates_multi_monitor_and_rejects_minimized() {
+        let primary = MonitorRect {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
+        let left_secondary = MonitorRect {
+            x: -2560,
+            y: 0,
+            width: 2560,
+            height: 1440,
+        };
+
+        // Valid position on negative-X left monitor is preserved.
+        let saved_left = WindowGeometry {
+            x: Some(-1800),
+            y: Some(120),
+            width: 1500,
+            height: 920,
+            maximized: false,
+        };
+        let v = validate_window_geometry(&saved_left, &[primary, left_secondary]);
+        assert_eq!(v, saved_left);
+
+        // When left monitor is unplugged, falls back to OS-centered placement and clamps size.
+        let unplugged = validate_window_geometry(&saved_left, &[primary]);
+        assert_eq!(unplugged.x, None);
+        assert_eq!(unplugged.y, None);
+        assert_eq!(unplugged.width, 1500);
+        assert_eq!(unplugged.height, 920);
+
+        // Windows minimized sentinel (-32000, -32000) is discarded by sanitize().
+        let min_sentinel = WindowGeometry {
+            x: Some(-32000),
+            y: Some(-32000),
+            width: 160,
+            height: 28,
+            maximized: false,
+        }
+        .sanitized();
+        assert_eq!(min_sentinel.x, None);
+        assert_eq!(min_sentinel.y, None);
+        assert_eq!(min_sentinel.width, WINDOW_MIN_WIDTH);
+        assert_eq!(min_sentinel.height, WINDOW_MIN_HEIGHT);
+
+        // Maximized state is preserved across round-trip and validation.
+        let max_saved = WindowGeometry {
+            x: Some(100),
+            y: Some(80),
+            width: 1440,
+            height: 900,
+            maximized: true,
+        };
+        let v_max = validate_window_geometry(&max_saved, &[primary]);
+        assert!(v_max.maximized);
+        assert_eq!(v_max.x, Some(100));
     }
 }
 

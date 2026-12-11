@@ -196,6 +196,12 @@ pub fn mount_all_stores(
     drop(reg);
     sort_store_trees(&mut trees, &state);
     reconcile_tray_indicator(&app, &state);
+    if !state
+        .startup_inbox_refresh_started
+        .swap(true, Ordering::AcqRel)
+    {
+        commands::scheduler::spawn_startup_inbox_refresh(app.clone());
+    }
     Ok(trees)
 }
 

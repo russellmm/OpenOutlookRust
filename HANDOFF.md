@@ -1,7 +1,7 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-10  
-**Current Version:** `v0.1.37 (Rev 62)`  
+**Current Version:** `v0.1.38 (Rev 63)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
 **JS-to-Rust Migration Log:** [rustmigration.md](rustmigration.md)  
@@ -18,7 +18,7 @@
 - **PST engine in pure Rust (since `v0.1.9`):** `crates/openpst-rs` ([README](crates/openpst-rs/README.md)), a byte-for-byte port of the original OpenOutlook C11 engine. The app links no C code. Since v0.1.16 the C engine and its FFI crates are no longer in this repo (it lives in the OpenOutlook project); the last commit with them is `2c9cea6` (v0.1.15). Test bench: `crates/pstlab` ([README](crates/pstlab/README.md)).
 - **Cloud mirrors are replicas** of the online mailbox within the "Mail to keep offline" window (default 12 months, or All): Graph delta per folder for Microsoft, history + one copy per label for Gmail.
 - **Zero OpenSSL runtime dependency:** Pure-Rust TLS (`rustls` + `oo7` `native_crypto`).
-- **12 workspace crates (incl. `oo-ipc`), clippy 0 warnings (`-D warnings` on workspace & `oo-ui-wasm`), `cargo test --workspace` 111 passing** (plus 3 ignored tests that need real PST copies) and **44/44 headless Edge E2E tests passing** (with per-test page-reload isolation in `suite-main.js`).
+- **12 workspace crates (incl. `oo-ipc`), clippy 0 warnings (`-D warnings` on workspace & `oo-ui-wasm`), `cargo test --workspace` 112 passing** (plus 3 ignored tests that need real PST copies) and **44/44 headless Edge E2E tests passing** (with per-test page-reload isolation in `suite-main.js`).
 - **Strict isolation from original Avalonia `OpenOutlook`:** All Rust config files live under `~/.config/OpenOutlook/openoutlook-rust-*.json` (including `openoutlook-rust-ui-state.json`, which replaced all browser `localStorage` state) so original `settings.json`, `options.json`, `reminders-state.json`, `recent-recipients.json`, `folder-order.json`, and `junk-*.json` are never overwritten (read-only import buttons are provided).
 
 ---
@@ -49,7 +49,7 @@ The Docker build runs:
 >
 > **PST engine checks** (run after any engine change; details in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing)): `cargo test -p openpst-rs`, `cargo test -p pstlab --features gui --bin pstlab -- --include-ignored`, `OO_TEST_PST=<copy> cargo test -p openoutlook-desktop real_pst -- --ignored`, ScanPST on a file written by the change (`crates/pstlab/scripts/run_scanpst.ps1`).
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `62`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `63`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -74,7 +74,7 @@ The Docker build runs:
 
 ---
 
-## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 62`)
+## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 63`)
 
 ### Foundation & Spike (`v0.1.0 – v0.1.1`, `Rev 1 – 3`)
 - Statically linked C `openpst` (replaced by `openpst-rs` in `v0.1.9`) + pure-Rust TLS + Tauri v2 multi-window desktop shell. The spike's platform findings now live in DESIGN_SPEC §10; `SPIKE_STATUS.md` was removed in `v0.1.16`.
@@ -493,6 +493,11 @@ The Docker build runs:
 - **Popout Reader Link Coverage:** Added `https:` (nested `<span>`) and `mailto:` link-click assertions inside `#r-frame` in `suite-reader.js`.
 - **Verification & Deployment:** Clippy 0 warnings (workspace + `oo-ui-wasm`), `cargo test --workspace` **111 passed / 0 failed / 3 ignored**, Layer 2 headless Edge E2E **44/44 PASS** (+ standalone `-Only main -TestFilter "Options Cancel"` **1/1 PASS**), Windows release exe (`25,425,920` bytes; `oo_ui_wasm_bg.wasm` `2,203,840` bytes) deployed to `C:\my_programs\OpenOutlookRust\{openoutlook-desktop.exe,OpenOutlook.exe}`.
 
+**Fast Startup Inbox Refresh & Main Window Geometry Persistence (`v0.1.38`, `Rev 63`, 2026-12-10):**
+- **Fast Startup Inbox Refresh:** Added `commands::scheduler::spawn_startup_inbox_refresh`, triggered once right after `mount_all_stores` finishes on launch (respecting `new_mail_check_enabled` and `OPENOUTLOOK_NO_MIRROR=1`). Runs non-blocking `refresh_inbox_remote` across mounted Microsoft/Google accounts, emits `"⟳ Checking for new mail…"` → `"✓ Up to date"` (or offline status), updates tray/dock unread badges, and emits `store-updated` immediately when new mail arrives.
+- **Window Geometry Persistence:** Added `WindowGeometry`, `MonitorRect`, and `validate_window_geometry` to `oo_domain::ui_state::UiState::main_window` (`openoutlook-rust-ui-state.json`). Restores physical-pixel `width`/`height`, `(x, y)` (validated against `available_monitors()` so disconnected displays never leave the window off-screen), and `maximized` state on startup; captures live move/resize changes (600ms debounced disk save, preserving normal bounds while maximized and ignoring minimized `-32000` sentinels) and flushes synchronously on window close, File → Exit, and Tray → Quit.
+- **Verification & Deployment:** Clippy 0 warnings (workspace + `oo-ui-wasm`), `cargo test --workspace` **112 passed / 0 failed / 3 ignored** (incl. `window_geometry_validates_multi_monitor_and_rejects_minimized`), Layer 2 headless Edge E2E **44/44 PASS**, Windows release exe (`25,516,032` bytes) deployed to `C:\my_programs\OpenOutlookRust\{openoutlook-desktop.exe,OpenOutlook.exe}`.
+
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).
 2. Optional recorded-IPC contract replay against real Tauri commands (`TEST_GAP_ANALYSIS.md` step 3 remainder) and Compose link check.
@@ -507,7 +512,7 @@ The Docker build runs:
 1. **Phase F — Power-User Polish & Installers** *(Next recommended phase!)*
    - Configurable keyboard shortcuts (`openoutlook-rust-shortcuts.json`).
    - Persistent 2 MB rotating `openoutlook-rust.log` + **View Log** window.
-   - Responsive ribbon collapse, window geometry restore, and Windows 11 MSI/NSIS installer packaging.
+   - Responsive ribbon collapse and Windows 11 MSI/NSIS installer packaging.
 
 ---
 
