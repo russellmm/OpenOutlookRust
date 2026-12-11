@@ -71,7 +71,7 @@ window.addEventListener("load", () => {
         assert(T.text("bs-mailbox-storage-summary").includes("2 cloud mailbox(es)"), `Unexpected storage summary: ${T.text("bs-mailbox-storage-summary")}`);
 
         await openBackstage("officeaccount");
-        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.38") && T.text("bs-office-ver-line").includes("Rev 63"), 3000, "Version line");
+        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.39") && T.text("bs-office-ver-line").includes("Rev 64"), 3000, "Version line");
         const officeUsers = T.text("bs-office-users");
         assert(officeUsers.includes("alice.tester@outlook.com") && officeUsers.includes("alice.work@gmail.com"), "Missing signed-in users");
 
@@ -154,6 +154,8 @@ window.addEventListener("load", () => {
         await openBackstage();
         $("btn-backstage-options").click();
         await waitFor(() => T.visible("outlook-options-modal"), 6000, "Outlook Options modal open from Backstage");
+        assert(!$("opt-close-to-tray").checked, "Close to tray should default to off");
+        T.setInput("opt-close-to-tray", true);
 
         document.querySelector('.opt-cat-btn[data-opt-cat="groups"]').click();
         await waitFor(() => T.text("opt-placeholder-heading") === "Groups", 3000, "Groups placeholder heading");
@@ -184,6 +186,7 @@ window.addEventListener("load", () => {
         await waitFor(() => T.hidden("signatures-modal"), 3000, "Signatures closed");
 
         const saved = await T.expectIpc("save_outlook_options", () => $("btn-opt-ok").click(), () => true, 5000);
+        assert(saved.args.options.close_to_tray === true, `Expected close_to_tray=true, got ${saved.args.options.close_to_tray}`);
         assert(saved.args.options.read_pane_wait_seconds === 5, `Expected wait_seconds=5, got ${saved.args.options.read_pane_wait_seconds}`);
         assert(saved.args.options.default_signature === "Best,\nAlice", `Signature mismatch: ${saved.args.options.default_signature}`);
         await waitFor(() => T.hidden("outlook-options-modal"), 3000, "Options modal closed");
@@ -366,10 +369,10 @@ window.addEventListener("load", () => {
         await T.ribbon("help");
         $("rib-about").click();
         await waitFor(() => T.visible("about-modal"), 4000, "About modal open");
-        assert(T.text("about-version-line") === "Version 0.1.38 (Rev 63)", `About header "${T.text("about-version-line")}"`);
+        assert(T.text("about-version-line") === "Version 0.1.39 (Rev 64)", `About header "${T.text("about-version-line")}"`);
         // Every detail row is filled from get_env_info (null Linux fields must not blank them).
-        const about = { "about-ver": "0.1.38", "about-rev": "Rev 63", "about-time": "2026-12-10 22:00 UTC",
-          "about-openpst": "openpst-rs 0.1.38 (Rust engine)", "about-platform": "windows / x86_64", "about-session": "native" };
+        const about = { "about-ver": "0.1.39", "about-rev": "Rev 64", "about-time": "2026-12-11 11:55 UTC",
+          "about-openpst": "openpst-rs 0.1.39 (Rust engine)", "about-platform": "windows / x86_64", "about-session": "native" };
         for (const [id, want] of Object.entries(about)) {
           assert(T.text(id) === want, `About ${id}: "${T.text(id)}", expected "${want}"`);
         }

@@ -1,6 +1,6 @@
 # OpenOutlookRust — Comprehensive Design Specification
 
-**Version:** `v0.1.38` (`Rev 63`)  
+**Version:** `v0.1.39` (`Rev 64`)  
 **Stack:** Rust (2021) · Pure-Rust PST engine `openpst-rs` · Tauri v2 (`WebKitGTK` on Linux / `WebView2` on Windows) · 100% Leptos 0.7 Rust-WASM UI (`oo-ui-wasm`) + Static HTML/CSS Shell  
 **License:** MIT  
 
@@ -241,7 +241,7 @@ Implements a 20-rule inspection suite (the 19 OpenOutlook rules plus `SpamScore`
 
 ### Linux Docker Build (`scripts/build-linux-docker.sh all`)
 Runs hermetically inside an `ubuntu:26.04` builder container with persistent Cargo & target volumes (`openoutlook-cargo-cache`, `openoutlook-target-cache`) so host system packages are never modified:
-1. `cargo test --workspace` (**112 tests passing**, 3 ignored tests that need real PST copies).
+1. `cargo test --workspace` (**113 tests passing**, 3 ignored tests that need real PST copies).
 2. `cargo clippy --workspace --all-targets -- -D warnings` (**0 warnings**).
 3. `cargo build --release -p openoutlook-desktop`.
 4. ELF verification (`readelf -d` / `ldd`): asserts **no `libopenpst` shared library** (the app uses the pure-Rust engine) and **zero `libssl`/`libcrypto`** runtime dependencies.
@@ -269,7 +269,7 @@ cargo build --release -p openoutlook-desktop
 - Every build bumps the version (`Cargo.toml`, `tauri.conf.json`) and `BUILD_REVISION` (`build.rs`); README, this file and HANDOFF carry the version line.
 
 ### PST Engine & Full-Stack Daily-Driver Verification
-Engine changes are verified with the tests in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing): unit tests, the PST Lab GUI tests, the app-path test on real PST copies, and headless SCANPST runs (`crates/pstlab/scripts/run_scanpst.ps1`). Full daily-driver end-to-end regression coverage runs via `scripts/test-daily-driver.ps1`, combining Layer 1 (`apps/desktop/src-tauri/tests/daily_driver_e2e.rs` — real PSTs, `AccountMirror` SQLite WAL + PST, live loopback Mock Graph & Gmail HTTP servers, `opst_check` + `opst_verify`) with Layer 2 (`scripts/test-frontend-headless.ps1` — 44 headless Microsoft Edge tests in 6 suites driving the compiled 100% Rust-WASM UI across all 4 windows, with per-test page-reload isolation & `-TestFilter` in `suite-main.js`, `suite-shortcuts.js`, popout reader link-click coverage, backend→UI event delivery via `__OO_EMIT`, and a 30-render closure-leak guard). `cargo test --workspace` (112 passing) also includes Layer 1.5 integration tests in `sync_engine.rs` (Graph `@odata.nextLink`/410/offline/detached outbox move-ID rebinding and Gmail full/incremental `users.history`/404 fallback) and `main.rs` (`RenderedCache`, `ActiveMessageCache`, and read-only→backup→writable PST reopen). The headless mock is strict: an unmocked Tauri command fails the run, and its replies match what the real backend serializes (for example `null` for `Option` fields such as `xdg_session_type` on Windows). UI DTOs read such fields with `tauri::null_as_default`, because a plain `#[serde(default)] String` rejects `null` and fails the whole reply.
+Engine changes are verified with the tests in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing): unit tests, the PST Lab GUI tests, the app-path test on real PST copies, and headless SCANPST runs (`crates/pstlab/scripts/run_scanpst.ps1`). Full daily-driver end-to-end regression coverage runs via `scripts/test-daily-driver.ps1`, combining Layer 1 (`apps/desktop/src-tauri/tests/daily_driver_e2e.rs` — real PSTs, `AccountMirror` SQLite WAL + PST, live loopback Mock Graph & Gmail HTTP servers, `opst_check` + `opst_verify`) with Layer 2 (`scripts/test-frontend-headless.ps1` — 44 headless Microsoft Edge tests in 6 suites driving the compiled 100% Rust-WASM UI across all 4 windows, with per-test page-reload isolation & `-TestFilter` in `suite-main.js`, `suite-shortcuts.js`, popout reader link-click coverage, backend→UI event delivery via `__OO_EMIT`, and a 30-render closure-leak guard). `cargo test --workspace` (113 passing) also includes Layer 1.5 integration tests in `sync_engine.rs` (Graph `@odata.nextLink`/410/offline/detached outbox move-ID rebinding and Gmail full/incremental `users.history`/404 fallback) and `main.rs` (`RenderedCache`, `ActiveMessageCache`, and read-only→backup→writable PST reopen). The headless mock is strict: an unmocked Tauri command fails the run, and its replies match what the real backend serializes (for example `null` for `Option` fields such as `xdg_session_type` on Windows). UI DTOs read such fields with `tauri::null_as_default`, because a plain `#[serde(default)] String` rejects `null` and fails the whole reply.
 
 ---
 

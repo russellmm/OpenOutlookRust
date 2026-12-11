@@ -146,6 +146,7 @@
         calendar_work_start: "08:00",
         calendar_work_end: "17:00",
         calendar_default_reminder_mins: 15,
+        close_to_tray: false,
         read_pane_mark_on_view: true,
         read_pane_wait_seconds: 2,
         read_pane_mark_on_selection_change: false,
@@ -594,12 +595,12 @@
         // Exactly what the Windows backend sends (commands/settings.rs): the
         // revision is a string and the Linux-only fields are null.
         return {
-          app_version: "0.1.38",
-          build_revision: "63",
-          build_timestamp: "2026-12-10 22:00 UTC",
+          app_version: "0.1.39",
+          build_revision: "64",
+          build_timestamp: "2026-12-11 11:55 UTC",
           os: "windows",
           arch: "x86_64",
-          openpst_version: "0.1.38",
+          openpst_version: "0.1.39",
           image_scheme_origin: "http://oo-img.localhost",
           xdg_session_type: null,
           wayland_display: null,

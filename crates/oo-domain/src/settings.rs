@@ -147,6 +147,11 @@ pub struct OutlookOptions {
     pub text_size: String,
     #[serde(default)]
     pub pst_backup_before_editing: bool,
+    /// When enabled (and a system tray icon is available), clicking the main window close button
+    /// hides OpenOutlook to the system tray instead of exiting. File → Exit and Tray → Quit
+    /// always exit completely.
+    #[serde(default)]
+    pub close_to_tray: bool,
 
     // Mail → Compose messages
     #[serde(default = "default_compose_format")]
@@ -371,6 +376,7 @@ impl Default for OutlookOptions {
             theme: default_theme(),
             text_size: default_text_size(),
             pst_backup_before_editing: false,
+            close_to_tray: false,
             compose_format: default_compose_format(),
             check_spelling_before_sending: true,
             ignore_original_in_reply: true,

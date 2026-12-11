@@ -644,6 +644,8 @@ struct AppState {
     window_restore_done: AtomicBool,
     window_save_seq: AtomicU64,
     startup_inbox_refresh_started: AtomicBool,
+    tray_available: AtomicBool,
+    is_exiting: AtomicBool,
 }
 
 const EMBEDDED_OAUTH_JSON: &str = include_str!(concat!(env!("OUT_DIR"), "/embedded_oauth.json"));
@@ -709,6 +711,8 @@ impl AppState {
             window_restore_done: AtomicBool::new(false),
             window_save_seq: AtomicU64::new(0),
             startup_inbox_refresh_started: AtomicBool::new(false),
+            tray_available: AtomicBool::new(false),
+            is_exiting: AtomicBool::new(false),
         }
     }
 
@@ -974,7 +978,7 @@ pub(crate) fn capture_main_window_geometry(app: &AppHandle, state: &AppState, sa
     let Some(win) = app.get_webview_window("main") else {
         return;
     };
-    if win.is_minimized().unwrap_or(false) {
+    if !win.is_visible().unwrap_or(true) || win.is_minimized().unwrap_or(false) {
         return;
     }
     let maximized = win.is_maximized().unwrap_or(false);
@@ -1028,6 +1032,24 @@ pub(crate) fn capture_main_window_geometry(app: &AppHandle, state: &AppState, sa
     if let Some(snapshot) = to_save {
         let _ = snapshot.save_atomic(&state.config_files.ui_state);
     }
+}
+
+pub(crate) fn should_close_to_tray(
+    close_to_tray_opt: bool,
+    tray_available: bool,
+    is_exiting: bool,
+) -> bool {
+    close_to_tray_opt && tray_available && !is_exiting
+}
+
+pub(crate) fn request_clean_exit(app: &AppHandle, state: &AppState) {
+    state.is_exiting.store(true, Ordering::Release);
+    capture_main_window_geometry(app, state, true);
+    let cleared = lock_recover(&state.tray_indicator).clear_dock_badge_state();
+    if cleared {
+        tray::clear_dock_badge_ui(app);
+    }
+    app.exit(0);
 }
 
 fn schedule_debounced_window_geometry_save(app: &AppHandle, state: &AppState) {
@@ -1098,7 +1120,7 @@ fn main() {
                 let _ = win.unminimize();
                 let _ = win.set_focus();
             }
-            if let Err(err) = tray::setup_tray(
+            match tray::setup_tray(
                 app,
                 |app_handle| {
                     let st = app_handle.try_state::<AppState>()?;
@@ -1116,7 +1138,14 @@ fn main() {
                     }
                 },
             ) {
-                eprintln!("[openoutlook] tray icon unavailable: {err}");
+                Ok(()) => {
+                    if let Some(st) = app.try_state::<AppState>() {
+                        st.tray_available.store(true, Ordering::Release);
+                    }
+                }
+                Err(err) => {
+                    eprintln!("[openoutlook] tray icon unavailable: {err}");
+                }
             }
             spawn_background_sync_scheduler(app.handle().clone());
             // Clean up stale temporary attachment extraction folders (>24h old) in the background.
@@ -1153,10 +1182,17 @@ fn main() {
                         schedule_debounced_window_geometry_save(app, &st);
                     }
                 }
-                tauri::WindowEvent::CloseRequested { .. } => {
+                tauri::WindowEvent::CloseRequested { api, .. } => {
                     let app = win.app_handle();
                     if let Some(st) = app.try_state::<AppState>() {
                         capture_main_window_geometry(app, &st, true);
+                        let close_to_tray = lock_recover(&st.settings).options.close_to_tray;
+                        let tray_ok = st.tray_available.load(Ordering::Acquire);
+                        let exiting = st.is_exiting.load(Ordering::Acquire);
+                        if should_close_to_tray(close_to_tray, tray_ok, exiting) {
+                            api.prevent_close();
+                            let _ = win.hide();
+                        }
                     }
                 }
                 _ => {}
@@ -1699,5 +1735,13 @@ mod store_registry_tests {
 
         drop(rw);
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn close_to_tray_requires_option_and_tray_and_not_exiting() {
+        assert!(!should_close_to_tray(false, true, false));
+        assert!(!should_close_to_tray(true, false, false));
+        assert!(!should_close_to_tray(true, true, true));
+        assert!(should_close_to_tray(true, true, false));
     }
 }
