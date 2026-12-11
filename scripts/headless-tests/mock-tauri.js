@@ -348,7 +348,7 @@
         cc: "",
         received_iso: "2026-12-09T07:30:00Z",
         formatted_date: "Wed 12/9/2026 7:30 AM",
-        safe_html: "<!doctype html><html><body><p>Hi Alice, please see the attached Q4 budget spreadsheet.</p></body></html>",
+        safe_html: "<!doctype html><html><head><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src http://oo-img.localhost; style-src 'unsafe-inline'; font-src 'none'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; script-src 'none'\"></head><body><p>Hi Alice, please see the attached Q4 budget spreadsheet.</p><p><a id=\"budget-link\" href=\"https://example.org/q4-budget\"><span>View Q4 Plan</span></a> or <a id=\"budget-mailto\" href=\"mailto:carol@example.org\">Email Carol</a></p></body></html>",
         html_body: "<!doctype html><html><body><p>Hi Alice, please see the attached Q4 budget spreadsheet.</p></body></html>",
         plain_text: "Hi Alice, please see the attached Q4 budget spreadsheet.",
         text_body: "Hi Alice, please see the attached Q4 budget spreadsheet.",
@@ -594,12 +594,12 @@
         // Exactly what the Windows backend sends (commands/settings.rs): the
         // revision is a string and the Linux-only fields are null.
         return {
-          app_version: "0.1.36",
-          build_revision: "61",
-          build_timestamp: "2026-12-10 07:35 UTC",
+          app_version: "0.1.37",
+          build_revision: "62",
+          build_timestamp: "2026-12-10 21:25 UTC",
           os: "windows",
           arch: "x86_64",
-          openpst_version: "0.1.36",
+          openpst_version: "0.1.37",
           image_scheme_origin: "http://oo-img.localhost",
           xdg_session_type: null,
           wayland_display: null,
@@ -1470,13 +1470,95 @@
     for (const cb of eventListeners.get(name) || []) await cb({ event: name, payload });
   };
 
-  window.__OO_RUN_SUITE = async function (suiteName, tests) {
+  window.__OO_RUN_SUITE = async function (suiteName, tests, opts = {}) {
+    const params = new URLSearchParams(window.location.search);
+    const filter = (params.get("__oo_filter") || "").trim().toLowerCase();
+    const activeTests = filter ? tests.filter(([name]) => name.toLowerCase().includes(filter)) : tests;
+    const postProgress = async (res) => {
+      try {
+        await fetch("/__harness/progress", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(res),
+        });
+      } catch (_) {}
+    };
+    const postReport = async (results) => {
+      const passed = results.filter((r) => r.ok).length;
+      const failed = results.length - passed;
+      await fetch("/__harness/report", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          suite: suiteName,
+          passed,
+          failed,
+          consoleErrors: testErrors,
+          results,
+        }),
+      });
+    };
+
+    if (activeTests.length === 0) {
+      const emptyRes = [{ name: `Filter "${filter}" matched 0 tests`, ok: false, detail: `Available: ${tests.map(([n]) => n).join(" | ")}` }];
+      await postProgress(emptyRes[0]);
+      await postReport(emptyRes);
+      return;
+    }
+
+    if (opts && opts.isolate) {
+      const storeKey = "__OO_ISO_" + suiteName;
+      const idx = Math.max(0, parseInt(params.get("__oo_test") || "0", 10) || 0);
+      if (idx === 0) {
+        try { sessionStorage.removeItem(storeKey); } catch (_) {}
+      }
+      let results = [];
+      try {
+        results = JSON.parse(sessionStorage.getItem(storeKey) || "[]");
+      } catch (_) {
+        results = [];
+      }
+      const [name, fn] = activeTests[idx];
+      let res;
+      if (testErrors.length > 0) {
+        res = { name, ok: false, detail: `Boot errors: ${testErrors.join(" | ")}` };
+      } else {
+        const errStart = testErrors.length;
+        try {
+          await fn();
+          const newErrs = testErrors.slice(errStart);
+          res = newErrs.length > 0
+            ? { name, ok: false, detail: `Console/Runtime errors: ${newErrs.join(" | ")}` }
+            : { name, ok: true, detail: "" };
+        } catch (err) {
+          res = { name, ok: false, detail: String(err && err.stack ? err.stack : err) };
+        }
+      }
+      results.push(res);
+      await postProgress(res);
+      if (idx + 1 < activeTests.length) {
+        try { sessionStorage.setItem(storeKey, JSON.stringify(results)); } catch (_) {}
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set("__oo_test", String(idx + 1));
+        window.location.replace(nextUrl.toString());
+        return;
+      }
+      const errEnd = testErrors.length;
+      await new Promise((r) => setTimeout(r, 250));
+      if (testErrors.length > errEnd) {
+        results.push({ name: "Teardown (no late errors)", ok: false, detail: testErrors.slice(errEnd).join(" | ") });
+      }
+      try { sessionStorage.removeItem(storeKey); } catch (_) {}
+      await postReport(results);
+      return;
+    }
+
     const results = [];
     // Errors raised while the window booted (before the first test) must not go unreported.
     if (testErrors.length > 0) {
       results.push({ name: "Boot (no errors before first test)", ok: false, detail: testErrors.join(" | ") });
     }
-    for (const [name, fn] of tests) {
+    for (const [name, fn] of activeTests) {
       const errStart = testErrors.length;
       try {
         await fn();
@@ -1490,13 +1572,7 @@
         results.push({ name, ok: false, detail: String(err && err.stack ? err.stack : err) });
       }
       // Stream each result so a suite-level timeout still shows how far it got.
-      try {
-        await fetch("/__harness/progress", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(results[results.length - 1]),
-        });
-      } catch (_) {}
+      await postProgress(results[results.length - 1]);
     }
     // Catch async errors triggered by the last test's actions (e.g. a delayed refresh).
     const errEnd = testErrors.length;
@@ -1504,19 +1580,7 @@
     if (testErrors.length > errEnd) {
       results.push({ name: "Teardown (no late errors)", ok: false, detail: testErrors.slice(errEnd).join(" | ") });
     }
-    const passed = results.filter((r) => r.ok).length;
-    const failed = results.length - passed;
-    await fetch("/__harness/report", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        suite: suiteName,
-        passed,
-        failed,
-        consoleErrors: testErrors,
-        results,
-      }),
-    });
+    await postReport(results);
   };
 
   window.__OO_WAIT_FOR = async function (pred, timeoutMs = 8000, label = "condition") {

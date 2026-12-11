@@ -42,17 +42,19 @@ window.addEventListener("load", () => {
     document.querySelector(`.as-tab[data-as-tab="${tab}"]`).click();
     await waitFor(readyCheck, 4000, label);
   };
+  const bootInbox = async () => {
+    await waitFor(() => window.OO && window.OOMainDialogs && window.OOPeople && window.OOCalendar, 10000, "WASM mounts");
+    await waitFor(
+      () => T.rows().length === 3,
+      5000,
+      () => `3 Inbox rows (ipc=${window.__OO_IPC_LOG.map((x) => x.cmd).join(",")}; diag=${T.text("diag-log")})`
+    );
+  };
 
-  window.__OO_RUN_SUITE("index.html (Rust-WASM Mail Shell + Dialogs + People + Calendar)", [
+  const isolatedTests = [
     [
       "Boot: WASM mounts, both accounts in folder tree, Inbox renders, reading pane shows selection",
       async () => {
-        await waitFor(() => window.OO && window.OOMainDialogs && window.OOPeople && window.OOCalendar, 10000, "WASM mounts");
-        await waitFor(
-          () => T.rows().length === 3,
-          5000,
-          () => `3 Inbox rows (ipc=${window.__OO_IPC_LOG.map((x) => x.cmd).join(",")}; diag=${T.text("diag-log")})`
-        );
         const tree = T.text("folder-tree");
         assert(tree.includes("alice.tester@outlook.com") && tree.includes("alice.work@gmail.com"), `Folder tree missing an account: ${tree}`);
         await selectRow("Q4 Budget Proposal");
@@ -62,13 +64,14 @@ window.addEventListener("load", () => {
     [
       "File Backstage: Info, Office Account, Save As (.eml for the selected message), Save Attachments",
       async () => {
+        await selectRow("Q4 Budget Proposal");
         await openBackstage(); // Info is the default Backstage section (no nav button)
         const sel = $("bs-account-select");
         assert(sel && sel.options.length === 2, `Expected 2 accounts in Backstage dropdown, got ${sel?.options?.length}`);
         assert(T.text("bs-mailbox-storage-summary").includes("2 cloud mailbox(es)"), `Unexpected storage summary: ${T.text("bs-mailbox-storage-summary")}`);
 
         await openBackstage("officeaccount");
-        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.36") && T.text("bs-office-ver-line").includes("Rev 61"), 3000, "Version line");
+        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.37") && T.text("bs-office-ver-line").includes("Rev 62"), 3000, "Version line");
         const officeUsers = T.text("bs-office-users");
         assert(officeUsers.includes("alice.tester@outlook.com") && officeUsers.includes("alice.work@gmail.com"), "Missing signed-in users");
 
@@ -190,6 +193,22 @@ window.addEventListener("load", () => {
     [
       "Options Cancel discards edits; reopening shows the saved values",
       async () => {
+        // Save a signature first so this test is self-contained under per-test isolation.
+        await openBackstage();
+        $("btn-backstage-options").click();
+        await waitFor(() => T.visible("outlook-options-modal"), 6000, "Options opened");
+        document.querySelector('.opt-cat-btn[data-opt-cat="mail"]').click();
+        await waitFor(() => T.visible("opt-btn-signatures"), 3000, "Mail page");
+        $("opt-btn-signatures").click();
+        await waitFor(() => T.visible("signatures-modal"), 4000, "Signatures open");
+        T.setInput("sig-textarea", "Best,\nAlice");
+        $("btn-sig-ok").click();
+        await waitFor(() => T.hidden("signatures-modal"), 3000, "Signatures closed");
+        await T.expectIpc("save_outlook_options", () => $("btn-opt-ok").click(), () => true, 5000);
+        await waitFor(() => T.hidden("outlook-options-modal"), 3000, "Options saved & closed");
+        if (T.visible("backstage")) await closeBackstage();
+
+        // Reopen, edit, and Cancel: edits must be discarded.
         await openBackstage();
         $("btn-backstage-options").click();
         await waitFor(() => T.visible("outlook-options-modal"), 6000, "Options reopened");
@@ -203,6 +222,19 @@ window.addEventListener("load", () => {
         await waitFor(() => T.hidden("signatures-modal"), 3000, "Signatures closed");
         await T.expectNoIpc("save_outlook_options", () => $("btn-opt-cancel").click());
         await waitFor(() => T.hidden("outlook-options-modal"), 3000, "Options closed by Cancel");
+
+        // Reopen once more and verify the cancelled edit did not stick.
+        $("btn-backstage-options").click();
+        await waitFor(() => T.visible("outlook-options-modal"), 6000, "Options reopened after Cancel");
+        document.querySelector('.opt-cat-btn[data-opt-cat="mail"]').click();
+        await waitFor(() => T.visible("opt-btn-signatures"), 3000, "Mail page after Cancel");
+        $("opt-btn-signatures").click();
+        await waitFor(() => T.visible("signatures-modal"), 4000, "Signatures open after Cancel");
+        assert($("sig-textarea").value === "Best,\nAlice", `Cancelled edit persisted: ${JSON.stringify($("sig-textarea").value)}`);
+        $("btn-sig-cancel").click();
+        await waitFor(() => T.hidden("signatures-modal"), 3000, "Signatures closed");
+        $("btn-opt-cancel").click();
+        await waitFor(() => T.hidden("outlook-options-modal"), 3000, "Options closed");
         if (T.visible("backstage")) await closeBackstage();
       },
     ],
@@ -293,10 +325,10 @@ window.addEventListener("load", () => {
       "Mail shell: filter tabs, density, search, plain text, zoom in/out/reset, theme, About, Verify PST",
       async () => {
         $("filter-tab-unread").click();
-        await waitFor(() => T.rows().length === 1, 4000, "Unread filter 1 row");
-        assert(T.rowSubjects()[0].includes("Weekly Design Review"), `Unread filter shows wrong row: ${T.rowSubjects()}`);
+        await waitFor(() => T.rows().length === 2, 4000, "Unread filter 2 rows");
+        assert(T.rowSubjects().some((s) => s.includes("Weekly Design Review")), `Unread filter shows wrong rows: ${T.rowSubjects()}`);
         $("filter-tab-all").click();
-        await waitFor(() => T.rows().length === 2, 4000, "All filter 2 rows");
+        await waitFor(() => T.rows().length === 3, 4000, "All filter 3 rows");
 
         await T.ribbon("view");
         $("rib-density-compact").click();
@@ -308,7 +340,7 @@ window.addEventListener("load", () => {
         $("btn-search-go").click();
         await waitFor(() => T.rows().length === 1 && T.rowSubjects()[0].includes("Rust 1.90"), 4000, "Search finds 1 result");
         $("btn-search-clear").click();
-        await waitFor(() => T.rows().length === 2, 4000, "Cleared search restores 2 rows");
+        await waitFor(() => T.rows().length === 3, 4000, "Cleared search restores 3 rows");
         assert(($("search-input").value || "") === "", "Search box not cleared");
 
         T.rows()[0].click();
@@ -334,10 +366,10 @@ window.addEventListener("load", () => {
         await T.ribbon("help");
         $("rib-about").click();
         await waitFor(() => T.visible("about-modal"), 4000, "About modal open");
-        assert(T.text("about-version-line") === "Version 0.1.36 (Rev 61)", `About header "${T.text("about-version-line")}"`);
+        assert(T.text("about-version-line") === "Version 0.1.37 (Rev 62)", `About header "${T.text("about-version-line")}"`);
         // Every detail row is filled from get_env_info (null Linux fields must not blank them).
-        const about = { "about-ver": "0.1.36", "about-rev": "Rev 61", "about-time": "2026-12-10 07:35 UTC",
-          "about-openpst": "openpst-rs 0.1.36 (Rust engine)", "about-platform": "windows / x86_64", "about-session": "native" };
+        const about = { "about-ver": "0.1.37", "about-rev": "Rev 62", "about-time": "2026-12-10 21:25 UTC",
+          "about-openpst": "openpst-rs 0.1.37 (Rust engine)", "about-platform": "windows / x86_64", "about-session": "native" };
         for (const [id, want] of Object.entries(about)) {
           assert(T.text(id) === want, `About ${id}: "${T.text(id)}", expected "${want}"`);
         }
@@ -545,7 +577,7 @@ window.addEventListener("load", () => {
         const inboxNode = T.folderRow(MS, "Inbox");
         assert(inboxNode, "Hotmail Inbox folder node missing");
         inboxNode.click();
-        await waitFor(() => T.rows().length === 2, 5000, "Hotmail Inbox rows");
+        await waitFor(() => T.rows().length === 3, 5000, "Hotmail Inbox rows");
 
         window.__OO_MOCK_PROMPT("Daily Subfolder");
         await T.ribbon("folder");
@@ -553,12 +585,11 @@ window.addEventListener("load", () => {
         assert(cf.args.name === "Daily Subfolder" && cf.args.storeId === MS, `Bad create_folder args: ${JSON.stringify(cf.args)}`);
         await waitFor(() => T.text("folder-tree").includes("Daily Subfolder"), 4000, "Daily Subfolder in folder tree");
 
-        // Copy has no dedicated shortcut; the modal is the user-facing path, opened here in copy mode.
-        const srcRow = T.rows()[0];
-        const srcSubject = srcRow.querySelector(".msg-subject")?.textContent || srcRow.textContent;
-        const activeNid = Number(srcRow.dataset.msgNid);
-        window.OOMainDialogs.openMoveCopyModal({ srcStoreId: MS, nids: [activeNid], isCopy: true });
-        await waitFor(() => T.visible("move-copy-modal"), 4000, "Copy modal");
+        // Open Copy to Folder modal via the real Outlook keyboard shortcut (Ctrl+Shift+Y).
+        await selectRow("Q4 Budget Proposal");
+        const srcSubject = "Q4 Budget Proposal";
+        T.key("Y", { ctrlKey: true, shiftKey: true });
+        await waitFor(() => T.visible("move-copy-modal"), 4000, "Copy modal via Ctrl+Shift+Y");
         const mcNodes = Array.from(document.querySelectorAll("#mc-tree .mc-node"));
         const archRootIdx = mcNodes.findIndex((el) => el.classList.contains("mc-root") && /Archive\.pst|NewArchive_/.test(el.textContent));
         const archInbox = archRootIdx >= 0
@@ -575,7 +606,7 @@ window.addEventListener("load", () => {
         treeArchInbox.click();
         await waitFor(() => T.rows().length === 1, 5000, "Copied message visible in new PST Inbox");
         T.folderRow(MS, "Inbox").click();
-        await waitFor(() => T.rows().length === 2, 5000, "Hotmail Inbox still has 2 rows after copy");
+        await waitFor(() => T.rows().length === 3, 5000, "Hotmail Inbox still has 3 rows after copy");
         assert(T.rowSubjects().some((s) => s.includes(srcSubject.trim().slice(0, 12))), "Source message missing after Copy");
 
         const junkNode = T.folderRow(MS, "Junk Email");
@@ -589,13 +620,13 @@ window.addEventListener("load", () => {
         await waitFor(() => !document.querySelector(".msg-row.checked-row"), 3000, "Plain click unticks the flagged rows");
         assert(T.visible("spam-infobar") && /highlighted/.test(T.text("spam-infobar-text")),
           `Infobar should explain highlighted rows (got "${T.text("spam-infobar-text")}")`);
-        const del =await T.expectIpc("delete_messages", () => $("btn-spam-delete").click(), (a) => a.storeId === MS);
+        const del = await T.expectIpc("delete_messages", () => $("btn-spam-delete").click(), (a) => a.storeId === MS);
         assert([1401, 1402].every((n) => (del.args.msgNids || []).includes(n)), `Infobar deleted ${JSON.stringify(del.args.msgNids)}`);
         await waitFor(() => T.rows().length === 0, 5000, () => `Junk rows removed after delete (still ${T.rows().length})`);
         await waitFor(() => T.hidden("spam-infobar"), 3000, "Infobar hidden after delete");
 
         T.folderRow(MS, "Inbox").click();
-        await waitFor(() => T.rows().length === 2, 5000, "Back in Inbox");
+        await waitFor(() => T.rows().length === 3, 5000, "Back in Inbox");
         // F9 = Send/Receive All: one sync_account per connected account, in sequence.
         const before = T.count("sync_account");
         T.key("F9");
@@ -698,5 +729,17 @@ window.addEventListener("load", () => {
         );
       },
     ],
-  ]);
+  ];
+
+  window.__OO_RUN_SUITE(
+    "index.html (Rust-WASM Mail Shell + Dialogs + People + Calendar)",
+    isolatedTests.map(([name, fn]) => [
+      name,
+      async () => {
+        await bootInbox();
+        await fn();
+      },
+    ]),
+    { isolate: true }
+  );
 });

@@ -3,7 +3,9 @@
 //!
 //! Replaces `apps/desktop/frontend/people.js` (669 lines) with compiled Rust/WASM.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use js_sys::{Object, Reflect};
 use leptos::ev;
@@ -16,6 +18,35 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::prelude::*;
 
 use crate::tauri::{self, ConnectedAccountSummary};
+
+struct PeopleHandles {
+    on_activate: Rc<dyn Fn()>,
+    is_editor_open: Rc<dyn Fn() -> bool>,
+    close_editor: Rc<dyn Fn()>,
+}
+
+thread_local! {
+    static PEOPLE_HANDLES: RefCell<Option<PeopleHandles>> = const { RefCell::new(None) };
+}
+
+pub fn on_activate() {
+    let f = PEOPLE_HANDLES.with(|slot| slot.borrow().as_ref().map(|h| Rc::clone(&h.on_activate)));
+    if let Some(f) = f {
+        f();
+    }
+}
+
+pub fn is_editor_open() -> bool {
+    let f = PEOPLE_HANDLES.with(|slot| slot.borrow().as_ref().map(|h| Rc::clone(&h.is_editor_open)));
+    f.map(|cb| cb()).unwrap_or(false)
+}
+
+pub fn close_editor() {
+    let f = PEOPLE_HANDLES.with(|slot| slot.borrow().as_ref().map(|h| Rc::clone(&h.close_editor)));
+    if let Some(f) = f {
+        f();
+    }
+}
 
 const ALPHA_ITEMS: &[&str] = &[
     "123", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q",
@@ -485,7 +516,35 @@ fn PeopleWorkspace() -> impl IntoView {
         });
     };
 
+    let populate_accounts = move || -> bool {
+        let accts: Vec<ConnectedAccountSummary> = tauri::oo_get_connected_accounts()
+            .into_iter()
+            .filter(|a| a.provider == "microsoft")
+            .collect();
+        let next_acct = if accts.is_empty() {
+            None
+        } else {
+            let cur = selected_account_id.get_untracked();
+            if cur
+                .as_deref()
+                .map(|id| accts.iter().any(|a| a.id == id))
+                .unwrap_or(false)
+            {
+                cur
+            } else {
+                Some(accts[0].id.clone())
+            }
+        };
+        let has_acct = next_acct.is_some();
+        set_ms_accounts.set(accts);
+        set_selected_account_id.set(next_acct);
+        has_acct
+    };
+
     let open_new_contact = move || {
+        if selected_account_id.get_untracked().is_none() {
+            populate_accounts();
+        }
         if selected_account_id.get_untracked().is_none() {
             tauri::oo_log(
                 "Connect a Microsoft account in File → Account Information first.",
@@ -717,34 +776,16 @@ fn PeopleWorkspace() -> impl IntoView {
     };
 
     let on_activate = move || {
+        populate_accounts();
         spawn_local(async move {
             if let Ok(ui) = tauri::invoke_no_args::<UiStatePeople>("get_ui_state").await {
                 if !ui.people_mode.is_empty() {
                     set_view_mode.set(ui.people_mode);
                 }
             }
-            let accts: Vec<ConnectedAccountSummary> = tauri::oo_get_connected_accounts()
-                .into_iter()
-                .filter(|a| a.provider == "microsoft")
-                .collect();
-            let next_acct = if accts.is_empty() {
-                None
-            } else {
-                let cur = selected_account_id.get_untracked();
-                if cur
-                    .as_deref()
-                    .map(|id| accts.iter().any(|a| a.id == id))
-                    .unwrap_or(false)
-                {
-                    cur
-                } else {
-                    Some(accts[0].id.clone())
-                }
-            };
-            set_ms_accounts.set(accts);
-            set_selected_account_id.set(next_acct.clone());
+            let has_acct = populate_accounts();
             trigger_arrange();
-            if next_acct.is_some() {
+            if has_acct {
                 load_folders_and_refresh();
             }
         });
@@ -833,7 +874,15 @@ fn PeopleWorkspace() -> impl IntoView {
         );
     }
 
-    // Expose `window.OOPeople = { onActivate, isEditorOpen, closeEditor }` for `main.js`.
+    // Register typed Rust handles for `mail_shell`, plus keep `window.OOPeople` for E2E readiness checks.
+    PEOPLE_HANDLES.with(|slot| {
+        *slot.borrow_mut() = Some(PeopleHandles {
+            on_activate: Rc::new(on_activate),
+            is_editor_open: Rc::new(move || editor.get_untracked().open),
+            close_editor: Rc::new(close_editor),
+        });
+    });
+
     {
         let api = Object::new();
         let on_act_cb = Closure::<dyn FnMut()>::new(on_activate);

@@ -1,7 +1,7 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-10  
-**Current Version:** `v0.1.36 (Rev 61)`  
+**Current Version:** `v0.1.37 (Rev 62)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
 **JS-to-Rust Migration Log:** [rustmigration.md](rustmigration.md)  
@@ -18,7 +18,7 @@
 - **PST engine in pure Rust (since `v0.1.9`):** `crates/openpst-rs` ([README](crates/openpst-rs/README.md)), a byte-for-byte port of the original OpenOutlook C11 engine. The app links no C code. Since v0.1.16 the C engine and its FFI crates are no longer in this repo (it lives in the OpenOutlook project); the last commit with them is `2c9cea6` (v0.1.15). Test bench: `crates/pstlab` ([README](crates/pstlab/README.md)).
 - **Cloud mirrors are replicas** of the online mailbox within the "Mail to keep offline" window (default 12 months, or All): Graph delta per folder for Microsoft, history + one copy per label for Gmail.
 - **Zero OpenSSL runtime dependency:** Pure-Rust TLS (`rustls` + `oo7` `native_crypto`).
-- **12 workspace crates (incl. `oo-ipc`), clippy 0 warnings (`-D warnings` on workspace & `oo-ui-wasm`), `cargo test --workspace` 111 passing** (plus 3 ignored tests that need real PST copies) and **43/43 headless Edge E2E tests passing**.
+- **12 workspace crates (incl. `oo-ipc`), clippy 0 warnings (`-D warnings` on workspace & `oo-ui-wasm`), `cargo test --workspace` 111 passing** (plus 3 ignored tests that need real PST copies) and **44/44 headless Edge E2E tests passing** (with per-test page-reload isolation in `suite-main.js`).
 - **Strict isolation from original Avalonia `OpenOutlook`:** All Rust config files live under `~/.config/OpenOutlook/openoutlook-rust-*.json` (including `openoutlook-rust-ui-state.json`, which replaced all browser `localStorage` state) so original `settings.json`, `options.json`, `reminders-state.json`, `recent-recipients.json`, `folder-order.json`, and `junk-*.json` are never overwritten (read-only import buttons are provided).
 
 ---
@@ -49,7 +49,7 @@ The Docker build runs:
 >
 > **PST engine checks** (run after any engine change; details in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing)): `cargo test -p openpst-rs`, `cargo test -p pstlab --features gui --bin pstlab -- --include-ignored`, `OO_TEST_PST=<copy> cargo test -p openoutlook-desktop real_pst -- --ignored`, ScanPST on a file written by the change (`crates/pstlab/scripts/run_scanpst.ps1`).
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `61`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `62`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -74,7 +74,7 @@ The Docker build runs:
 
 ---
 
-## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 61`)
+## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 62`)
 
 ### Foundation & Spike (`v0.1.0 – v0.1.1`, `Rev 1 – 3`)
 - Statically linked C `openpst` (replaced by `openpst-rs` in `v0.1.9`) + pure-Rust TLS + Tauri v2 multi-window desktop shell. The spike's platform findings now live in DESIGN_SPEC §10; `SPIKE_STATUS.md` was removed in `v0.1.16`.
@@ -486,13 +486,19 @@ The Docker build runs:
 - **T1 / T2 / T4 — Layer 1.5 sync/backend tests + event & leak guards:** Added 5 deterministic Layer 1.5 tests (`sync_engine.rs` Graph delta/410/offline/detached-outbox move-ID rebinding & Gmail full/incremental `users.history`/404 fallback; `main.rs` `RenderedCache` + `ActiveMessageCache` + writable PST reopen), live `__OO_EMIT` event tests (`sync-status`, `reminders-updated`, `open-calendar-date`, `store-updated`, `ui-state-updated`), and a 30-render closure-leak guard.
 - **Verification & Deployment:** Clippy 0 warnings (workspace + `oo-ui-wasm`), `cargo test --workspace` **111 passed / 0 failed / 3 ignored**, Layer 2 headless Edge E2E **43/43 PASS**, Windows release exe (`25,420,800` bytes; `oo_ui_wasm_bg.wasm` `2,204,223` bytes) deployed to `C:\my_programs\OpenOutlookRust\{openoutlook-desktop.exe,OpenOutlook.exe}`.
 
+**Typed Calendar/People Handles (M3), Popout Reader Link Tests, Calendar/People Race Fixes & Per-Test Isolation (T3) (`v0.1.37`, `Rev 62`, 2026-12-10):**
+- **M3 Complete:** Added typed `CalendarHandles` (`calendar.rs`) and `PeopleHandles` (`people.rs`), replaced all remaining `call_window_method("OOCalendar" | "OOPeople", ...)` JS reflection calls in `mail_shell/{events,state}.rs` and `tauri.rs`, and deleted `call_window_method`.
+- **T3 Per-Test Isolation (`suite-main.js`):** Upgraded `window.__OO_RUN_SUITE` (`mock-tauri.js`) with `{ isolate: true }` (per-test page reload via `location.replace` + `sessionStorage`) and added `-TestFilter <substring>` to `scripts/test-frontend-headless.ps1`. Refactored all 19 `suite-main.js` tests to be 100% self-contained from a fresh 3-message Inbox and switched Copy from `OOMainDialogs.openMoveCopyModal` to `Ctrl+Shift+Y`.
+- **Real Startup Races Caught & Fixed:** `T3` isolation immediately caught that clicking **New Appointment** (`calendar.rs::open_new_editor`) or **New Contact** (`people.rs::open_new_contact`) right after switching to Calendar/People silently returned early if `get_ui_state` had not yet resolved and called `populate_accounts()`. Both now call `populate_accounts()` synchronously in `on_activate` and in the new-item handlers.
+- **Popout Reader Link Coverage:** Added `https:` (nested `<span>`) and `mailto:` link-click assertions inside `#r-frame` in `suite-reader.js`.
+- **Verification & Deployment:** Clippy 0 warnings (workspace + `oo-ui-wasm`), `cargo test --workspace` **111 passed / 0 failed / 3 ignored**, Layer 2 headless Edge E2E **44/44 PASS** (+ standalone `-Only main -TestFilter "Options Cancel"` **1/1 PASS**), Windows release exe (`25,425,920` bytes; `oo_ui_wasm_bg.wasm` `2,203,840` bytes) deployed to `C:\my_programs\OpenOutlookRust\{openoutlook-desktop.exe,OpenOutlook.exe}`.
+
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).
-2. Per-test state isolation in `suite-main.js` (**T3** in [CODE_REVIEW_2026-12-10.md](CODE_REVIEW_2026-12-10.md)) and recorded-IPC contract replay against real commands.
-3. Add a link click to the popout reader suite (it shares `wire_email_frame_links_dyn`, but only the main reading pane is tested) and check links in Compose.
-4. Junk rules suggested from the real Junk folder but not built yet: one domain sending under 3+ display names, a Subject keyword list, and more insurer / lender brands for Impersonation (checking the subject too).
-5. Optional: import messages over 25 MB into Hotmail by recreating them with Graph upload sessions (attachments up to 150 MB) instead of raw MIME import.
-6. Phase F (below).
+2. Optional recorded-IPC contract replay against real Tauri commands (`TEST_GAP_ANALYSIS.md` step 3 remainder) and Compose link check.
+3. Junk rules suggested from the real Junk folder but not built yet: one domain sending under 3+ display names, a Subject keyword list, and more insurer / lender brands for Impersonation (checking the subject too).
+4. Optional: import messages over 25 MB into Hotmail by recreating them with Graph upload sessions (attachments up to 150 MB) instead of raw MIME import.
+5. Phase F (below).
 
 ---
 

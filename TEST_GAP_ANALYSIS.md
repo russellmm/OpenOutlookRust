@@ -1,7 +1,7 @@
 # OpenOutlookRust — Test Suite Gap Analysis
 
 Reviewed: commit `e3ab7d0` (daily-driver E2E suite), 2026-12-09.
-Scope: `scripts/test-daily-driver.ps1` → Layer 1 (`apps/desktop/src-tauri/tests/daily_driver_e2e.rs`, 6 scenarios), Layer 1.5 (`sync_engine.rs` & `main.rs`, 5 integration tests), and Layer 2 (`scripts/headless-tests/*`, 18 headless Edge tests across 5 suites at review time; 43 across 6 suites as of v0.1.36, see sections 5a–5b).
+Scope: `scripts/test-daily-driver.ps1` → Layer 1 (`apps/desktop/src-tauri/tests/daily_driver_e2e.rs`, 6 scenarios), Layer 1.5 (`sync_engine.rs` & `main.rs`, 5 integration tests), and Layer 2 (`scripts/headless-tests/*`, 18 headless Edge tests across 5 suites at review time; 44 across 6 suites as of v0.1.37, see sections 5a–5b).
 
 ## TL;DR
 
@@ -193,7 +193,11 @@ There are also a few misleading or no-op checks:
   - Removed the 8 dead legacy Tauri commands (`P0-2` dead-code list) and extracted shared `crates/oo-ipc` DTO crate so core IPC reply/request shapes are compile-time verified between `src-tauri` and `ui-wasm`.
   - **Step 4 done (Backend → UI events via `window.__OO_EMIT`):** `suite-main.js` now fires `sync-status` (including offline banner), `reminders-updated`, `open-calendar-date`, and `store-updated`; `suite-reader.js` fires cross-window `ui-state-updated` dark/light theme sync. Added a 30-render closure-leak/single-fire listener guard in `suite-main.js`. Layer 2: **43/43**.
   - **Layer 1.5 started (Step 3 / Step 7):** Added 5 deterministic integration tests in `sync_engine.rs` (Graph `@odata.nextLink`/tombstones/HTTP 410 full-resync/offline preservation, detached outbox push with Graph move remote-ID rebinding & offline retry, Gmail full sync/incremental `users.history`/HTTP 404 expired `historyId` fallback) and `main.rs` (`RenderedCache` + `ActiveMessageCache` + neighbor selection, read-only→backup→writable PST reopen & `Pst::check`), plus `remote_img.rs` concurrent dedup wakeup test and `tray.rs` lock-free diff test. `cargo test --workspace`: **111 passed / 0 failed / 3 ignored**.
-- **Status of section 6:** steps 1, 2, and 4 done; step 3 & step 7 partially done (`crates/oo-ipc` + Layer 1.5 `sync_engine`/cache/PST tests; full recorded-IPC contract replay still open); the keyboard part of step 5 is done with synthetic events. Steps 5 (CDP input), 6, 8, and `suite-main.js` per-test isolation (`P1-6` / `T3`) remain open.
+- **v0.1.37 (Rev 62):**
+  - **Per-test state isolation in `suite-main.js` (`P1-6` / `T3` done):** `window.__OO_RUN_SUITE` now supports `{ isolate: true }` (per-test page reload via `location.replace` + `sessionStorage` in the same headless Edge instance) and `-TestFilter <substring>` in `scripts/test-frontend-headless.ps1`. Every test in `suite-main.js` starts from a fresh DOM, fresh WASM heap, and fresh 3-message mock Inbox; Copy now opens via `Ctrl+Shift+Y` instead of `OOMainDialogs.openMoveCopyModal`.
+  - **Real app bugs caught immediately by `T3` isolation:** switching to Calendar or People and clicking **New Appointment** (`rib-cal-new-appt`) or **New Contact** (`rib-ppl-new`) before `get_ui_state` resolved silently did nothing because `populate_accounts()` had not run yet; fixed synchronously in both `calendar.rs` and `people.rs`.
+  - **Popout reader link clicks covered:** `suite-reader.js` now clicks both an `https:` link (nested `<span>`) and a `mailto:` link inside `#r-frame`. Layer 2: **44/44**.
+- **Status of section 6:** steps 1, 2, 4, and `P1-6` (`suite-main.js` per-test isolation) done; step 3 & step 7 partially done (`crates/oo-ipc` + Layer 1.5 `sync_engine`/cache/PST tests; full recorded-IPC contract replay still open); the keyboard part of step 5 is done with synthetic events. Steps 5 (CDP input), 6, and 8 remain open.
 
 ## 6. Suggested order of work
 

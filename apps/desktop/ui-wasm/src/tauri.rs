@@ -581,24 +581,7 @@ pub fn oo_open_compose_to(email: &str, account_id: Option<&str>) {
 }
 
 pub fn oo_open_new_meeting_with(email: &str, contact_name: &str) {
-    let Some(win) = web_sys::window() else {
-        return;
-    };
-    let Ok(cal) = Reflect::get(&win, &JsValue::from_str("OOCalendar")) else {
-        return;
-    };
-    if cal.is_undefined() || cal.is_null() {
-        return;
-    }
-    if let Ok(f) = Reflect::get(&cal, &JsValue::from_str("openNewMeetingWith")) {
-        if let Ok(func) = f.dyn_into::<Function>() {
-            let _ = func.call2(
-                &cal,
-                &JsValue::from_str(email),
-                &JsValue::from_str(contact_name),
-            );
-        }
-    }
+    crate::calendar::open_new_meeting_with(email.to_string(), contact_name.to_string());
 }
 
 pub fn oo_switch_main_view(view: &str) {

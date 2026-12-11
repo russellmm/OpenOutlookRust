@@ -3,6 +3,8 @@
 //!
 //! Replaces `apps/desktop/frontend/calendar.js` (802 lines) with compiled Rust/WASM.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use js_sys::{Date, Object, Reflect};
@@ -16,6 +18,63 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::prelude::*;
 
 use crate::tauri::{self, ConnectedAccountSummary};
+
+struct CalendarHandles {
+    on_activate: Rc<dyn Fn()>,
+    refresh_events: Rc<dyn Fn()>,
+    is_editor_open: Rc<dyn Fn() -> bool>,
+    close_editor: Rc<dyn Fn()>,
+    jump_to_iso_date: Rc<dyn Fn(String)>,
+    open_new_meeting_with: Rc<dyn Fn(String, String)>,
+}
+
+thread_local! {
+    static CALENDAR_HANDLES: RefCell<Option<CalendarHandles>> = const { RefCell::new(None) };
+}
+
+pub fn on_activate() {
+    let f = CALENDAR_HANDLES.with(|slot| slot.borrow().as_ref().map(|h| Rc::clone(&h.on_activate)));
+    if let Some(f) = f {
+        f();
+    }
+}
+
+pub fn refresh_events() {
+    let f = CALENDAR_HANDLES.with(|slot| slot.borrow().as_ref().map(|h| Rc::clone(&h.refresh_events)));
+    if let Some(f) = f {
+        f();
+    }
+}
+
+pub fn is_editor_open() -> bool {
+    let f = CALENDAR_HANDLES.with(|slot| slot.borrow().as_ref().map(|h| Rc::clone(&h.is_editor_open)));
+    f.map(|cb| cb()).unwrap_or(false)
+}
+
+pub fn close_editor() {
+    let f = CALENDAR_HANDLES.with(|slot| slot.borrow().as_ref().map(|h| Rc::clone(&h.close_editor)));
+    if let Some(f) = f {
+        f();
+    }
+}
+
+pub fn jump_to_iso_date(iso: String) {
+    let f = CALENDAR_HANDLES.with(|slot| slot.borrow().as_ref().map(|h| Rc::clone(&h.jump_to_iso_date)));
+    if let Some(f) = f {
+        f(iso);
+    }
+}
+
+pub fn open_new_meeting_with(email: String, name: String) {
+    let f = CALENDAR_HANDLES.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .map(|h| Rc::clone(&h.open_new_meeting_with))
+    });
+    if let Some(f) = f {
+        f(email, name);
+    }
+}
 
 const HOUR_HEIGHT: f64 = 48.0;
 const DAY_NAMES_FULL: [&str; 7] = [
@@ -661,6 +720,9 @@ fn CalendarWorkspace() -> impl IntoView {
 
     let open_new_editor = move |opts: NewEditorOpts| {
         if selected_account_id.get_untracked().is_none() {
+            populate_accounts();
+        }
+        if selected_account_id.get_untracked().is_none() {
             tauri::oo_log(
                 "Connect a Microsoft account in File → Account Information first.",
                 "warn",
@@ -886,6 +948,7 @@ fn CalendarWorkspace() -> impl IntoView {
     };
 
     let on_activate = move || {
+        populate_accounts();
         spawn_local(async move {
             if let Ok(ui) = tauri::invoke_no_args::<UiStateCalendar>("get_ui_state").await {
                 if !ui.calendar_mode.is_empty() {
@@ -1017,7 +1080,19 @@ fn CalendarWorkspace() -> impl IntoView {
         );
     }
 
-    // Expose `window.OOCalendar` for `main.js` and `people.rs`.
+    // Register typed Rust handles for `mail_shell` and `people`, plus keep `window.OOCalendar`
+    // for external/E2E readiness checks.
+    CALENDAR_HANDLES.with(|slot| {
+        *slot.borrow_mut() = Some(CalendarHandles {
+            on_activate: Rc::new(on_activate),
+            refresh_events: Rc::new(move || compute_view_async(true)),
+            is_editor_open: Rc::new(move || editor.get_untracked().open),
+            close_editor: Rc::new(close_editor),
+            jump_to_iso_date: Rc::new(jump_to_iso_date),
+            open_new_meeting_with: Rc::new(open_new_meeting_with),
+        });
+    });
+
     {
         let api = Object::new();
         let on_act_cb = Closure::<dyn FnMut()>::new(on_activate);

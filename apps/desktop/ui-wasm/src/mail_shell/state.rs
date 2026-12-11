@@ -1058,21 +1058,6 @@ pub fn open_popup_menu_from_js(anchor: &Element, js_items: &JsValue) {
 
 // ==================== RIBBON, BACKSTAGE & MODULE SWITCHING ====================
 
-pub fn call_window_method(obj_name: &str, method: &str, args: &[JsValue]) -> Option<JsValue> {
-    let win = web_sys::window()?;
-    let obj = Reflect::get(&win, &JsValue::from_str(obj_name)).ok()?;
-    if obj.is_undefined() || obj.is_null() {
-        return None;
-    }
-    let f = Reflect::get(&obj, &JsValue::from_str(method)).ok()?;
-    let func = f.dyn_into::<Function>().ok()?;
-    let arr = js_sys::Array::new();
-    for a in args {
-        arr.push(a);
-    }
-    func.apply(&obj, &arr).ok()
-}
-
 pub fn switch_ribbon_tab(ctx: &ShellCtx, tab_id: &str) {
     if matches!(tab_id, "home" | "send" | "folder" | "view" | "help") {
         ctx.borrow_mut().last_mail_ribbon_tab = tab_id.to_string();
@@ -1232,10 +1217,10 @@ pub fn switch_main_view(ctx: &ShellCtx, view: &str) {
     set_hidden("view-calendar", view != "calendar");
     set_hidden("view-people", view != "people");
     if view == "calendar" {
-        call_window_method("OOCalendar", "onActivate", &[]);
+        crate::calendar::on_activate();
     }
     if view == "people" {
-        call_window_method("OOPeople", "onActivate", &[]);
+        crate::people::on_activate();
     }
 }
 

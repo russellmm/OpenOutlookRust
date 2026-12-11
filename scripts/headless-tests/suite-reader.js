@@ -28,6 +28,18 @@ window.addEventListener("load", () => {
       },
     ],
     [
+      "Popout reader links: clicking a link (or text inside it) opens browser; mailto opens Compose",
+      async () => {
+        const frame = $("r-frame");
+        const link = (id) => frame && frame.contentDocument && frame.contentDocument.getElementById(id);
+        await waitFor(() => link("budget-link"), 4000, "Popout iframe links loaded");
+        const ext = await T.expectIpc("open_external_url", () => link("budget-link").querySelector("span").click());
+        assert(ext.args.url === "https://example.org/q4-budget", `Popout opened wrong URL: ${ext.args.url}`);
+        const comp = await T.expectIpc("open_compose_window", () => link("budget-mailto").click());
+        assert(comp.args.toEmail === "carol@example.org" || comp.args.to_email === "carol@example.org", `Popout mailto args: ${JSON.stringify(comp.args)}`);
+      },
+    ],
+    [
       "Keyboard: Ctrl+R, Ctrl+Shift+R, Ctrl+F respond; F12 saves .eml; Ctrl+P prints",
       async () => {
         await T.expectIpc("open_compose_window", () => T.key("r", { ctrlKey: true }), (a) => a.mode === "reply" && isThisMsg(a));

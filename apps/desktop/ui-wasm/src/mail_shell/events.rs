@@ -33,7 +33,7 @@ use crate::mail_shell::reader::{
     update_reading_body_mode,
 };
 use crate::mail_shell::state::{
-    apply_reader_zoom, apply_theme, call_window_method, close_backstage, close_popup_menu,
+    apply_reader_zoom, apply_theme, close_backstage, close_popup_menu,
     find_folder_in_store, flatten_folders, init_resizable_panes, log, open_backstage,
     open_popup_menu, persist_ui_state, set_status, switch_backstage_section, switch_main_view,
     switch_ribbon_tab, update_reminders_badge, update_store_metadata, EnvInfo, MenuItem,
@@ -1745,18 +1745,12 @@ pub fn wire_all_events(ctx: &ShellCtx) {
             let key = e.key();
             if key == "Escape" {
                 close_popup_menu();
-                if call_window_method("OOCalendar", "isEditorOpen", &[])
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false)
-                {
-                    call_window_method("OOCalendar", "closeEditor", &[]);
+                if crate::calendar::is_editor_open() {
+                    crate::calendar::close_editor();
                     return;
                 }
-                if call_window_method("OOPeople", "isEditorOpen", &[])
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false)
-                {
-                    call_window_method("OOPeople", "closeEditor", &[]);
+                if crate::people::is_editor_open() {
+                    crate::people::close_editor();
                     return;
                 }
                 if is_modal_open("add-junk-keyword-modal") {
@@ -2494,9 +2488,9 @@ async fn setup_listeners(ctx: &ShellCtx) {
                 refresh_accounts_view_async(&cc).await;
                 let view = cc.borrow().active_main_view.clone();
                 if view == "calendar" {
-                    call_window_method("OOCalendar", "onActivate", &[]);
+                    crate::calendar::on_activate();
                 } else if view == "people" {
-                    call_window_method("OOPeople", "onActivate", &[]);
+                    crate::people::on_activate();
                 }
             });
         })
@@ -2517,11 +2511,7 @@ async fn setup_listeners(ctx: &ShellCtx) {
             let iso = tauri::decode_event_payload::<String>(&ev).unwrap_or_default();
             switch_main_view(&c, "calendar");
             if !iso.is_empty() {
-                call_window_method(
-                    "OOCalendar",
-                    "jumpToIsoDate",
-                    &[wasm_bindgen::JsValue::from_str(&iso)],
-                );
+                crate::calendar::jump_to_iso_date(iso);
             }
         })
         .await;
@@ -2531,7 +2521,7 @@ async fn setup_listeners(ctx: &ShellCtx) {
         let c = Rc::clone(ctx);
         let _ = tauri::listen_forever("calendar-updated", move |_| {
             if c.borrow().active_main_view == "calendar" {
-                call_window_method("OOCalendar", "refreshEvents", &[]);
+                crate::calendar::refresh_events();
             }
         })
         .await;

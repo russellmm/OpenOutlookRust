@@ -7,6 +7,7 @@
 #>
 param(
   [string]$Only = "",
+  [string]$TestFilter = "",
   [int]$SuiteTimeoutSec = 120
 )
 
@@ -78,6 +79,10 @@ try {
 
     $tmpProfile = Join-Path $env:TEMP ("oo-headless-" + $key + "-" + [guid]::NewGuid().ToString("N"))
     $url = "http://127.0.0.1:$port$($entry.path)"
+    if ($TestFilter) {
+      $sep = if ($url.Contains("?")) { "&" } else { "?" }
+      $url = "${url}${sep}__oo_filter=$([Uri]::EscapeDataString($TestFilter))"
+    }
     Write-Host "`n=== Running headless suite: $key ($url) ===" -ForegroundColor Cyan
 
     $proc = Start-Process -FilePath $browserExe -ArgumentList @(

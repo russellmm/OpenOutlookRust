@@ -129,8 +129,8 @@ All automated checks were executed locally during this review:
 - [x] **M2. No shared IPC DTO crate between `src-tauri` and `ui-wasm`**
   - **Fixed:** Created `wasm32`-compatible `crates/oo-ipc` sharing `EnvInfo`, `StoreSummary`, `DataFileRow`, `ActionResult`, `CreateFolderResult`, `TransferResultDto`, `OAuthConfigStatus`, `SyncSummary`, `JunkListsSummary`, `ComposeAttachmentDto`, `DraftComposeData`, `SaveDraftResult`, and `LIST_COLUMN_KEYS` / `LIST_DEFAULT_VISIBLE` / width bounds across `oo-domain`, `openoutlook-desktop`, and `oo-ui-wasm` (with JSON round-trip unit tests).
 
-- [x] **M3. Redundant `window.OO*` JS reflection bridges between Rust modules inside `oo-ui-wasm`** *(Core `mail_shell` → `main_dialogs` complete)*
-  - **Fixed:** Added `MainDialogsHandles` in `main_dialogs/mod.rs` and replaced all `call_window_method("OOMainDialogs", ...)` reflection calls across `mail_shell/{actions,events,list,mod,state}.rs` with direct typed Rust function calls (including typed `OpenMoveCopyArgs` with zero JS serialization). *(Optional follow-up: wire remaining `OOCalendar`/`OOPeople` and reverse `main_dialogs` → `OO` callbacks the same way.)*
+- [x] **M3. Redundant `window.OO*` JS reflection bridges between Rust modules inside `oo-ui-wasm`** *(Complete)*
+  - **Fixed:** Added typed Rust handles (`MainDialogsHandles` in `main_dialogs/mod.rs`, `CalendarHandles` in `calendar.rs`, `PeopleHandles` in `people.rs`), replaced all `call_window_method("OOMainDialogs" | "OOCalendar" | "OOPeople", ...)` reflection calls across `mail_shell/{actions,events,list,mod,state}.rs` and `tauri.rs::oo_open_new_meeting_with` with direct typed Rust calls, and deleted `call_window_method`.
 
 - [x] **M4. Inconsistent async spawner in `ui-wasm`**
   - **Fixed:** Switched `tauri.rs`, `mail_shell/{drag,junk_keyword}.rs`, and `main_dialogs/{accounts,junk,movecopy,options}.rs` to `wasm_bindgen_futures::spawn_local`.
@@ -160,19 +160,19 @@ The two-layer suite (`scripts/test-daily-driver.ps1`) is fast, deterministic, an
     - `store_registry_tests::layer15_rendered_cache_epoch_and_active_message_cache` (`RenderedCache` epoch invalidation + `ActiveMessageCache::arrange` + `compute_neighbor_after_removal`)
     - `store_registry_tests::layer15_pst_backup_and_writable_reopen_roundtrip` (read-only → backup → read-write PST reopen, folder creation, and `Pst::check` verification)
   - [x] **T2. Backend → UI event coverage:** Added live `window.__OO_EMIT` E2E tests covering `sync-status` (including offline banner), `reminders-updated`, `open-calendar-date`, `store-updated` (`suite-main.js`), and cross-window `ui-state-updated` dark/light theme sync (`suite-reader.js`).
-  - [ ] **T3. Per-test state isolation in `suite-main.js`:** Unlike `suite-shortcuts.js`, the tests in `suite-main.js` share one mutable mock state and rely on earlier tests' side effects.
+  - [x] **T3. Per-test state isolation in `suite-main.js`:** Upgraded `window.__OO_RUN_SUITE` in `scripts/headless-tests/mock-tauri.js` with `{ isolate: true }` (per-test page reload via `location.replace` + `sessionStorage` inside one warm headless Edge process) and added `-TestFilter <substring>` to `scripts/test-frontend-headless.ps1`. Refactored all 19 `suite-main.js` tests to be 100% self-contained from a fresh 3-message Inbox (and switched Copy from `OOMainDialogs.openMoveCopyModal` to `Ctrl+Shift+Y`). **Immediately caught and fixed two real app startup races** where clicking **New Appointment** (`calendar.rs::open_new_editor`) or **New Contact** (`people.rs::open_new_contact`) right after switching views silently returned early before `populate_accounts()` ran. Also added popout reader link-click coverage (`https:` nested span + `mailto:`) in `suite-reader.js`.
   - [x] **T4. WASM memory-leak / re-render stability guard:** Added 30-render stress test in `suite-main.js` verifying zero WASM errors and single-fire row listeners after repeated list rebuilds.
 
 ---
 
-## 6. Release & Verification Status (`v0.1.36 / Rev 61`)
+## 6. Release & Verification Status (`v0.1.37 / Rev 62`)
 
-- **Release binary:** Built `target/release/openoutlook-desktop.exe` (25,420,800 bytes, with rebuilt `oo_ui_wasm_bg.wasm` at 2,204,223 bytes) and deployed to `C:\my_programs\OpenOutlookRust\openoutlook-desktop.exe` and `C:\my_programs\OpenOutlookRust\OpenOutlook.exe`.
+- **Release binary:** Built `target/release/openoutlook-desktop.exe` (25,425,920 bytes, with rebuilt `oo_ui_wasm_bg.wasm` at 2,203,840 bytes) and deployed to `C:\my_programs\OpenOutlookRust\openoutlook-desktop.exe` and `C:\my_programs\OpenOutlookRust\OpenOutlook.exe`.
 - **Verification:**
   - `cargo clippy --workspace --all-targets -- -D warnings`: **0 warnings**
   - `cargo clippy --manifest-path apps/desktop/ui-wasm/Cargo.toml --target wasm32-unknown-unknown -- -D warnings`: **0 warnings**
   - `cargo test --workspace`: **111 passed, 0 failed, 3 ignored**
-  - `scripts/test-frontend-headless.ps1`: **43 passed, 0 failed**
+  - `scripts/test-frontend-headless.ps1`: **44 passed, 0 failed** (+ standalone `-Only main -TestFilter "Options Cancel"`: **1 passed, 0 failed**)
 
 ---
 

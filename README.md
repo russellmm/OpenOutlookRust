@@ -8,7 +8,7 @@
 
 ---
 
-## Highlights (`v0.1.36 / Rev 61`)
+## Highlights (`v0.1.37 / Rev 62`)
 
 ### Mail, Tray/Dock Notifications & Multi-Store Management
 - **Microsoft 365 / Outlook.com / Hotmail (Graph API)** and **Google Gmail (REST API)** offline mirrors (`<email>.pst` + SQLite WAL `.sync`) that replicate the online mailbox within a chosen window (**Mail to keep offline**: 1–24 months or All, default 12; Graph delta per folder, Gmail history with one copy per label like Outlook), mounted simultaneously alongside read-only-by-default `.pst`/`.ost` archives (with opt-in editing for Unicode-512 `.pst` files).
@@ -97,7 +97,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-daily-driver.ps
 cargo run -p openoutlook-desktop
 ```
 
-`test-daily-driver.ps1` runs Layer 1 (`daily_driver_e2e.rs`, 6 Rust scenarios on real PSTs with mock Graph/Gmail servers) and Layer 2 (`scripts/test-frontend-headless.ps1`, 43 headless Edge tests across 6 suites: `main`, `shortcuts`, `compose`, `compose-forward`, `reader`, `reminders`, including backend→UI event tests and a 30-render closure-leak guard). `cargo test --workspace` runs 111 tests total (including Layer 1.5 `sync_engine.rs` Graph/Gmail loopback sync & outbox integration tests). Run one headless suite with `-Only <name>`; the `shortcuts` suite presses every key in the table above and checks the result.
+`test-daily-driver.ps1` runs Layer 1 (`daily_driver_e2e.rs`, 6 Rust scenarios on real PSTs with mock Graph/Gmail servers) and Layer 2 (`scripts/test-frontend-headless.ps1`, 44 headless Edge tests across 6 suites: `main`, `shortcuts`, `compose`, `compose-forward`, `reader`, `reminders`, with per-test page-reload isolation in `suite-main.js`, backend→UI event tests, popout reader link-click tests, and a 30-render closure-leak guard). `cargo test --workspace` runs 111 tests total (including Layer 1.5 `sync_engine.rs` Graph/Gmail loopback sync & outbox integration tests). Run one headless suite with `-Only <name>` (and optionally `-TestFilter <substring>` to run a single isolated test); the `shortcuts` suite presses every key in the table above and checks the result.
 
 ---
 
