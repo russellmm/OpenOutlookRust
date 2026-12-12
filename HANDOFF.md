@@ -1,11 +1,12 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
-**Last Updated:** 2026-12-11  
-**Current Version:** `v0.1.39 (Rev 64)`  
+**Last Updated:** 2026-12-12  
+**Current Version:** `v0.1.40 (Rev 65)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
 **JS-to-Rust Migration Log:** [rustmigration.md](rustmigration.md)  
 **Code Review & Hardening Log:** [CODE_REVIEW_2026-12-10.md](CODE_REVIEW_2026-12-10.md)  
+**Spell Checking Plan:** [SPELLCHECK_PLAN.md](SPELLCHECK_PLAN.md)  
 **Built Linux Package:** `dist/openoutlook-rust_0.1.18_amd64.deb` (7.4 MB, gitignored)  
 **Windows 11 Standalone Build:** `scripts/build-windows-docker.sh` → `dist/windows-x64/` (`OpenOutlook.exe` + `WebView2Loader.dll` + `openoutlook-oauth.json`)
 
@@ -18,7 +19,7 @@
 - **PST engine in pure Rust (since `v0.1.9`):** `crates/openpst-rs` ([README](crates/openpst-rs/README.md)), a byte-for-byte port of the original OpenOutlook C11 engine. The app links no C code. Since v0.1.16 the C engine and its FFI crates are no longer in this repo (it lives in the OpenOutlook project); the last commit with them is `2c9cea6` (v0.1.15). Test bench: `crates/pstlab` ([README](crates/pstlab/README.md)).
 - **Cloud mirrors are replicas** of the online mailbox within the "Mail to keep offline" window (default 12 months, or All): Graph delta per folder for Microsoft, history + one copy per label for Gmail.
 - **Zero OpenSSL runtime dependency:** Pure-Rust TLS (`rustls` + `oo7` `native_crypto`).
-- **12 workspace crates (incl. `oo-ipc`), clippy 0 warnings (`-D warnings` on workspace & `oo-ui-wasm`), `cargo test --workspace` 113 passing** (plus 3 ignored tests that need real PST copies) and **44/44 headless Edge E2E tests passing** (with per-test page-reload isolation in `suite-main.js`).
+- **12 workspace crates (incl. `oo-ipc`), clippy 0 warnings (`-D warnings` on workspace & `oo-ui-wasm`), `cargo test --workspace` 113 passing** (plus 3 ignored tests that need real PST copies) and **45/45 headless Edge E2E tests passing** (with per-test page-reload isolation in `suite-main.js`).
 - **Strict isolation from original Avalonia `OpenOutlook`:** All Rust config files live under `~/.config/OpenOutlook/openoutlook-rust-*.json` (including `openoutlook-rust-ui-state.json`, which replaced all browser `localStorage` state) so original `settings.json`, `options.json`, `reminders-state.json`, `recent-recipients.json`, `folder-order.json`, and `junk-*.json` are never overwritten (read-only import buttons are provided).
 
 ---
@@ -49,7 +50,7 @@ The Docker build runs:
 >
 > **PST engine checks** (run after any engine change; details in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing)): `cargo test -p openpst-rs`, `cargo test -p pstlab --features gui --bin pstlab -- --include-ignored`, `OO_TEST_PST=<copy> cargo test -p openoutlook-desktop real_pst -- --ignored`, ScanPST on a file written by the change (`crates/pstlab/scripts/run_scanpst.ps1`).
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `64`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `65`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -74,7 +75,7 @@ The Docker build runs:
 
 ---
 
-## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 64`)
+## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 65`)
 
 ### Foundation & Spike (`v0.1.0 – v0.1.1`, `Rev 1 – 3`)
 - Statically linked C `openpst` (replaced by `openpst-rs` in `v0.1.9`) + pure-Rust TLS + Tauri v2 multi-window desktop shell. The spike's platform findings now live in DESIGN_SPEC §10; `SPIKE_STATUS.md` was removed in `v0.1.16`.
@@ -505,12 +506,19 @@ The Docker build runs:
 - Restoring from tray works via tray left-click/double-click, Tray → Open OpenOutlook / Open Inbox, single-instance relaunch, and Reminders → Open Item.
 - **Verification & Deployment:** Clippy 0 warnings (workspace + `oo-ui-wasm`), `cargo test --workspace` **113 passed / 0 failed / 3 ignored** (incl. `close_to_tray_requires_option_and_tray_and_not_exiting`), Layer 2 headless Edge E2E **44/44 PASS** (incl. `opt-close-to-tray` default & persistence assertion in `suite-main.js`), Windows release exe (`25,524,224` bytes) deployed to `C:\my_programs\OpenOutlookRust\{openoutlook-desktop.exe,OpenOutlook.exe}`.
 
+**Condensed Folder Pane View (`v0.1.40`, `Rev 65`, 2026-12-12):**
+- Added 3-mode Folder Pane (`Normal`, `Condensed`, `Off (Hide)`) persisted as `folder_pane_mode` in `UiState` (`openoutlook-rust-ui-state.json`, `crates/oo-domain/src/ui_state.rs`).
+- **View → Layout → Folder Pane ▾** now opens a Classic Outlook dropdown menu (`Normal` / `Condensed` / `Off (Hide)`) matching **Reading Pane ▾**; the header `«`/`»` button toggles directly between **Normal** and **Condensed** while preserving saved `folders_width`.
+- **Condensed mode (`120px`):** slim 6px scrollbar, hides empty leaf-folder chevrons (`20px` saved per row), tighter padding/indent (`--depth` CSS custom property, `11.5px` font), hides `+ PST` / store badge / total count while keeping bold unread counts, full tooltips, folder clicks, drag-and-drop, and right-click menus intact.
+- **Verification & Deployment:** Clippy 0 warnings (workspace + `oo-ui-wasm`), `cargo test --workspace` **113 passed / 0 failed / 3 ignored**, Layer 2 headless Edge E2E **45/45 PASS** (incl. new Folder Pane Normal / Condensed / Off test in `suite-main.js`), Windows release exe (`25,536,000` bytes; `oo_ui_wasm_bg.wasm` `2,206,709` bytes) deployed to `C:\my_programs\OpenOutlookRust\{openoutlook-desktop.exe,OpenOutlook.exe}`.
+
 **Next steps:**
-1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).
-2. Optional recorded-IPC contract replay against real Tauri commands (`TEST_GAP_ANALYSIS.md` step 3 remainder) and Compose link check.
-3. Junk rules suggested from the real Junk folder but not built yet: one domain sending under 3+ display names, a Subject keyword list, and more insurer / lender brands for Impersonation (checking the subject too).
-4. Optional: import messages over 25 MB into Hotmail by recreating them with Graph upload sessions (attachments up to 150 MB) instead of raw MIME import.
-5. Phase F (below).
+1. Implement offline spell checking per [SPELLCHECK_PLAN.md](SPELLCHECK_PLAN.md) (`crates/oo-spell` with Windows `ISpellChecker` / Linux `spellbook`, `openoutlook-rust-custom-dict.txt`, live `spell_check_as_you_type`, `F7` Spelling modal, and pre-send `check_spelling_before_sending`).
+2. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).
+3. Optional recorded-IPC contract replay against real Tauri commands (`TEST_GAP_ANALYSIS.md` step 3 remainder) and Compose link check.
+4. Junk rules suggested from the real Junk folder but not built yet: one domain sending under 3+ display names, a Subject keyword list, and more insurer / lender brands for Impersonation (checking the subject too).
+5. Optional: import messages over 25 MB into Hotmail by recreating them with Graph upload sessions (attachments up to 150 MB) instead of raw MIME import.
+6. Phase F (below).
 
 ---
 

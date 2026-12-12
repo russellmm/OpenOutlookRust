@@ -71,7 +71,7 @@ window.addEventListener("load", () => {
         assert(T.text("bs-mailbox-storage-summary").includes("2 cloud mailbox(es)"), `Unexpected storage summary: ${T.text("bs-mailbox-storage-summary")}`);
 
         await openBackstage("officeaccount");
-        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.39") && T.text("bs-office-ver-line").includes("Rev 64"), 3000, "Version line");
+        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.40") && T.text("bs-office-ver-line").includes("Rev 65"), 3000, "Version line");
         const officeUsers = T.text("bs-office-users");
         assert(officeUsers.includes("alice.tester@outlook.com") && officeUsers.includes("alice.work@gmail.com"), "Missing signed-in users");
 
@@ -369,10 +369,10 @@ window.addEventListener("load", () => {
         await T.ribbon("help");
         $("rib-about").click();
         await waitFor(() => T.visible("about-modal"), 4000, "About modal open");
-        assert(T.text("about-version-line") === "Version 0.1.39 (Rev 64)", `About header "${T.text("about-version-line")}"`);
+        assert(T.text("about-version-line") === "Version 0.1.40 (Rev 65)", `About header "${T.text("about-version-line")}"`);
         // Every detail row is filled from get_env_info (null Linux fields must not blank them).
-        const about = { "about-ver": "0.1.39", "about-rev": "Rev 64", "about-time": "2026-12-11 11:55 UTC",
-          "about-openpst": "openpst-rs 0.1.39 (Rust engine)", "about-platform": "windows / x86_64", "about-session": "native" };
+        const about = { "about-ver": "0.1.40", "about-rev": "Rev 65", "about-time": "2026-12-12 01:35 UTC",
+          "about-openpst": "openpst-rs 0.1.40 (Rust engine)", "about-platform": "windows / x86_64", "about-session": "native" };
         for (const [id, want] of Object.entries(about)) {
           assert(T.text(id) === want, `About ${id}: "${T.text(id)}", expected "${want}"`);
         }
@@ -730,6 +730,54 @@ window.addEventListener("load", () => {
           T.count("read_message") === beforeReads + 1,
           `Expected exactly 1 read_message after 30 re-renders, got ${T.count("read_message") - beforeReads}`
         );
+      },
+    ],
+    [
+      "Folder Pane: Normal / Condensed / Off via header toggle and View ribbon menu",
+      async () => {
+        const pane = $("pane-folders");
+        const normalW = pane.getBoundingClientRect().width;
+        assert(normalW >= 150, `Expected normal folder pane width >= 150px, got ${normalW}`);
+        assert(T.text("btn-folders-collapse").trim() === "«", "Normal collapse button shows «");
+
+        // Header « button condenses the Folder Pane without hiding it.
+        await T.expectIpc("update_ui_state", () => $("btn-folders-collapse").click(), (a) => a.patch?.folder_pane_mode === "condensed");
+        assert(pane.classList.contains("condensed") && !pane.classList.contains("hidden"), "Folder pane is condensed and visible");
+        const condW = pane.getBoundingClientRect().width;
+        assert(condW <= 122 && condW < normalW, `Condensed width ${condW}px should be ~120px and < ${normalW}px`);
+        assert(T.text("btn-folders-collapse").trim() === "»", "Condensed expand button shows »");
+        assert($("rib-toggle-folders").classList.contains("active-toggle"), "Ribbon button stays active in condensed mode");
+
+        // Folders remain clickable while condensed.
+        const sentNode = T.folderRow(MS, "Sent Items");
+        assert(sentNode, "Sent Items visible in condensed pane");
+        sentNode.click();
+        await waitFor(() => T.folderRow(MS, "Sent Items")?.classList.contains("active"), 3000, "Clicked Sent Items in condensed pane");
+
+        // Header » button expands back to Normal.
+        await T.expectIpc("update_ui_state", () => $("btn-folders-collapse").click(), (a) => a.patch?.folder_pane_mode === "normal");
+        assert(!pane.classList.contains("condensed"), "Expanded back to normal");
+        assert(Math.abs(pane.getBoundingClientRect().width - normalW) <= 2, "Restored original folder pane width");
+
+        // View -> Folder Pane ▾ menu switches to Condensed, Off (Hide), and Normal.
+        const pickMode = async (label, expectedMode) => {
+          await T.ribbon("view");
+          $("rib-toggle-folders").click();
+          const item = await waitFor(
+            () => [...document.querySelectorAll("#popup-menu .popup-menu-item")].find((b) => b.textContent.includes(label)),
+            2000,
+            `Folder Pane menu item "${label}"`
+          );
+          await T.expectIpc("update_ui_state", () => item.click(), (a) => a.patch?.folder_pane_mode === expectedMode);
+        };
+        await pickMode("Condensed", "condensed");
+        assert(pane.classList.contains("condensed") && !pane.classList.contains("hidden"), "Menu switched to Condensed");
+        await pickMode("Off (Hide)", "off");
+        assert(pane.classList.contains("hidden"), "Menu hid Folder Pane");
+        assert(!$("rib-toggle-folders").classList.contains("active-toggle"), "Ribbon button inactive when hidden");
+        await pickMode("Normal", "normal");
+        assert(!pane.classList.contains("hidden") && !pane.classList.contains("condensed"), "Menu restored Normal");
+        assert($("rib-toggle-folders").classList.contains("active-toggle"), "Ribbon button active again");
       },
     ],
   ];

@@ -33,7 +33,7 @@ use crate::mail_shell::reader::{
     update_reading_body_mode,
 };
 use crate::mail_shell::state::{
-    apply_reader_zoom, apply_theme, close_backstage, close_popup_menu,
+    apply_folder_pane_mode, apply_reader_zoom, apply_theme, close_backstage, close_popup_menu,
     find_folder_in_store, flatten_folders, init_resizable_panes, log, open_backstage,
     open_popup_menu, persist_ui_state, set_status, switch_backstage_section, switch_main_view,
     switch_ribbon_tab, update_reminders_badge, update_store_metadata, EnvInfo, MenuItem,
@@ -76,26 +76,13 @@ fn is_modal_open(id: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn toggle_folder_pane() {
-    let (Some(pane), Some(spl)) = (
-        get_el::<Element>("pane-folders"),
-        get_el::<Element>("split-folders-list"),
-    ) else {
-        return;
-    };
-    let hidden = pane.class_list().toggle("hidden").unwrap_or(false);
-    let _ = if hidden {
-        spl.class_list().add_1("hidden")
+fn toggle_folder_pane_condensed(ctx: &ShellCtx) {
+    let next = if ctx.borrow().folder_pane_mode == "condensed" {
+        "normal"
     } else {
-        spl.class_list().remove_1("hidden")
+        "condensed"
     };
-    if let Some(btn) = get_el::<Element>("rib-toggle-folders") {
-        let _ = if !hidden {
-            btn.class_list().add_1("active-toggle")
-        } else {
-            btn.class_list().remove_1("active-toggle")
-        };
-    }
+    apply_folder_pane_mode(ctx, next, true);
 }
 
 fn open_move_copy_modal(src_store_id: &str, nids: &[u32], is_copy: bool) {
@@ -873,8 +860,57 @@ pub fn wire_all_events(ctx: &ShellCtx) {
             render_message_list(&c, None);
         });
     }
-    on_click("rib-toggle-folders", toggle_folder_pane);
-    on_click("btn-folders-collapse", toggle_folder_pane);
+    {
+        let c = Rc::clone(ctx);
+        on_click_ev("rib-toggle-folders", move |e| {
+            e.stop_propagation();
+            let Some(anchor) = e
+                .current_target()
+                .and_then(|t| t.dyn_into::<Element>().ok())
+            else {
+                return;
+            };
+            let mode = c.borrow().folder_pane_mode.clone();
+            let c1 = Rc::clone(&c);
+            let c2 = Rc::clone(&c);
+            let c3 = Rc::clone(&c);
+            open_popup_menu(
+                &anchor,
+                vec![
+                    MenuItem::action(
+                        if mode == "normal" {
+                            "✓ Normal"
+                        } else {
+                            "Normal"
+                        },
+                        move || apply_folder_pane_mode(&c1, "normal", true),
+                    ),
+                    MenuItem::action(
+                        if mode == "condensed" {
+                            "✓ Condensed"
+                        } else {
+                            "Condensed"
+                        },
+                        move || apply_folder_pane_mode(&c2, "condensed", true),
+                    ),
+                    MenuItem::action(
+                        if mode == "off" {
+                            "✓ Off (Hide)"
+                        } else {
+                            "Off (Hide)"
+                        },
+                        move || apply_folder_pane_mode(&c3, "off", true),
+                    ),
+                ],
+            );
+        });
+    }
+    {
+        let c = Rc::clone(ctx);
+        on_click("btn-folders-collapse", move || {
+            toggle_folder_pane_condensed(&c);
+        });
+    }
     on_click_ev("rib-toggle-reader", |e| {
         e.stop_propagation();
         let Some(anchor) = e
@@ -2599,6 +2635,9 @@ pub fn boot_app(ctx: &ShellCtx) {
             }
             g.saved_folders_width = ui.folders_width;
             g.saved_list_width = ui.list_width;
+            if !ui.folder_pane_mode.is_empty() {
+                g.folder_pane_mode = ui.folder_pane_mode;
+            }
             g.list_columns = ui.list_columns;
             g.list_column_widths = ui.list_column_widths;
             g.list_visible_columns = ui.list_visible_columns;
@@ -2612,13 +2651,18 @@ pub fn boot_app(ctx: &ShellCtx) {
             }
         }
 
-        let (theme, zoom) = {
+        let (theme, zoom, folder_pane_mode) = {
             let g = c.borrow();
-            (g.ui_theme.clone(), g.reader_zoom as f64)
+            (
+                g.ui_theme.clone(),
+                g.reader_zoom as f64,
+                g.folder_pane_mode.clone(),
+            )
         };
         apply_theme(&c, &theme, false);
         apply_reader_zoom(&c, zoom, false);
         init_resizable_panes(&c);
+        apply_folder_pane_mode(&c, &folder_pane_mode, false);
         super::columns::init_column_header(&c);
         super::columns::init_field_chooser(&c);
         super::junk_keyword::init_add_junk_keyword(&c);

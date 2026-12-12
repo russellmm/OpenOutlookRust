@@ -656,6 +656,80 @@ svg.ic-sm {
   background: var(--bg-subtle);
 }
 
+.pane-folders.condensed {
+  width: 120px;
+  min-width: 120px;
+  max-width: 120px;
+}
+
+.pane-folders.condensed .folder-pane-header {
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+.pane-folders.condensed #btn-folders-add-pst {
+  display: none;
+}
+
+.pane-folders.condensed .folder-tree {
+  padding: 2px 0 8px;
+  scrollbar-width: thin;
+}
+
+.pane-folders.condensed .folder-tree::-webkit-scrollbar {
+  width: 6px;
+}
+
+.pane-folders.condensed .folder-tree::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 3px;
+}
+
+.pane-folders.condensed .store-root-row {
+  padding: 4px 5px;
+  gap: 3px;
+  font-size: 11.5px;
+}
+
+.pane-folders.condensed .store-root-row .chevron {
+  width: 14px;
+  height: 14px;
+}
+
+.pane-folders.condensed .store-root-badge,
+.pane-folders.condensed .store-detach-btn {
+  display: none;
+}
+
+.pane-folders.condensed .folder-row {
+  padding: 3px 5px 3px calc(6px + var(--depth, 0) * 8px);
+  gap: 4px;
+  font-size: 11.5px;
+}
+
+.pane-folders.condensed .folder-chevron:not(.tree-arrow) {
+  display: none;
+}
+
+.pane-folders.condensed .folder-chevron.tree-arrow {
+  width: 12px;
+  height: 14px;
+}
+
+.pane-folders.condensed .folder-unread {
+  font-size: 10.5px;
+}
+
+.pane-folders.condensed .folder-total {
+  display: none;
+}
+
+.pane-splitter.locked {
+  width: 1px;
+  cursor: default;
+  pointer-events: none;
+}
+
 .pane-list {
   width: var(--w-list);
   min-width: 280px;
@@ -820,7 +894,7 @@ body.resizing-panes iframe {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
+  padding: 4px 10px 4px calc(10px + var(--depth, 0) * 14px);
   cursor: pointer;
   font-size: 12.5px;
   color: var(--text);

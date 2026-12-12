@@ -286,6 +286,8 @@ pub struct UiStateDto {
     #[serde(default)]
     pub list_width: Option<u32>,
     #[serde(default)]
+    pub folder_pane_mode: String,
+    #[serde(default)]
     pub collapsed_stores: Vec<String>,
     #[serde(default)]
     pub collapsed_folders: Vec<String>,
@@ -346,6 +348,7 @@ pub struct AppShellState {
     pub reader_zoom: u32,
     pub saved_folders_width: Option<u32>,
     pub saved_list_width: Option<u32>,
+    pub folder_pane_mode: String,
     pub list_columns: Vec<String>,
     pub list_column_widths: BTreeMap<String, u32>,
     pub list_visible_columns: Vec<String>,
@@ -410,6 +413,7 @@ impl Default for AppShellState {
             reader_zoom: 100,
             saved_folders_width: None,
             saved_list_width: None,
+            folder_pane_mode: "normal".to_string(),
             list_columns: Vec::new(),
             list_column_widths: BTreeMap::new(),
             list_visible_columns: Vec::new(),
@@ -1329,6 +1333,61 @@ fn wire_splitter(
     });
     let _ = splitter.add_event_listener_with_callback("pointerdown", on_down.as_ref().unchecked_ref());
     on_down.forget();
+}
+
+pub fn apply_folder_pane_mode(ctx: &ShellCtx, mode: &str, persist: bool) {
+    let normalized = match mode {
+        "condensed" => "condensed",
+        "off" => "off",
+        _ => "normal",
+    };
+    ctx.borrow_mut().folder_pane_mode = normalized.to_string();
+
+    if let Some(pane) = get_el::<Element>("pane-folders") {
+        let cl = pane.class_list();
+        let _ = if normalized == "off" {
+            cl.add_1("hidden")
+        } else {
+            cl.remove_1("hidden")
+        };
+        let _ = if normalized == "condensed" {
+            cl.add_1("condensed")
+        } else {
+            cl.remove_1("condensed")
+        };
+    }
+    if let Some(spl) = get_el::<Element>("split-folders-list") {
+        let cl = spl.class_list();
+        let _ = if normalized == "off" {
+            cl.add_1("hidden")
+        } else {
+            cl.remove_1("hidden")
+        };
+        let _ = if normalized == "condensed" {
+            cl.add_1("locked")
+        } else {
+            cl.remove_1("locked")
+        };
+    }
+    if let Some(btn) = get_el::<Element>("rib-toggle-folders") {
+        let _ = if normalized == "off" {
+            btn.class_list().remove_1("active-toggle")
+        } else {
+            btn.class_list().add_1("active-toggle")
+        };
+    }
+    if let Some(btn) = get_el::<Element>("btn-folders-collapse") {
+        if normalized == "condensed" {
+            btn.set_text_content(Some("»"));
+            let _ = btn.set_attribute("title", "Expand Folder Pane");
+        } else {
+            btn.set_text_content(Some("«"));
+            let _ = btn.set_attribute("title", "Condense Folder Pane");
+        }
+    }
+    if persist {
+        persist_ui_state(json!({ "folder_pane_mode": normalized }));
+    }
 }
 
 pub fn init_resizable_panes(ctx: &ShellCtx) {

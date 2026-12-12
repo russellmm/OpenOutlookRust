@@ -3,7 +3,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const BUILD_REVISION: u32 = 64;
+const BUILD_REVISION: u32 = 65;
 
 fn format_utc_timestamp(secs: u64) -> String {
     let days = (secs / 86_400) as i64;

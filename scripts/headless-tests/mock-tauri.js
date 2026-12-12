@@ -106,6 +106,7 @@
       reader_zoom: 100,
       folders_width: 240,
       list_width: 440,
+      folder_pane_mode: "normal",
       collapsed_stores: [],
       collapsed_folders: [],
       calendar_view: "week",
@@ -595,12 +596,12 @@
         // Exactly what the Windows backend sends (commands/settings.rs): the
         // revision is a string and the Linux-only fields are null.
         return {
-          app_version: "0.1.39",
-          build_revision: "64",
-          build_timestamp: "2026-12-11 11:55 UTC",
+          app_version: "0.1.40",
+          build_revision: "65",
+          build_timestamp: "2026-12-12 01:35 UTC",
           os: "windows",
           arch: "x86_64",
-          openpst_version: "0.1.39",
+          openpst_version: "0.1.40",
           image_scheme_origin: "http://oo-img.localhost",
           xdg_session_type: null,
           wayland_display: null,

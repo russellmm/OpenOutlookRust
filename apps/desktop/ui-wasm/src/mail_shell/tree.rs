@@ -504,9 +504,7 @@ pub fn render_folder_tree(ctx: &ShellCtx) {
                 }
                 row.set_class_name(&cls);
                 if let Ok(h) = row.clone().dyn_into::<HtmlElement>() {
-                    let _ = h
-                        .style()
-                        .set_property("padding-left", &format!("{}px", 10 + f.depth * 14));
+                    let _ = h.style().set_property("--depth", &f.depth.to_string());
                 }
                 let _ = row.set_attribute("data-store-id", &store.store_id);
                 let _ = row.set_attribute("data-folder-nid", &f.nid.to_string());

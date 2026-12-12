@@ -142,6 +142,8 @@ pub struct UiState {
     pub reader_zoom: u16,
     pub folders_width: Option<u32>,
     pub list_width: Option<u32>,
+    /// Folder Pane display mode: `"normal"` (default), `"condensed"`, or `"off"`.
+    pub folder_pane_mode: String,
     pub collapsed_stores: Vec<String>,
     pub collapsed_folders: Vec<String>,
     pub calendar_mode: String,
@@ -168,6 +170,7 @@ impl Default for UiState {
             reader_zoom: 100,
             folders_width: None,
             list_width: None,
+            folder_pane_mode: "normal".into(),
             collapsed_stores: Vec::new(),
             collapsed_folders: Vec::new(),
             calendar_mode: "month".into(),
@@ -192,6 +195,7 @@ pub struct UiStatePatch {
     pub reader_zoom: Option<u16>,
     pub folders_width: Option<u32>,
     pub list_width: Option<u32>,
+    pub folder_pane_mode: Option<String>,
     pub collapsed_stores: Option<Vec<String>>,
     pub collapsed_folders: Option<Vec<String>>,
     pub calendar_mode: Option<String>,
@@ -225,6 +229,11 @@ impl UiState {
         self.reader_zoom = self.reader_zoom.clamp(50, 200);
         self.folders_width = self.folders_width.map(|w| w.clamp(140, 600));
         self.list_width = self.list_width.map(|w| w.clamp(220, 1400));
+        self.folder_pane_mode = match self.folder_pane_mode.as_str() {
+            "condensed" => "condensed".into(),
+            "off" => "off".into(),
+            _ => "normal".into(),
+        };
         self.calendar_mode = match self.calendar_mode.as_str() {
             "day" | "workweek" | "week" | "month" => self.calendar_mode,
             _ => "month".into(),
@@ -269,6 +278,9 @@ impl UiState {
         }
         if let Some(v) = patch.list_width {
             self.list_width = Some(v);
+        }
+        if let Some(v) = patch.folder_pane_mode {
+            self.folder_pane_mode = v;
         }
         if let Some(v) = patch.collapsed_stores {
             self.collapsed_stores = v;
@@ -377,6 +389,7 @@ mod tests {
             calendar_mode: Some("workweek".into()),
             people_mode: Some("list".into()),
             folders_width: Some(50),
+            folder_pane_mode: Some("condensed".into()),
             ..Default::default()
         });
         assert_eq!(st.theme, "dark");
@@ -385,6 +398,17 @@ mod tests {
         assert_eq!(st.calendar_mode, "workweek");
         assert_eq!(st.people_mode, "list");
         assert_eq!(st.folders_width, Some(140));
+        assert_eq!(st.folder_pane_mode, "condensed");
+        st.apply_patch(UiStatePatch {
+            folder_pane_mode: Some("bogus".into()),
+            ..Default::default()
+        });
+        assert_eq!(st.folder_pane_mode, "normal");
+        st.apply_patch(UiStatePatch {
+            folder_pane_mode: Some("off".into()),
+            ..Default::default()
+        });
+        assert_eq!(st.folder_pane_mode, "off");
     }
 
     #[test]
