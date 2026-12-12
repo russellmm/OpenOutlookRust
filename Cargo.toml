@@ -13,11 +13,12 @@ members = [
     "crates/oo-graph",
     "crates/oo-gmail",
     "crates/oo-junk",
+    "crates/oo-spell",
     "apps/desktop/src-tauri",
 ]
 
 [workspace.package]
-version = "0.1.40"
+version = "0.1.41"
 edition = "2021"
 license = "MIT"
 
@@ -32,6 +33,7 @@ oo-mirror = { path = "crates/oo-mirror" }
 oo-graph = { path = "crates/oo-graph" }
 oo-gmail = { path = "crates/oo-gmail" }
 oo-junk = { path = "crates/oo-junk" }
+oo-spell = { path = "crates/oo-spell" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

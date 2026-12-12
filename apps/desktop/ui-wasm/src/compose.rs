@@ -58,6 +58,12 @@ struct ComposeAppOptions {
     use_auto_complete_list: bool,
     #[serde(default = "default_true")]
     ctrl_enter_sends: bool,
+    #[serde(default = "default_true")]
+    check_spelling_before_sending: bool,
+    #[serde(default = "default_true")]
+    ignore_original_in_reply: bool,
+    #[serde(default = "default_true")]
+    spell_check_as_you_type: bool,
 }
 
 fn default_true() -> bool {
@@ -84,7 +90,10 @@ struct AccountSummary {
     display_name: String,
 }
 
-use oo_ipc::{ActionResult, ComposeAttachmentDto, DraftComposeData, SaveDraftResult};
+use oo_ipc::{
+    ActionResult, ComposeAttachmentDto, DraftComposeData, SaveDraftResult, SpellCheckResult,
+    SpellIssue, SpellIssueKind, SpellTextSegment,
+};
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 struct RecipientDisplayEntry {
@@ -266,6 +275,128 @@ struct LoadReplyForwardArgs {
     store_id: Option<String>,
     msg_nid: u32,
     mode: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CheckSpellingArgs {
+    segments: Vec<SpellTextSegment>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AddCustomWordArgs {
+    word: String,
+}
+
+#[derive(Default)]
+struct SpellSession {
+    issues: Vec<SpellIssue>,
+    nodes: Vec<Option<web_sys::Node>>,
+    idx: usize,
+    language: String,
+    resume_send: bool,
+    is_html: bool,
+    session_ignored: std::collections::HashSet<String>,
+}
+
+fn apply_spellcheck_attr(enabled: bool) {
+    let val = if enabled { "true" } else { "false" };
+    for id in ["f-subject", "editor", "plain-editor"] {
+        if let Some(el) = get_el::<Element>(id) {
+            let _ = el.set_attribute("spellcheck", val);
+        }
+    }
+}
+
+fn render_spell_context(container: &Element, context: &str, flagged_word: &str) {
+    container.set_text_content(Some(""));
+    let d = doc();
+    if flagged_word.is_empty() {
+        container.set_text_content(Some(context));
+        return;
+    }
+    if let Some(pos) = context.find(flagged_word) {
+        let before = &context[..pos];
+        let after = &context[pos + flagged_word.len()..];
+        if !before.is_empty() {
+            let _ = container.append_child(&d.create_text_node(before));
+        }
+        if let Ok(span) = d.create_element("span") {
+            span.set_class_name("sp-flag-word");
+            span.set_text_content(Some(flagged_word));
+            let _ = container.append_child(&span);
+        }
+        if !after.is_empty() {
+            let _ = container.append_child(&d.create_text_node(after));
+        }
+    } else {
+        container.set_text_content(Some(context));
+    }
+}
+
+fn apply_spell_replacement(
+    sess: &mut SpellSession,
+    issue_idx: usize,
+    replacement: &str,
+    delete_leading_space: bool,
+) {
+    let Some(issue) = sess.issues.get(issue_idx).cloned() else {
+        return;
+    };
+    let delta: i32 = if issue.field == "subject" {
+        if let Some(inp) = get_el::<HtmlInputElement>("f-subject") {
+            let cur = inp.value();
+            let (next, d) = compose_dom::replace_utf16_range(
+                &cur,
+                issue.start_utf16,
+                issue.end_utf16,
+                replacement,
+                delete_leading_space,
+            );
+            inp.set_value(&next);
+            d
+        } else {
+            0
+        }
+    } else if !sess.is_html {
+        if let Some(ta) = get_el::<HtmlTextAreaElement>("plain-editor") {
+            let cur = ta.value();
+            let (next, d) = compose_dom::replace_utf16_range(
+                &cur,
+                issue.start_utf16,
+                issue.end_utf16,
+                replacement,
+                delete_leading_space,
+            );
+            ta.set_value(&next);
+            d
+        } else {
+            0
+        }
+    } else if let Some(Some(node)) = sess.nodes.get(issue.segment_id as usize) {
+        let cur = node.text_content().unwrap_or_default();
+        let (next, d) = compose_dom::replace_utf16_range(
+            &cur,
+            issue.start_utf16,
+            issue.end_utf16,
+            replacement,
+            delete_leading_space,
+        );
+        node.set_text_content(Some(&next));
+        d
+    } else {
+        0
+    };
+
+    if delta != 0 {
+        for later in sess.issues.iter_mut().skip(issue_idx + 1) {
+            if later.segment_id == issue.segment_id {
+                later.start_utf16 = (later.start_utf16 as i32 + delta).max(0) as u32;
+                later.end_utf16 = (later.end_utf16 as i32 + delta).max(0) as u32;
+            }
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -1283,64 +1414,16 @@ fn ComposeController() -> impl IntoView {
         }
     };
 
-    let send_action = {
+    let finalize_send: Rc<dyn Fn()> = {
         let destroy_resizer = destroy_resizer.clone();
-        move || {
+        Rc::new(move || {
             if is_sending.get_untracked() {
                 return;
             }
             let destroy_resizer = destroy_resizer.clone();
             spawn_local(async move {
-                let to_v = input_val("f-to");
-                let cc_v = input_val("f-cc");
-                let bcc_v = input_val("f-bcc");
-                if to_v.trim().is_empty() && cc_v.trim().is_empty() && bcc_v.trim().is_empty() {
-                    set_status("Enter at least one recipient in To, Cc, or Bcc before sending.");
-                    if let Some(inp) = get_el::<HtmlInputElement>("f-to") {
-                        let _ = inp.focus();
-                    }
-                    return;
-                }
-                if !run_check_names_async(true).await {
-                    set_status("Resolve highlighted recipient names before sending.");
-                    return;
-                }
-
                 let html_mode = is_html.get_untracked();
-                let body_for_check = if html_mode {
-                    get_el::<HtmlElement>("editor")
-                        .map(|e| e.inner_html())
-                        .unwrap_or_default()
-                } else {
-                    get_el::<HtmlTextAreaElement>("plain-editor")
-                        .map(|p| p.value())
-                        .unwrap_or_default()
-                };
                 let att_list = attachments.get_untracked();
-                let preflight = tauri::invoke::<_, PreflightResult>(
-                    "preflight_compose_send",
-                    &PreflightArgs {
-                        account_id: selected_account_id(),
-                        subject: input_val("f-subject"),
-                        body: body_for_check,
-                        is_html: html_mode,
-                        attachment_sizes: att_list.iter().map(|a| a.size_bytes).collect(),
-                    },
-                )
-                .await
-                .unwrap_or_default();
-
-                if preflight.missing_attachment_warning
-                    && !tauri::confirm_dialog(
-                        "Your message mentions an attachment, but no files are attached. Send anyway?",
-                    )
-                {
-                    return;
-                }
-                if let Some(warn) = preflight.size_warning {
-                    set_status(&warn);
-                }
-
                 set_is_sending.set(true);
                 if let Some(btn) = get_el::<HtmlButtonElement>("btn-send") {
                     btn.set_disabled(true);
@@ -1406,6 +1489,273 @@ fn ComposeController() -> impl IntoView {
                     if let Ok(Some(sp)) = btn.query_selector("span") {
                         sp.set_text_content(Some("Send"));
                     }
+                }
+            });
+        })
+    };
+
+    let spell_session: Rc<RefCell<SpellSession>> = Rc::new(RefCell::new(SpellSession::default()));
+
+    let render_spell_modal: Rc<dyn Fn()> = {
+        let sess_rc = Rc::clone(&spell_session);
+        let fin_send = Rc::clone(&finalize_send);
+        Rc::new(move || {
+            let done_info = {
+                let mut s = sess_rc.borrow_mut();
+                if s.idx >= s.issues.len() {
+                    let resume = s.resume_send;
+                    s.issues.clear();
+                    s.nodes.clear();
+                    s.idx = 0;
+                    s.resume_send = false;
+                    Some(resume)
+                } else {
+                    None
+                }
+            };
+            if let Some(resume_send) = done_info {
+                set_hidden("spelling-modal", true);
+                update_html_preview();
+                if resume_send {
+                    fin_send();
+                } else {
+                    set_status("Spelling check complete.");
+                }
+                return;
+            }
+
+            let (issue, idx, total, lang, resume_send) = {
+                let s = sess_rc.borrow();
+                (
+                    s.issues[s.idx].clone(),
+                    s.idx,
+                    s.issues.len(),
+                    s.language.clone(),
+                    s.resume_send,
+                )
+            };
+
+            if let Some(title_el) = get_el::<Element>("sp-title") {
+                let title = if !lang.is_empty() && lang != "unavailable" {
+                    format!("Spelling ({lang})")
+                } else {
+                    "Spelling".to_string()
+                };
+                title_el.set_text_content(Some(&title));
+            }
+            if let Some(prog) = get_el::<Element>("sp-progress") {
+                prog.set_text_content(Some(&format!("{} of {}", idx + 1, total)));
+            }
+            if let Some(badge) = get_el::<Element>("sp-field-badge") {
+                badge.set_text_content(Some(if issue.field == "subject" {
+                    "Location: Subject"
+                } else {
+                    "Location: Message Body"
+                }));
+            }
+            set_hidden("btn-sp-send-anyway", !resume_send);
+            if let Some(ctx_el) = get_el::<Element>("sp-context") {
+                render_spell_context(&ctx_el, &issue.context, &issue.word);
+            }
+
+            let is_repeat = issue.kind == SpellIssueKind::RepeatedWord;
+            if let Some(lbl) = get_el::<Element>("sp-issue-label") {
+                lbl.set_text_content(Some(if is_repeat {
+                    "Repeated Word:"
+                } else {
+                    "Not in Dictionary:"
+                }));
+            }
+            if let Some(chg_btn) = get_el::<Element>("btn-sp-change") {
+                chg_btn.set_text_content(Some(if is_repeat { "Delete" } else { "Change" }));
+            }
+            set_hidden("btn-sp-change-all", is_repeat);
+            set_hidden("btn-sp-add", is_repeat);
+
+            if let Some(inp) = get_el::<HtmlInputElement>("sp-change-to") {
+                inp.set_disabled(is_repeat);
+                if is_repeat {
+                    inp.set_value("");
+                } else {
+                    let first = issue
+                        .suggestions
+                        .first()
+                        .cloned()
+                        .unwrap_or_else(|| issue.word.clone());
+                    inp.set_value(&first);
+                }
+            }
+            if let Some(sel) = get_el::<HtmlSelectElement>("sp-suggestions") {
+                sel.set_inner_html("");
+                sel.set_disabled(is_repeat);
+                let d = doc();
+                if !is_repeat {
+                    if issue.suggestions.is_empty() {
+                        if let Ok(opt) = d.create_element("option") {
+                            let _ = opt.set_attribute("disabled", "true");
+                            opt.set_text_content(Some("(no suggestions)"));
+                            let _ = sel.append_child(&opt);
+                        }
+                    } else {
+                        for (i, sug) in issue.suggestions.iter().enumerate() {
+                            if let Ok(opt) = d.create_element("option") {
+                                let _ = opt.set_attribute("value", sug);
+                                opt.set_text_content(Some(sug));
+                                if i == 0 {
+                                    let _ = opt.set_attribute("selected", "selected");
+                                }
+                                let _ = sel.append_child(&opt);
+                            }
+                        }
+                        sel.set_selected_index(0);
+                    }
+                }
+            }
+
+            set_hidden("spelling-modal", false);
+        })
+    };
+
+    let run_spell_check: Rc<dyn Fn(bool)> = {
+        let sess_rc = Rc::clone(&spell_session);
+        let render_sp = Rc::clone(&render_spell_modal);
+        let fin_send = Rc::clone(&finalize_send);
+        Rc::new(move |from_send: bool| {
+            let sess_rc = Rc::clone(&sess_rc);
+            let render_sp = Rc::clone(&render_sp);
+            let fin_send = Rc::clone(&fin_send);
+            spawn_local(async move {
+                let html_mode = is_html.get_untracked();
+                let ignore_quoted = app_settings.get_untracked().options.ignore_original_in_reply;
+                let (segments, nodes) =
+                    compose_dom::extract_compose_spell_segments(html_mode, ignore_quoted);
+                if segments.is_empty() {
+                    if from_send {
+                        fin_send();
+                    } else {
+                        set_status("Spelling check complete — nothing to check.");
+                    }
+                    return;
+                }
+                set_status("Checking spelling…");
+                let res = match tauri::invoke::<_, SpellCheckResult>(
+                    "check_compose_spelling",
+                    &CheckSpellingArgs { segments },
+                )
+                .await
+                {
+                    Ok(r) => r,
+                    Err(e) => {
+                        set_status(&format!("Spell check unavailable: {e}"));
+                        if from_send {
+                            fin_send();
+                        }
+                        return;
+                    }
+                };
+
+                let filtered: Vec<SpellIssue> = {
+                    let s = sess_rc.borrow();
+                    res.issues
+                        .into_iter()
+                        .filter(|iss| {
+                            iss.kind == SpellIssueKind::RepeatedWord
+                                || !s.session_ignored.contains(&iss.word.to_lowercase())
+                        })
+                        .collect()
+                };
+
+                if filtered.is_empty() {
+                    if from_send {
+                        fin_send();
+                    } else if !res.dictionary_available {
+                        set_status(
+                            "No system spelling dictionary installed (repeated-word check complete).",
+                        );
+                    } else {
+                        set_status("Spelling check complete — no issues found.");
+                    }
+                    return;
+                }
+
+                {
+                    let mut s = sess_rc.borrow_mut();
+                    s.issues = filtered;
+                    s.nodes = nodes;
+                    s.idx = 0;
+                    s.language = res.language;
+                    s.resume_send = from_send;
+                    s.is_html = html_mode;
+                }
+                render_sp();
+            });
+        })
+    };
+
+    let send_action = {
+        let fin_send = Rc::clone(&finalize_send);
+        let run_sp = Rc::clone(&run_spell_check);
+        move || {
+            if is_sending.get_untracked() {
+                return;
+            }
+            let fin_send = Rc::clone(&fin_send);
+            let run_sp = Rc::clone(&run_sp);
+            spawn_local(async move {
+                let to_v = input_val("f-to");
+                let cc_v = input_val("f-cc");
+                let bcc_v = input_val("f-bcc");
+                if to_v.trim().is_empty() && cc_v.trim().is_empty() && bcc_v.trim().is_empty() {
+                    set_status("Enter at least one recipient in To, Cc, or Bcc before sending.");
+                    if let Some(inp) = get_el::<HtmlInputElement>("f-to") {
+                        let _ = inp.focus();
+                    }
+                    return;
+                }
+                if !run_check_names_async(true).await {
+                    set_status("Resolve highlighted recipient names before sending.");
+                    return;
+                }
+
+                let html_mode = is_html.get_untracked();
+                let body_for_check = if html_mode {
+                    get_el::<HtmlElement>("editor")
+                        .map(|e| e.inner_html())
+                        .unwrap_or_default()
+                } else {
+                    get_el::<HtmlTextAreaElement>("plain-editor")
+                        .map(|p| p.value())
+                        .unwrap_or_default()
+                };
+                let att_list = attachments.get_untracked();
+                let preflight = tauri::invoke::<_, PreflightResult>(
+                    "preflight_compose_send",
+                    &PreflightArgs {
+                        account_id: selected_account_id(),
+                        subject: input_val("f-subject"),
+                        body: body_for_check,
+                        is_html: html_mode,
+                        attachment_sizes: att_list.iter().map(|a| a.size_bytes).collect(),
+                    },
+                )
+                .await
+                .unwrap_or_default();
+
+                if preflight.missing_attachment_warning
+                    && !tauri::confirm_dialog(
+                        "Your message mentions an attachment, but no files are attached. Send anyway?",
+                    )
+                {
+                    return;
+                }
+                if let Some(warn) = preflight.size_warning {
+                    set_status(&warn);
+                }
+
+                if app_settings.get_untracked().options.check_spelling_before_sending {
+                    run_sp(true);
+                } else {
+                    fin_send();
                 }
             });
         }
@@ -2257,12 +2607,211 @@ fn ComposeController() -> impl IntoView {
         );
     }
 
+    // Spelling modal buttons & interactions
+    {
+        let close_sp = {
+            let sess_rc = Rc::clone(&spell_session);
+            move || {
+                {
+                    let mut s = sess_rc.borrow_mut();
+                    s.issues.clear();
+                    s.nodes.clear();
+                    s.idx = 0;
+                    s.resume_send = false;
+                }
+                set_hidden("spelling-modal", true);
+            }
+        };
+        bind_click("btn-sp-close", Box::new(close_sp.clone()));
+        bind_click("btn-sp-cancel", Box::new(close_sp));
+    }
+    {
+        let sess_rc = Rc::clone(&spell_session);
+        let render_sp = Rc::clone(&render_spell_modal);
+        bind_click(
+            "btn-sp-ignore",
+            Box::new(move || {
+                sess_rc.borrow_mut().idx += 1;
+                render_sp();
+            }),
+        );
+    }
+    {
+        let sess_rc = Rc::clone(&spell_session);
+        let render_sp = Rc::clone(&render_spell_modal);
+        bind_click(
+            "btn-sp-ignore-all",
+            Box::new(move || {
+                {
+                    let mut s = sess_rc.borrow_mut();
+                    if let Some(cur) = s.issues.get(s.idx).cloned() {
+                        let key = cur.word.to_lowercase();
+                        let cur_idx = s.idx;
+                        if cur.kind == SpellIssueKind::Misspelling {
+                            s.session_ignored.insert(key.clone());
+                        }
+                        let mut i = cur_idx;
+                        while i < s.issues.len() {
+                            if s.issues[i].kind == cur.kind
+                                && s.issues[i].word.to_lowercase() == key
+                            {
+                                s.issues.remove(i);
+                            } else {
+                                i += 1;
+                            }
+                        }
+                    }
+                }
+                render_sp();
+            }),
+        );
+    }
+    {
+        let sess_rc = Rc::clone(&spell_session);
+        let render_sp = Rc::clone(&render_spell_modal);
+        bind_click(
+            "btn-sp-add",
+            Box::new(move || {
+                let word_opt = {
+                    let mut s = sess_rc.borrow_mut();
+                    if let Some(cur) = s.issues.get(s.idx).cloned() {
+                        let key = cur.word.to_lowercase();
+                        let cur_idx = s.idx;
+                        s.session_ignored.insert(key.clone());
+                        let mut i = cur_idx;
+                        while i < s.issues.len() {
+                            if s.issues[i].kind == SpellIssueKind::Misspelling
+                                && s.issues[i].word.to_lowercase() == key
+                            {
+                                s.issues.remove(i);
+                            } else {
+                                i += 1;
+                            }
+                        }
+                        Some(cur.word)
+                    } else {
+                        None
+                    }
+                };
+                if let Some(word) = word_opt {
+                    let render_sp_c = Rc::clone(&render_sp);
+                    spawn_local(async move {
+                        match tauri::invoke::<_, bool>(
+                            "add_word_to_custom_dictionary",
+                            &AddCustomWordArgs { word: word.clone() },
+                        )
+                        .await
+                        {
+                            Ok(_) => set_status(&format!("Added \"{word}\" to custom dictionary.")),
+                            Err(e) => set_status(&format!("Add to dictionary failed: {e}")),
+                        }
+                        render_sp_c();
+                    });
+                }
+            }),
+        );
+    }
+    {
+        let sess_rc = Rc::clone(&spell_session);
+        let render_sp = Rc::clone(&render_spell_modal);
+        bind_click(
+            "btn-sp-change",
+            Box::new(move || {
+                {
+                    let mut s = sess_rc.borrow_mut();
+                    let cur_idx = s.idx;
+                    if let Some(cur) = s.issues.get(cur_idx).cloned() {
+                        if cur.kind == SpellIssueKind::RepeatedWord {
+                            apply_spell_replacement(&mut s, cur_idx, "", true);
+                        } else {
+                            let rep = input_val("sp-change-to");
+                            apply_spell_replacement(&mut s, cur_idx, &rep, false);
+                        }
+                        s.idx += 1;
+                    }
+                }
+                update_html_preview();
+                render_sp();
+            }),
+        );
+    }
+    {
+        let sess_rc = Rc::clone(&spell_session);
+        let render_sp = Rc::clone(&render_spell_modal);
+        bind_click(
+            "btn-sp-change-all",
+            Box::new(move || {
+                {
+                    let mut s = sess_rc.borrow_mut();
+                    let cur_idx = s.idx;
+                    if let Some(cur) = s.issues.get(cur_idx).cloned() {
+                        let key = cur.word.to_lowercase();
+                        let rep = input_val("sp-change-to");
+                        let mut i = cur_idx;
+                        while i < s.issues.len() {
+                            if s.issues[i].kind == SpellIssueKind::Misspelling
+                                && s.issues[i].word.to_lowercase() == key
+                            {
+                                apply_spell_replacement(&mut s, i, &rep, false);
+                                s.issues.remove(i);
+                            } else {
+                                i += 1;
+                            }
+                        }
+                    }
+                }
+                update_html_preview();
+                render_sp();
+            }),
+        );
+    }
+    {
+        let sess_rc = Rc::clone(&spell_session);
+        let fin_send = Rc::clone(&finalize_send);
+        bind_click(
+            "btn-sp-send-anyway",
+            Box::new(move || {
+                {
+                    let mut s = sess_rc.borrow_mut();
+                    s.issues.clear();
+                    s.nodes.clear();
+                    s.idx = 0;
+                    s.resume_send = false;
+                }
+                set_hidden("spelling-modal", true);
+                fin_send();
+            }),
+        );
+    }
+    if let Some(sel) = get_el::<HtmlSelectElement>("sp-suggestions") {
+        let cb_chg = Closure::<dyn FnMut(Event)>::new(move |_| {
+            let v = select_val("sp-suggestions");
+            if !v.is_empty() {
+                set_input_val("sp-change-to", &v);
+            }
+        });
+        let cb_dbl = Closure::<dyn FnMut(MouseEvent)>::new(move |_| {
+            let v = select_val("sp-suggestions");
+            if !v.is_empty() {
+                set_input_val("sp-change-to", &v);
+                if let Some(btn) = get_el::<HtmlElement>("btn-sp-change") {
+                    btn.click();
+                }
+            }
+        });
+        let _ = sel.add_event_listener_with_callback("change", cb_chg.as_ref().unchecked_ref());
+        let _ = sel.add_event_listener_with_callback("dblclick", cb_dbl.as_ref().unchecked_ref());
+        cb_chg.forget();
+        cb_dbl.forget();
+    }
+
     // Shared `[data-action]` buttons
     if let Ok(btns) = d.query_selector_all("[data-action]") {
         for i in 0..btns.length() {
             if let Some(btn) = btns.item(i).and_then(|n| n.dyn_into::<Element>().ok()) {
                 let act = btn.get_attribute("data-action").unwrap_or_default();
                 let ins_sig = insert_signature_now.clone();
+                let run_sp = Rc::clone(&run_spell_check);
                 let cb = Closure::<dyn FnMut(MouseEvent)>::new(move |_| match act.as_str() {
                     "attach-file" => pick_attachments(),
                     "inline-img" => {
@@ -2277,6 +2826,7 @@ fn ComposeController() -> impl IntoView {
                             let _ = run_check_names_async(true).await;
                         });
                     }
+                    "spelling" => run_sp(false),
                     _ => {}
                 });
                 let _ = btn.add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
@@ -2464,11 +3014,20 @@ fn ComposeController() -> impl IntoView {
         let sn = send_action.clone();
         let sn_alt = send_action.clone();
         let ap_kd = apply_pt.clone();
+        let sp_kd = Rc::clone(&run_spell_check);
+        let sp_sess_esc = Rc::clone(&spell_session);
         let cb_kd = Closure::<dyn FnMut(KeyboardEvent)>::new(move |e: KeyboardEvent| {
             let key = e.key();
             let no_modal = is_hidden("select-names-modal")
                 && is_hidden("check-names-modal")
-                && is_hidden("insert-table-modal");
+                && is_hidden("insert-table-modal")
+                && is_hidden("spelling-modal");
+            // F7: Check Spelling (Classic Outlook).
+            if key == "F7" && !e.ctrl_key() && !e.alt_key() && !e.meta_key() && no_modal {
+                e.prevent_default();
+                sp_kd(false);
+                return;
+            }
             // Alt+S: Send (Outlook). Works from any field, like the Send button.
             if e.alt_key() && !e.ctrl_key() && key.eq_ignore_ascii_case("s") && no_modal {
                 e.prevent_default();
@@ -2504,6 +3063,16 @@ fn ComposeController() -> impl IntoView {
                 set_hidden("select-names-modal", true);
                 set_hidden("check-names-modal", true);
                 set_hidden("insert-table-modal", true);
+                if !is_hidden("spelling-modal") {
+                    {
+                        let mut s = sp_sess_esc.borrow_mut();
+                        s.issues.clear();
+                        s.nodes.clear();
+                        s.idx = 0;
+                        s.resume_send = false;
+                    }
+                    set_hidden("spelling-modal", true);
+                }
                 return;
             }
             if e.ctrl_key() || e.meta_key() {
@@ -2518,9 +3087,7 @@ fn ComposeController() -> impl IntoView {
                     sv();
                 } else if key == "Enter"
                     && app_settings.get_untracked().options.ctrl_enter_sends
-                    && is_hidden("select-names-modal")
-                    && is_hidden("check-names-modal")
-                    && is_hidden("insert-table-modal")
+                    && no_modal
                 {
                     e.prevent_default();
                     sn();
@@ -2638,6 +3205,7 @@ fn ComposeController() -> impl IntoView {
             let settings = tauri::invoke_no_args::<ComposeAppSettings>("get_settings")
                 .await
                 .unwrap_or_default();
+            apply_spellcheck_attr(settings.options.spell_check_as_you_type);
             set_app_settings.set(settings.clone());
 
             // Populate From accounts dropdown

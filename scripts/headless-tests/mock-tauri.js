@@ -596,12 +596,12 @@
         // Exactly what the Windows backend sends (commands/settings.rs): the
         // revision is a string and the Linux-only fields are null.
         return {
-          app_version: "0.1.40",
-          build_revision: "65",
-          build_timestamp: "2026-12-12 01:35 UTC",
+          app_version: "0.1.41",
+          build_revision: "66",
+          build_timestamp: "2026-12-12 13:00 UTC",
           os: "windows",
           arch: "x86_64",
-          openpst_version: "0.1.40",
+          openpst_version: "0.1.41",
           image_scheme_origin: "http://oo-img.localhost",
           xdg_session_type: null,
           wayland_display: null,
@@ -1276,6 +1276,58 @@
         return { ok: true, message: "Draft saved.", draft_nid: 5001 };
       case "send_compose_message":
         return { ok: true, message: "Message sent." };
+      case "add_word_to_custom_dictionary": {
+        if (!state.customDict) state.customDict = new Set();
+        const w = String(args.word || "").trim().toLowerCase();
+        if (w) state.customDict.add(w);
+        return true;
+      }
+      case "check_compose_spelling": {
+        if (!state.customDict) state.customDict = new Set();
+        const knownMisspelled = {
+          checkk: ["check", "checks"],
+          mispelled: ["misspelled"],
+          foobazqux: [],
+        };
+        const issues = [];
+        for (const seg of args.segments || []) {
+          const text = String(seg.text || "");
+          const re = /[A-Za-z']+/g;
+          let prev = null;
+          let m;
+          while ((m = re.exec(text)) !== null) {
+            const word = m[0];
+            const lower = word.toLowerCase();
+            const start = m.index;
+            const end = start + word.length;
+            if (prev && prev.lower === lower && /^[ \t]+$/.test(text.slice(prev.end, start))) {
+              issues.push({
+                segment_id: seg.segment_id,
+                field: seg.field,
+                kind: "repeated_word",
+                word,
+                start_utf16: start,
+                end_utf16: end,
+                context: text,
+                suggestions: [],
+              });
+            } else if (Object.prototype.hasOwnProperty.call(knownMisspelled, lower) && !state.customDict.has(lower)) {
+              issues.push({
+                segment_id: seg.segment_id,
+                field: seg.field,
+                kind: "misspelling",
+                word,
+                start_utf16: start,
+                end_utf16: end,
+                context: text,
+                suggestions: knownMisspelled[lower],
+              });
+            }
+            prev = { lower, end };
+          }
+        }
+        return { issues, dictionary_available: true, language: "en-US" };
+      }
       case "close_compose_window":
         return null;
       case "focus_calendar_date":

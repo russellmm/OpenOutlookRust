@@ -211,6 +211,47 @@ pub struct SaveDraftResult {
     pub message: String,
 }
 
+/// A single plain-text segment extracted from Compose (subject input or a body DOM Text node / line).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SpellTextSegment {
+    pub segment_id: u32,
+    pub field: String,
+    pub text: String,
+}
+
+/// Kind of spelling issue flagged in Compose.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpellIssueKind {
+    #[default]
+    Misspelling,
+    RepeatedWord,
+}
+
+/// A single flagged word/repetition with exact UTF-16 offsets matching DOM `Text` / `<input>` indices.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SpellIssue {
+    pub segment_id: u32,
+    pub field: String,
+    pub kind: SpellIssueKind,
+    pub word: String,
+    pub start_utf16: u32,
+    pub end_utf16: u32,
+    pub context: String,
+    pub suggestions: Vec<String>,
+}
+
+/// Result returned by `check_compose_spelling`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SpellCheckResult {
+    pub issues: Vec<SpellIssue>,
+    pub dictionary_available: bool,
+    pub language: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -295,6 +336,26 @@ mod tests {
             serde_json::from_str::<TransferResultDto>(&serde_json::to_string(&tr).unwrap())
                 .unwrap(),
             tr
+        );
+
+        let spell = SpellCheckResult {
+            issues: vec![SpellIssue {
+                segment_id: 0,
+                field: "subject".into(),
+                kind: SpellIssueKind::Misspelling,
+                word: "checkk".into(),
+                start_utf16: 6,
+                end_utf16: 12,
+                context: "spell checkk".into(),
+                suggestions: vec!["check".into()],
+            }],
+            dictionary_available: true,
+            language: "en-US".into(),
+        };
+        assert_eq!(
+            serde_json::from_str::<SpellCheckResult>(&serde_json::to_string(&spell).unwrap())
+                .unwrap(),
+            spell
         );
     }
 }

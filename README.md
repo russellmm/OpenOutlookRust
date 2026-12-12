@@ -8,7 +8,7 @@
 
 ---
 
-## Highlights (`v0.1.40 / Rev 65`)
+## Highlights (`v0.1.41 / Rev 66`)
 
 ### Mail, Tray/Dock Notifications & Multi-Store Management
 - **Microsoft 365 / Outlook.com / Hotmail (Graph API)** and **Google Gmail (REST API)** offline mirrors (`<email>.pst` + SQLite WAL `.sync`) that replicate the online mailbox within a chosen window (**Mail to keep offline**: 1–24 months or All, default 12; Graph delta per folder, Gmail history with one copy per label like Outlook), mounted simultaneously alongside read-only-by-default `.pst`/`.ost` archives (with opt-in editing for Unicode-512 `.pst` files).
@@ -34,7 +34,7 @@ Moving through the message list with the keys scrolls only when the selected mes
 | Send / Receive | `F9` / `Ctrl+M` all accounts · `Shift+F9` active account |
 | Modules | `Ctrl+1` Mail · `Ctrl+2` Calendar · `Ctrl+3` People · `Ctrl+Shift+B` address book · `Ctrl+Shift+A` appointment · `Ctrl+Shift+Q` meeting · `Ctrl+Shift+C` contact |
 | Popout reader | `Ctrl+R` · `Ctrl+Shift+R` · `Ctrl+F` · `Delete` · `F12` · `Ctrl+P` · `Esc` closes |
-| Compose | `Alt+S` / `Ctrl+Enter` send · `Ctrl+S` save draft · `Ctrl+K` check names · `Ctrl+Shift+B` Select Names · `Ctrl+Shift+>` / `<` font size |
+| Compose | `Alt+S` / `Ctrl+Enter` send · `Ctrl+S` save draft · `F7` check spelling · `Ctrl+K` check names · `Ctrl+Shift+B` Select Names · `Ctrl+Shift+>` / `<` font size |
 
 ### Security, Privacy & Junk Cleaner
 - **Instant Sandboxed HTML Reading Pane:** script-free `<iframe sandbox="allow-same-origin" referrerpolicy="no-referrer">` with strict CSP, single-pass progressive sanitization (`sanitize_email_html_progressive`), asynchronous `oo-img` URI scheme streaming approved remote images per-image without blocking email text, shared HTTP/2 + TLS keep-alive `PublicOnlyDnsResolver` SSRF proxy with 64 MB LRU cache, epoch-invalidated rendered-message cache, links opened by the app (`http`/`https` in the default browser, `mailto:` in a new message; links that mailers wrap across lines are kept, as browsers do), phishing warning for hidden or mismatched link destinations, tracking-pixel & CSS-beacon stripping, and dark-mode email CSS neutralization (`color-scheme: light only`).
@@ -42,7 +42,7 @@ Moving through the message list with the keys scrolls only when the selected mes
 - **OS Credential Vault:** OAuth 2.0 PKCE tokens stored strictly in Linux Secret Service (`oo7`) or Windows Credential Manager (`advapi32` with chunking).
 
 ### WYSIWYG Compose, Calendar, Reminders & People
-- **4-Tab Classic Compose Window (Leptos Rust-WASM):** Single-spaced HTML/Plain Text editor, inline clipboard image paste & resize (`25%–100%`), remote `https://` image preservation on Reply/Forward via SSRF-safe `oo-img://` editor preview (tracking pixels stripped), file attachments (Graph `createUploadSession` > 3 MiB, Gmail 25 MB MIME, Forward attachment preservation), recipient autocomplete, **Select Names: Contacts**, and **Check Names (`Ctrl+K`)**.
+- **4-Tab Classic Compose Window (Leptos Rust-WASM):** Single-spaced HTML/Plain Text editor, inline clipboard image paste & resize (`25%–100%`), remote `https://` image preservation on Reply/Forward via SSRF-safe `oo-img://` editor preview (tracking pixels stripped), file attachments (Graph `createUploadSession` > 3 MiB, Gmail 25 MB MIME, Forward attachment preservation), **Offline Spell Checking (`oo-spell`, `F7` / Proofing → Spelling & pre-send check)** honoring Editor Options (native Windows `ISpellChecker` / pure-Rust Linux system dictionary, `openoutlook-rust-custom-dict.txt`, repeated-word deletion, and quoted-reply skipping without breaking HTML formatting), recipient autocomplete, **Select Names: Contacts**, and **Check Names (`Ctrl+K`)**.
 - **Classic Outlook Calendar & Popout Reminders (Leptos Rust-WASM):** Contextual Calendar ribbon, dual mini-month calendars, My Calendars sidebar, Month / Week / Work Week / Day / Next 7 Days views with work-hours shading & live current-time line, Graph Appointment/Meeting CRUD, dedicated `sync_lock`-free background `reminderView` poller with auto-popup & auto-close on empty, persistent `openoutlook-rust-reminders-state.json`, and always-on-top **Reminders** popout window (Dismiss / Snooze / Dismiss All / Open Item).
 - **Classic Outlook People / Contacts (Leptos Rust-WASM):** Contextual People ribbon, My Contacts folder tree, vertical A–Z jump bar, People Card vs sortable List table view, lazy-loaded Graph contact photos with initials fallback + **Photo Upload** (`PUT /me/contacts/{id}/photo/$value`), quick **Send Email** & **Meeting** actions (works for both email and phone-only contacts), and live Graph Contact CRUD.
 
@@ -61,6 +61,7 @@ Moving through the message list with the keys scrolls only when the selected mes
 - `crates/oo-mirror/` — Offline PST + SQLite WAL mirror engine.
 - `crates/oo-html/` — HTML5 sanitizer, Trust Center validator, dark-mode CSS filter, CSP generator, and compose HTML/plain-text/CID extraction (`compose.rs`).
 - `crates/oo-junk/` — 20-rule Hotmail Junk Cleaner & Inbox Cleaner engine (incl. Microsoft spam score and an adjustable bulk cutoff), Safe/Blocked list mutators, From-line junk keywords (also added from the message right-click menu).
+- `crates/oo-spell/` — Offline spell-checking engine (`tokenizer.rs`, atomic `0600` `openoutlook-rust-custom-dict.txt`, native Windows `ISpellChecker` COM backend, pure-Rust Linux system dictionary backend, and deterministic memory test backend).
 - `apps/desktop/` — Modular Tauri v2 desktop host (`src-tauri/src/commands/*`), shared Leptos 0.7 Rust-WASM UI crate (`ui-wasm/` powering 100% of the UI across all 4 windows: Core 3-Pane Mail Shell, Dialogs & Backstage, Calendar, People, Compose, Popout Reader, and Reminders), and thin zero-bundler HTML/CSS shell (`frontend/` with only 13 lines of `boot-*.js` loaders).
 
 ---
@@ -98,7 +99,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-daily-driver.ps
 cargo run -p openoutlook-desktop
 ```
 
-`test-daily-driver.ps1` runs Layer 1 (`daily_driver_e2e.rs`, 6 Rust scenarios on real PSTs with mock Graph/Gmail servers) and Layer 2 (`scripts/test-frontend-headless.ps1`, 45 headless Edge tests across 6 suites: `main`, `shortcuts`, `compose`, `compose-forward`, `reader`, `reminders`, with per-test page-reload isolation in `suite-main.js`, backend→UI event tests, popout reader link-click tests, and a 30-render closure-leak guard). `cargo test --workspace` runs 113 tests total (including Layer 1.5 `sync_engine.rs` Graph/Gmail loopback sync & outbox integration tests). Run one headless suite with `-Only <name>` (and optionally `-TestFilter <substring>` to run a single isolated test); the `shortcuts` suite presses every key in the table above and checks the result.
+`test-daily-driver.ps1` runs Layer 1 (`daily_driver_e2e.rs`, 6 Rust scenarios on real PSTs with mock Graph/Gmail servers) and Layer 2 (`scripts/test-frontend-headless.ps1`, 46 headless Edge tests across 6 suites: `main`, `shortcuts`, `compose`, `compose-forward`, `reader`, `reminders`, with per-test page-reload isolation in `suite-main.js`, Compose Spelling `F7`/pre-send tests, backend→UI event tests, popout reader link-click tests, and a 30-render closure-leak guard). `cargo test --workspace` runs 117 tests total (including Layer 1.5 `sync_engine.rs` Graph/Gmail loopback sync & outbox integration tests). Run one headless suite with `-Only <name>` (and optionally `-TestFilter <substring>` to run a single isolated test); the `shortcuts` suite presses every key in the table above and checks the result.
 
 ---
 

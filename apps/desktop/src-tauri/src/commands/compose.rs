@@ -1524,6 +1524,46 @@ pub async fn send_compose_message(
     })
 }
 
+/// Runs offline spell checking on extracted Compose text segments off the UI thread,
+/// honoring the user's current `OutlookOptions` proofing flags and custom dictionary.
+#[tauri::command]
+pub async fn check_compose_spelling(
+    segments: Vec<oo_ipc::SpellTextSegment>,
+    state: State<'_, AppState>,
+) -> Result<oo_ipc::SpellCheckResult, String> {
+    let opts = oo_spell::SpellCheckOptions::from(&lock_recover(&state.settings).options);
+    let custom_dict = lock_recover(&state.custom_dict).clone();
+    tokio::task::spawn_blocking(move || {
+        oo_spell::check_segments_system(&segments, &opts, &custom_dict)
+    })
+    .await
+    .map_err(|e| format!("Spell check worker failed: {e}"))
+}
+
+/// Adds a word to the persistent `openoutlook-rust-custom-dict.txt` user dictionary.
+#[tauri::command]
+pub async fn add_word_to_custom_dictionary(
+    word: String,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let trimmed = word.trim();
+    if trimmed.is_empty() {
+        return Err("Cannot add an empty word to the custom dictionary.".into());
+    }
+    let (added, snapshot, path) = {
+        let mut dict = lock_recover(&state.custom_dict);
+        let added = dict.insert(trimmed);
+        (added, dict.clone(), state.config_files.custom_dict.clone())
+    };
+    if added {
+        tokio::task::spawn_blocking(move || snapshot.save_atomic(&path))
+            .await
+            .map_err(|e| format!("Custom dictionary worker failed: {e}"))?
+            .map_err(|e| format!("Failed to save custom dictionary: {e}"))?;
+    }
+    Ok(added)
+}
+
 pub fn split_email_list(raw: &str) -> Vec<String> {
     raw.split([',', ';'])
         .map(str::trim)

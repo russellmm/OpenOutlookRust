@@ -410,3 +410,163 @@ pub fn init_draggable_modals() {
         on_up.forget();
     }
 }
+
+/// Replaces a UTF-16 code-unit range `[start_u16..end_u16]` inside `text` with `replacement`.
+/// When `delete_leading_space` is true (used when deleting a repeated word), also consumes a
+/// single horizontal space immediately preceding `start_u16` so `"the the cat"` becomes `"the cat"`.
+/// Returns `(updated_string, utf16_length_delta)`.
+pub fn replace_utf16_range(
+    text: &str,
+    start_u16: u32,
+    end_u16: u32,
+    replacement: &str,
+    delete_leading_space: bool,
+) -> (String, i32) {
+    let u16s: Vec<u16> = text.encode_utf16().collect();
+    let len = u16s.len();
+    let mut start = (start_u16 as usize).min(len);
+    let end = (end_u16 as usize).min(len).max(start);
+    if delete_leading_space && start > 0 {
+        let prev = u16s[start - 1];
+        if prev == 0x0020 || prev == 0x0009 || prev == 0x00A0 {
+            start -= 1;
+        }
+    }
+    let rep_u16: Vec<u16> = replacement.encode_utf16().collect();
+    let mut out = Vec::with_capacity(len - (end - start) + rep_u16.len());
+    out.extend_from_slice(&u16s[..start]);
+    out.extend_from_slice(&rep_u16);
+    out.extend_from_slice(&u16s[end..]);
+    let delta = rep_u16.len() as i32 - (end - start) as i32;
+    (String::from_utf16_lossy(&out), delta)
+}
+
+/// Truncates a plain-text reply/forward body before the first quoted-message divider or `>` line
+/// (preserving all UTF-16 indices in the user's new text above the quote).
+pub fn strip_plain_quoted_tail(text: &str) -> &str {
+    let mut offset = 0usize;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with('>')
+            || trimmed.starts_with("--- Original Message ---")
+            || trimmed.starts_with("-----Original Message-----")
+        {
+            return &text[..offset];
+        }
+        offset += line.len();
+    }
+    text
+}
+
+fn walk_editor_text_nodes(
+    node: &Node,
+    ignore_quoted: bool,
+    out_segments: &mut Vec<oo_ipc::SpellTextSegment>,
+    out_nodes: &mut Vec<Option<Node>>,
+    stopped: &mut bool,
+) {
+    if *stopped {
+        return;
+    }
+    let children = node.child_nodes();
+    for i in 0..children.length() {
+        if *stopped {
+            return;
+        }
+        let Some(child) = children.item(i) else {
+            continue;
+        };
+        match child.node_type() {
+            Node::TEXT_NODE => {
+                if let Some(txt) = child.text_content() {
+                    if !txt.trim().is_empty() {
+                        let seg_id = out_segments.len() as u32;
+                        out_segments.push(oo_ipc::SpellTextSegment {
+                            segment_id: seg_id,
+                            field: "body".to_string(),
+                            text: txt,
+                        });
+                        out_nodes.push(Some(child));
+                    }
+                }
+            }
+            Node::ELEMENT_NODE => {
+                if let Ok(el) = child.clone().dyn_into::<Element>() {
+                    let tag = el.tag_name().to_ascii_uppercase();
+                    if ignore_quoted && (tag == "HR" || tag == "BLOCKQUOTE") {
+                        *stopped = true;
+                        return;
+                    }
+                    if matches!(tag.as_str(), "SCRIPT" | "STYLE" | "PRE" | "CODE") {
+                        continue;
+                    }
+                    walk_editor_text_nodes(&child, ignore_quoted, out_segments, out_nodes, stopped);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Extracts plain-text segments from `#f-subject` and `#editor` (or `#plain-editor`) along with
+/// their corresponding DOM `Node` handles (`None` for `<input>`/`<textarea>`) so the Spelling
+/// dialog can replace misspelled words in-place without disturbing HTML formatting.
+pub fn extract_compose_spell_segments(
+    is_html: bool,
+    ignore_quoted: bool,
+) -> (Vec<oo_ipc::SpellTextSegment>, Vec<Option<Node>>) {
+    let mut segments = Vec::new();
+    let mut nodes: Vec<Option<Node>> = Vec::new();
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
+        return (segments, nodes);
+    };
+
+    if let Some(subj) = doc
+        .get_element_by_id("f-subject")
+        .and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok())
+    {
+        let txt = subj.value();
+        if !txt.trim().is_empty() {
+            segments.push(oo_ipc::SpellTextSegment {
+                segment_id: 0,
+                field: "subject".to_string(),
+                text: txt,
+            });
+            nodes.push(None);
+        }
+    }
+
+    if is_html {
+        if let Some(ed) = doc.get_element_by_id("editor") {
+            let mut stopped = false;
+            walk_editor_text_nodes(
+                ed.as_ref(),
+                ignore_quoted,
+                &mut segments,
+                &mut nodes,
+                &mut stopped,
+            );
+        }
+    } else if let Some(plain) = doc
+        .get_element_by_id("plain-editor")
+        .and_then(|e| e.dyn_into::<web_sys::HtmlTextAreaElement>().ok())
+    {
+        let raw = plain.value();
+        let slice = if ignore_quoted {
+            strip_plain_quoted_tail(&raw)
+        } else {
+            raw.as_str()
+        };
+        if !slice.trim().is_empty() {
+            let seg_id = segments.len() as u32;
+            segments.push(oo_ipc::SpellTextSegment {
+                segment_id: seg_id,
+                field: "body".to_string(),
+                text: slice.to_string(),
+            });
+            nodes.push(None);
+        }
+    }
+
+    (segments, nodes)
+}

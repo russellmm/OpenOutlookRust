@@ -95,9 +95,57 @@ window.addEventListener("load", () => {
       },
     ],
     [
+      "Spelling (F7 & Pre-Send): Change preserves HTML formatting, Delete removes repeated word, Add to Dictionary persists, Send intercepts misspellings",
+      async () => {
+        assert($("f-subject").getAttribute("spellcheck") === "true", "Subject has spellcheck enabled");
+        T.setInput("f-subject", "spell checkk");
+        $("editor").innerHTML = "<div>Please <b>mispelled</b> the the foobazqux</div><hr><blockquote>mispelled quoted</blockquote>";
+
+        // F7 launches interactive Spelling modal and ignores quoted blockquote text.
+        await T.expectIpc("check_compose_spelling", () => T.key("F7"));
+        await waitFor(() => T.visible("spelling-modal"), 4000, "Spelling modal opened by F7");
+        assert(T.text("sp-title").includes("en-US"), `Unexpected title: ${T.text("sp-title")}`);
+        assert(T.text("sp-field-badge").includes("Subject"), `Expected Subject badge, got ${T.text("sp-field-badge")}`);
+        assert($("sp-change-to").value === "check", `Expected suggestion "check", got "${$("sp-change-to").value}"`);
+
+        // 1) Change "checkk" -> "check" in Subject
+        $("btn-sp-change").click();
+        await waitFor(() => $("f-subject").value === "spell check", 2000, () => `Subject updated (got "${$("f-subject").value}")`);
+
+        // 2) Change "mispelled" -> "misspelled" inside <b>...</b> without losing bold tag
+        await waitFor(() => T.text("sp-context").includes("mispelled"), 2000, "Next issue: mispelled");
+        assert($("sp-change-to").value === "misspelled", `Expected "misspelled", got "${$("sp-change-to").value}"`);
+        $("btn-sp-change").click();
+        await waitFor(() => $("editor").querySelector("b")?.textContent === "misspelled", 2000, () => `Bold preserved: ${$("editor").innerHTML}`);
+
+        // 3) Repeated word "the" -> Delete removes duplicate + extra space
+        await waitFor(() => T.text("sp-issue-label").includes("Repeated"), 2000, () => `Repeated label (got "${T.text("sp-issue-label")}")`);
+        assert(T.text("btn-sp-change") === "Delete", "Repeated word button says Delete");
+        $("btn-sp-change").click();
+        await waitFor(() => $("editor").textContent.includes("misspelled the foobazqux"), 2000, () => `Repeated word deleted: "${$("editor").textContent}"`);
+
+        // 4) Add "foobazqux" to custom dictionary -> closes modal (quoted "mispelled" was skipped!)
+        await waitFor(() => T.text("sp-context").includes("foobazqux"), 2000, "Next issue: foobazqux");
+        const addIpc = await T.expectIpc("add_word_to_custom_dictionary", () => $("btn-sp-add").click());
+        assert(addIpc.args.word === "foobazqux", `Added wrong word: ${JSON.stringify(addIpc.args)}`);
+        await waitFor(() => T.hidden("spelling-modal"), 3000, "Spelling modal closed after last issue");
+        assert($("editor").querySelector("blockquote")?.textContent.includes("mispelled"), "Quoted reply text was left untouched");
+
+        // 5) Pre-send spell check intercepts Alt+S when a misspelling is present; Cancel aborts send.
+        T.setInput("f-subject", "urgent checkk");
+        await T.expectNoIpc("send_compose_message", async () => {
+          T.key("s", { altKey: true });
+          await waitFor(() => T.visible("spelling-modal") && T.visible("btn-sp-send-anyway"), 4000, "Pre-send Spelling modal with Send Anyway");
+        }, 150);
+        $("btn-sp-cancel").click();
+        await waitFor(() => T.hidden("spelling-modal"), 2000, "Cancel closed pre-send Spelling modal");
+      },
+    ],
+    [
       "Save Draft button and Ctrl+S save the draft; Alt+S sends the message and closes the window",
       async () => {
         T.setInput("f-subject", "Headless Compose Test");
+        $("editor").innerHTML = "<div>Clean message body.</div>";
         await T.expectIpc("save_compose_draft", () => $("btn-save-draft").click());
         const draft = await T.expectIpc("save_compose_draft", () => T.key("s", { ctrlKey: true }));
         assert(JSON.stringify(draft.args).includes("Headless Compose Test"), `Draft missing subject: ${JSON.stringify(draft.args)}`);

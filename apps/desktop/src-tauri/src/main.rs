@@ -113,6 +113,7 @@ struct RustConfigFiles {
     folder_order: PathBuf,
     reminders_state: PathBuf,
     ui_state: PathBuf,
+    custom_dict: PathBuf,
     oauth_rust: PathBuf,
     oauth_legacy: PathBuf,
     mirrors_dir: PathBuf,
@@ -143,6 +144,9 @@ impl RustConfigFiles {
                 .config_dir
                 .join("openoutlook-rust-reminders-state.json"),
             ui_state: paths.config_dir.join("openoutlook-rust-ui-state.json"),
+            custom_dict: paths
+                .config_dir
+                .join("openoutlook-rust-custom-dict.txt"),
             oauth_rust: paths.config_dir.join("openoutlook-rust-oauth.json"),
             oauth_legacy: paths.config_dir.join("openoutlook-oauth.json"),
             mirrors_dir: paths.data_dir.join("rust-mirrors"),
@@ -629,6 +633,7 @@ struct AppState {
     folder_orders: Mutex<FolderOrderStore>,
     reminders_state: Mutex<RemindersStateStore>,
     ui_state: Mutex<UiState>,
+    custom_dict: Mutex<oo_spell::CustomDictionary>,
     active_messages: Mutex<ActiveMessageCache>,
     spam_check_cache: Mutex<HashMap<String, commands::junk::CachedSpamCheck>>,
     active_reminders: Mutex<Vec<ReminderItem>>,
@@ -673,6 +678,7 @@ impl AppState {
         let reminders_state =
             RemindersStateStore::load_or_default(&config_files.reminders_state);
         let ui_state = UiState::load_or_default(&config_files.ui_state);
+        let custom_dict = oo_spell::CustomDictionary::load_or_default(&config_files.custom_dict);
 
         let secret_store = Arc::new(OsSecretStore::new("OpenOutlookRust"));
         let oauth_client = OAuthClient::new().expect("OAuthClient init");
@@ -696,6 +702,7 @@ impl AppState {
             folder_orders: Mutex::new(folder_orders),
             reminders_state: Mutex::new(reminders_state),
             ui_state: Mutex::new(ui_state),
+            custom_dict: Mutex::new(custom_dict),
             active_messages: Mutex::new(ActiveMessageCache::default()),
             spam_check_cache: Mutex::new(HashMap::new()),
             active_reminders: Mutex::new(Vec::new()),
@@ -1427,6 +1434,8 @@ fn main() {
             commands::compose::load_reply_forward_data,
             commands::compose::save_compose_draft,
             commands::compose::send_compose_message,
+            commands::compose::check_compose_spelling,
+            commands::compose::add_word_to_custom_dictionary,
             commands::compose::close_compose_window,
             // Migrated UI ViewModel / State Commands
             commands::ui::get_ui_state,

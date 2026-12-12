@@ -1,7 +1,7 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-12  
-**Current Version:** `v0.1.40 (Rev 65)`  
+**Current Version:** `v0.1.41 (Rev 66)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
 **JS-to-Rust Migration Log:** [rustmigration.md](rustmigration.md)  
@@ -19,7 +19,7 @@
 - **PST engine in pure Rust (since `v0.1.9`):** `crates/openpst-rs` ([README](crates/openpst-rs/README.md)), a byte-for-byte port of the original OpenOutlook C11 engine. The app links no C code. Since v0.1.16 the C engine and its FFI crates are no longer in this repo (it lives in the OpenOutlook project); the last commit with them is `2c9cea6` (v0.1.15). Test bench: `crates/pstlab` ([README](crates/pstlab/README.md)).
 - **Cloud mirrors are replicas** of the online mailbox within the "Mail to keep offline" window (default 12 months, or All): Graph delta per folder for Microsoft, history + one copy per label for Gmail.
 - **Zero OpenSSL runtime dependency:** Pure-Rust TLS (`rustls` + `oo7` `native_crypto`).
-- **12 workspace crates (incl. `oo-ipc`), clippy 0 warnings (`-D warnings` on workspace & `oo-ui-wasm`), `cargo test --workspace` 113 passing** (plus 3 ignored tests that need real PST copies) and **45/45 headless Edge E2E tests passing** (with per-test page-reload isolation in `suite-main.js`).
+- **13 workspace crates (incl. `oo-ipc` & `oo-spell`), clippy 0 warnings (`-D warnings` on workspace & `oo-ui-wasm`), `cargo test --workspace` 117 passing** (plus 3 ignored tests that need real PST copies) and **46/46 headless Edge E2E tests passing** (with per-test page-reload isolation in `suite-main.js`).
 - **Strict isolation from original Avalonia `OpenOutlook`:** All Rust config files live under `~/.config/OpenOutlook/openoutlook-rust-*.json` (including `openoutlook-rust-ui-state.json`, which replaced all browser `localStorage` state) so original `settings.json`, `options.json`, `reminders-state.json`, `recent-recipients.json`, `folder-order.json`, and `junk-*.json` are never overwritten (read-only import buttons are provided).
 
 ---
@@ -50,7 +50,7 @@ The Docker build runs:
 >
 > **PST engine checks** (run after any engine change; details in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing)): `cargo test -p openpst-rs`, `cargo test -p pstlab --features gui --bin pstlab -- --include-ignored`, `OO_TEST_PST=<copy> cargo test -p openoutlook-desktop real_pst -- --ignored`, ScanPST on a file written by the change (`crates/pstlab/scripts/run_scanpst.ps1`).
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `65`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `66`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -69,13 +69,14 @@ The Docker build runs:
 | `crates/oo-mirror/` | Local PST + SQLite WAL (`<address>.pst` + `<address>.sync`) offline mirror, 12-month window, tombstones, optimistic mutations & outbox | `src/lib.rs` |
 | `crates/oo-html/` | HTML email sanitizer, CSP lock-down, `cid:` → `oo-img` rewrite, CSS beacon & 1×1 pixel filter, dark-mode stripper + `color-scheme: light only`, outgoing compose `data:`→`cid:` & HTML↔plain-text (`compose.rs`) | `src/lib.rs`, `src/image.rs`, `src/compose.rs` |
 | `crates/oo-junk/` | Exact 19 OpenOutlook Junk Cleaner / Inbox Cleaner rules, Safe/Blocked lists + tab mutators, From-line keywords, Outlook `.txt` import/export, read-only `.ost` junk list importer, cleaner log | `src/config.rs`, `src/rules.rs`, `src/lists.rs`, `src/lib.rs` |
+| `crates/oo-spell/` | Offline spell-checking engine, Unicode/UTF-16 tokenizer, Outlook proofing filters, atomic `0600` `openoutlook-rust-custom-dict.txt`, Windows `ISpellChecker` COM backend, pure-Rust Linux system dict backend | `src/lib.rs`, `src/tokenizer.rs`, `src/custom_dict.rs`, `src/backend_win.rs`, `src/backend_linux.rs` |
 | `apps/desktop/src-tauri/` | Modular Tauri v2 backend (`main.rs` + `commands/{accounts,calendar,compose,junk,mail,people,scheduler,settings,ui}.rs`, `sync_engine.rs`, `tray.rs`, `gpu_select.rs`, `remote_img.rs`, `sample_pst.rs`, `secret_probe.rs`), custom `oo-img` URI scheme, single-instance lock, system tray + Unity D-Bus dock badge, Linux multi-GPU binding, multi-window capabilities | `src/main.rs`, `src/commands/*.rs`, `src/tray.rs`, `src/gpu_select.rs`, `build.rs`, `capabilities/*.json` |
 | `apps/desktop/ui-wasm/` | Shared Leptos 0.7 (CSR) Rust-WASM UI crate (`oo_ui_wasm_bg.wasm`) powering **100% of all 4 windows**: Core 3-Pane Mail Shell (`mail_shell/*.rs`), Dialogs & Backstage (`main_dialogs/*.rs`), Compose, Calendar, People + Photo Upload, Popout Reader, and Reminders (`scripts/build-wasm-ui.{ps1,sh}`) | `src/{lib,tauri,reminders,reader,people,calendar,compose,compose_dom}.rs`, `src/mail_shell/*.rs`, `src/main_dialogs/*.rs` |
 | `apps/desktop/frontend/` | Thin static HTML/CSS Classic Outlook shell + compiled `wasm/` bundle (zero `localStorage`, **99.9% JS removed** — only 13 lines / 491 bytes of `wasm/boot-*.js` loaders remain) | `index.html`, `styles.css`, `compose.html`, `reader.html`, `reminders.html`, `wasm/boot-*.js`, `wasm/oo_ui_wasm*` |
 
 ---
 
-## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 65`)
+## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 66`)
 
 ### Foundation & Spike (`v0.1.0 – v0.1.1`, `Rev 1 – 3`)
 - Statically linked C `openpst` (replaced by `openpst-rs` in `v0.1.9`) + pure-Rust TLS + Tauri v2 multi-window desktop shell. The spike's platform findings now live in DESIGN_SPEC §10; `SPIKE_STATUS.md` was removed in `v0.1.16`.
@@ -512,9 +513,15 @@ The Docker build runs:
 - **Condensed mode (`120px`):** slim 6px scrollbar, hides empty leaf-folder chevrons (`20px` saved per row), tighter padding/indent (`--depth` CSS custom property, `11.5px` font), hides `+ PST` / store badge / total count while keeping bold unread counts, full tooltips, folder clicks, drag-and-drop, and right-click menus intact.
 - **Verification & Deployment:** Clippy 0 warnings (workspace + `oo-ui-wasm`), `cargo test --workspace` **113 passed / 0 failed / 3 ignored**, Layer 2 headless Edge E2E **45/45 PASS** (incl. new Folder Pane Normal / Condensed / Off test in `suite-main.js`), Windows release exe (`25,536,000` bytes; `oo_ui_wasm_bg.wasm` `2,206,709` bytes) deployed to `C:\my_programs\OpenOutlookRust\{openoutlook-desktop.exe,OpenOutlook.exe}`.
 
+**Offline Spell Checking, `F7` Spelling Dialog & Pre-Send Check (`v0.1.41`, `Rev 66`, 2026-12-12):**
+- Added pure-Rust `crates/oo-spell` and shared DTOs (`SpellTextSegment`, `SpellIssueKind`, `SpellIssue`, `SpellCheckResult`) in `crates/oo-ipc`.
+- **Platform backends:** Windows uses native `Win32::Globalization::ISpellChecker` via existing `windows 0.62` (zero bundled dictionary bloat, COM isolated in `spawn_blocking`); Linux reads system Hunspell/wordlists (`/usr/share/hunspell/*.dic`, `/usr/share/dict/words`) in pure Rust with zero C/FFI; plus deterministic `MemorySpellBackend` for cross-platform tests.
+- **Wired existing Editor Options:** `spell_check_as_you_type` live on `#f-subject`/`#editor`/`#plain-editor`, `check_spelling_before_sending` pre-send interception, `ignore_original_in_reply` (stops before `<hr>`/`<blockquote>` or `>` quote blocks), `spell_ignore_uppercase`, `spell_ignore_numbers`, `spell_ignore_internet_addresses`, `spell_flag_repeated_words`, and `spell_main_dictionary_only`, plus atomic `0600` `openoutlook-rust-custom-dict.txt`.
+- **Compose UI (`compose.html` + `compose.rs` + `compose_dom.rs`):** Added Proofing → **Spelling (`F7`)** ribbon button and draggable `#spelling-modal` (**Ignore Once**, **Ignore All**, **Add to Dictionary**, **Change / Delete**, **Change All**, **Send Anyway**, **Cancel**) mutating DOM text nodes in-place via UTF-16 offsets so bold/italics/links/inline images stay intact.
+- **Verification & Deployment:** Clippy 0 warnings (all 13 native crates + `oo-ui-wasm`), `cargo test --workspace` **117 passed / 0 failed / 3 ignored** (incl. 4 `oo-spell` tests + live Windows `ISpellChecker`), Layer 2 headless Edge E2E **46/46 PASS** (incl. `F7` + pre-send spell check test in `suite-compose.js`), Windows release exe (`25,722,368` bytes; `oo_ui_wasm_bg.wasm` `2,246,979` bytes) deployed to `C:\my_programs\OpenOutlookRust\{openoutlook-desktop.exe,OpenOutlook.exe}`.
+
 **Next steps:**
-1. Implement offline spell checking per [SPELLCHECK_PLAN.md](SPELLCHECK_PLAN.md) (`crates/oo-spell` with Windows `ISpellChecker` / Linux `spellbook`, `openoutlook-rust-custom-dict.txt`, live `spell_check_as_you_type`, `F7` Spelling modal, and pre-send `check_spelling_before_sending`).
-2. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).
+1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).
 3. Optional recorded-IPC contract replay against real Tauri commands (`TEST_GAP_ANALYSIS.md` step 3 remainder) and Compose link check.
 4. Junk rules suggested from the real Junk folder but not built yet: one domain sending under 3+ display names, a Subject keyword list, and more insurer / lender brands for Impersonation (checking the subject too).
 5. Optional: import messages over 25 MB into Hotmail by recreating them with Graph upload sessions (attachments up to 150 MB) instead of raw MIME import.
