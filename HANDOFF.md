@@ -1,7 +1,7 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
-**Last Updated:** 2026-12-12  
-**Current Version:** `v0.1.41 (Rev 66)`  
+**Last Updated:** 2026-12-13  
+**Current Version:** `v0.1.43 (Rev 68)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
 **JS-to-Rust Migration Log:** [rustmigration.md](rustmigration.md)  
@@ -19,7 +19,7 @@
 - **PST engine in pure Rust (since `v0.1.9`):** `crates/openpst-rs` ([README](crates/openpst-rs/README.md)), a byte-for-byte port of the original OpenOutlook C11 engine. The app links no C code. Since v0.1.16 the C engine and its FFI crates are no longer in this repo (it lives in the OpenOutlook project); the last commit with them is `2c9cea6` (v0.1.15). Test bench: `crates/pstlab` ([README](crates/pstlab/README.md)).
 - **Cloud mirrors are replicas** of the online mailbox within the "Mail to keep offline" window (default 12 months, or All): Graph delta per folder for Microsoft, history + one copy per label for Gmail.
 - **Zero OpenSSL runtime dependency:** Pure-Rust TLS (`rustls` + `oo7` `native_crypto`).
-- **13 workspace crates (incl. `oo-ipc` & `oo-spell`), clippy 0 warnings (`-D warnings` on workspace & `oo-ui-wasm`), `cargo test --workspace` 117 passing** (plus 3 ignored tests that need real PST copies) and **46/46 headless Edge E2E tests passing** (with per-test page-reload isolation in `suite-main.js`).
+- **13 workspace crates (incl. `oo-ipc` & `oo-spell`), clippy 0 warnings (`-D warnings` on workspace & `oo-ui-wasm`), `cargo test --workspace` 123 passing** (plus 3 ignored tests that need real PST copies) and **48/48 headless Edge E2E tests passing** (with per-test page-reload isolation in `suite-main.js`).
 - **Strict isolation from original Avalonia `OpenOutlook`:** All Rust config files live under `~/.config/OpenOutlook/openoutlook-rust-*.json` (including `openoutlook-rust-ui-state.json`, which replaced all browser `localStorage` state) so original `settings.json`, `options.json`, `reminders-state.json`, `recent-recipients.json`, `folder-order.json`, and `junk-*.json` are never overwritten (read-only import buttons are provided).
 
 ---
@@ -50,7 +50,7 @@ The Docker build runs:
 >
 > **PST engine checks** (run after any engine change; details in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing)): `cargo test -p openpst-rs`, `cargo test -p pstlab --features gui --bin pstlab -- --include-ignored`, `OO_TEST_PST=<copy> cargo test -p openoutlook-desktop real_pst -- --ignored`, ScanPST on a file written by the change (`crates/pstlab/scripts/run_scanpst.ps1`).
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `66`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `68`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -76,7 +76,7 @@ The Docker build runs:
 
 ---
 
-## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 66`)
+## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 68`)
 
 ### Foundation & Spike (`v0.1.0 – v0.1.1`, `Rev 1 – 3`)
 - Statically linked C `openpst` (replaced by `openpst-rs` in `v0.1.9`) + pure-Rust TLS + Tauri v2 multi-window desktop shell. The spike's platform findings now live in DESIGN_SPEC §10; `SPIKE_STATUS.md` was removed in `v0.1.16`.
@@ -520,6 +520,17 @@ The Docker build runs:
 - **Compose UI (`compose.html` + `compose.rs` + `compose_dom.rs`):** Added Proofing → **Spelling (`F7`)** ribbon button and draggable `#spelling-modal` (**Ignore Once**, **Ignore All**, **Add to Dictionary**, **Change / Delete**, **Change All**, **Send Anyway**, **Cancel**) mutating DOM text nodes in-place via UTF-16 offsets so bold/italics/links/inline images stay intact.
 - **Verification & Deployment:** Clippy 0 warnings (all 13 native crates + `oo-ui-wasm`), `cargo test --workspace` **117 passed / 0 failed / 3 ignored** (incl. 4 `oo-spell` tests + live Windows `ISpellChecker`), Layer 2 headless Edge E2E **46/46 PASS** (incl. `F7` + pre-send spell check test in `suite-compose.js`), Windows release exe (`25,722,368` bytes; `oo_ui_wasm_bg.wasm` `2,246,979` bytes) deployed to `C:\my_programs\OpenOutlookRust\{openoutlook-desktop.exe,OpenOutlook.exe}`.
 
+**Persistent Rotating Sync Log, Live Diagnostics Viewer & Auth-Expired Detection (`v0.1.42`, `Rev 67`, 2026-12-13):**
+- **Persistent 2 MiB rotating `openoutlook-rust.log` (`apps/desktop/src-tauri/src/app_log.rs`):** Writes single-line, secret-redacted (`Bearer`, JSON `access_token`/`refresh_token`/`client_secret`/`id_token`, query params) entries to `<state_dir>/openoutlook-rust.log` (rotating to `.log.1` at 2 MiB, `0600` on Unix) and streams live `"app-log"` events to open windows. Added shared `AppLogEntry` & `AppLogSnapshot` DTOs in `crates/oo-ipc` and `format_local_log_timestamp()` in `crates/oo-domain`.
+- **Full sync observability (`commands/scheduler.rs`, `commands/accounts.rs`, `commands/settings.rs`):** Startup Inbox refresh, 4s outbox push, 32s Inbox check (previously swallowing errors via `.unwrap_or_default()`), periodic full sync, manual Send/Receive (`sync_account`), OAuth sign-in, and store mount errors all log with elapsed timings and per-key `ErrorCooldown` deduplication (5-minute repeat cooldown + recovery logging). Added `get_app_log`, `clear_app_log`, and `open_app_log_folder` commands.
+- **Auth-expired vs. offline status & live Diagnostics UI:** `is_auth_expired_error` distinguishes OAuth `invalid_grant` / `401` / `AADSTS` expiry (`⚠ Sign-in expired (<email>) — click for log`, red styling) from network offline errors. Made the bottom-right `#status-sync` pill clickable to open Backstage → **Sync & Activity Log**, added a **Send/Receive → Sync Log** ribbon button, and added **Refresh**, **Copy Log**, **Open Log Folder**, and **Clear Log** controls plus startup disk-log hydration.
+- **Verification & Deployment:** Clippy 0 warnings (all 13 native crates + `oo-ui-wasm`), `cargo test --workspace` **122 passed / 0 failed / 3 ignored** (incl. 5 new `app_log` unit tests), Layer 2 headless Edge E2E **47/47 PASS** (incl. new Sync & Activity Log test in `suite-main.js`), Windows release exe (`25,789,952` bytes; `oo_ui_wasm_bg.wasm` `2,260,506` bytes) deployed to `C:\my_programs\OpenOutlookRust\{openoutlook-desktop.exe,OpenOutlook.exe}`.
+
+**Per-Account Sign-In Expired State & One-Click Sign In Again (`v0.1.43`, `Rev 68`, 2026-12-13):**
+- **Live runtime auth-expiry tracker (`AccountAuthTracker` in `app_log.rs`, `AccountAuthState` in `oo-ipc`):** Tracks per-account OAuth expiration/revocation with secret redaction across startup Inbox refresh, 4s outbox push, 32s Inbox check, periodic full sync, manual `sync_account`, OAuth sign-in, and account removal, emitting `"account-auth-changed"` on transitions and exposing `get_account_auth_states`.
+- **Account Information, Office Account & Account Settings UI:** Expired accounts now display a red **`⚠ Sign-in expired`** badge (with error tooltip), auto-expand the Connected Mailboxes drawer in **File → Account Information**, replace `Sync Now` on the expired card with a solid-red one-click **`Sign In Again`** button (pre-filled with that account's email hint to reconnect in place without removing the local mirror), show the expired badge in **File → Office Account** and **Account Settings → Email**, and switch Account Settings' `Repair…` toolbar button to **`Sign In Again`** when an expired account is selected.
+- **Verification & Deployment:** Clippy 0 warnings (all 13 native crates + `oo-ui-wasm`), `cargo test --workspace` **123 passed / 0 failed / 3 ignored** (incl. `account_auth_tracker_marks_redacts_and_clears`), Layer 2 headless Edge E2E **48/48 PASS** (incl. Expired Sign-In & Sign In Again E2E test in `suite-main.js`), Windows release exe (`25,809,920` bytes; `oo_ui_wasm_bg.wasm` `2,271,613` bytes) deployed to `C:\my_programs\OpenOutlookRust\{openoutlook-desktop.exe,OpenOutlook.exe}`.
+
 **Next steps:**
 1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).
 3. Optional recorded-IPC contract replay against real Tauri commands (`TEST_GAP_ANALYSIS.md` step 3 remainder) and Compose link check.
@@ -533,7 +544,7 @@ The Docker build runs:
 
 1. **Phase F — Power-User Polish & Installers** *(Next recommended phase!)*
    - Configurable keyboard shortcuts (`openoutlook-rust-shortcuts.json`).
-   - Persistent 2 MB rotating `openoutlook-rust.log` + **View Log** window.
+   - ~~Persistent 2 MB rotating `openoutlook-rust.log` + **View Log** viewer~~ *(Completed in `v0.1.42 / Rev 67`)*.
    - Responsive ribbon collapse and Windows 11 MSI/NSIS installer packaging.
 
 ---

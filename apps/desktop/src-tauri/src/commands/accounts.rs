@@ -6,6 +6,11 @@ pub fn list_accounts(state: State<'_, AppState>) -> Vec<AccountConfig> {
 }
 
 #[tauri::command]
+pub fn get_account_auth_states(state: State<'_, AppState>) -> Vec<AccountAuthState> {
+    lock_recover(&state.auth_tracker).snapshot()
+}
+
+#[tauri::command]
 pub fn get_oauth_config_status(state: State<'_, AppState>) -> OAuthConfigStatus {
     lock_recover(&state.oauth_config).to_status(&state.config_files.oauth_rust)
 }
@@ -87,7 +92,15 @@ pub async fn start_oauth_signin(
             .map_err(|e| e.to_string())?;
     }
 
+    clear_account_auth_expired(&app, &state, &account.id);
     let _ = app.emit("accounts-updated", &account.id);
+    log_app_event(
+        &app,
+        &state,
+        "ok",
+        "auth",
+        format!("Signed in to {} ({:?}).", account.email, account.provider),
+    );
     Ok(account)
 }
 
@@ -139,6 +152,13 @@ pub fn mount_all_stores(
                 eprintln!(
                     "[openoutlook] failed to mount account mirror '{}': {err}",
                     account.email
+                );
+                log_app_event(
+                    &app,
+                    &state,
+                    "err",
+                    "store",
+                    format!("Failed to mount account mirror '{}': {err}", account.email),
                 );
             }
         }
@@ -388,6 +408,7 @@ pub async fn remove_account(
     }
 
     let _ = state.token_mgr.delete_tokens(&account_id).await;
+    clear_account_auth_expired(&app, &state, &account_id);
 
     {
         let mut settings = lock_recover(&state.settings);
@@ -431,6 +452,7 @@ pub async fn sync_account(
         store_id: sid.clone(),
     };
 
+    let started = std::time::Instant::now();
     let sync_res = match account.provider {
         AccountProvider::Microsoft => {
             sync_engine::sync_microsoft_account(&account, &host, &token_mgr, &provider_cfg).await
@@ -441,7 +463,47 @@ pub async fn sync_account(
         AccountProvider::LocalPst => Err("Local PST accounts do not sync remotely".into()),
     };
 
-    let output = sync_res?;
+    let elapsed_ms = started.elapsed().as_millis();
+    let output = match sync_res {
+        Ok(out) => {
+            clear_account_auth_expired(&app, &state, &account.id);
+            let detail = if out.summary.detail.is_empty() {
+                format!("Synced {}.", account.email)
+            } else {
+                out.summary.detail.clone()
+            };
+            log_app_event(
+                &app,
+                &state,
+                "ok",
+                "sync",
+                format!("{detail} ({elapsed_ms}ms)"),
+            );
+            out
+        }
+        Err(err) => {
+            let is_auth = app_log::is_auth_expired_error(&err);
+            if is_auth {
+                mark_account_auth_expired(&app, &state, &account.id, &err);
+            }
+            let hint = if is_auth {
+                " — sign-in expired; re-sign in via File → Account Information"
+            } else {
+                ""
+            };
+            log_app_event(
+                &app,
+                &state,
+                "err",
+                "sync",
+                format!(
+                    "Manual sync failed for {} ({elapsed_ms}ms): {err}{hint}",
+                    account.email
+                ),
+            );
+            return Err(err);
+        }
+    };
     if !output.calendar_events.is_empty() {
         let mut cal = lock_recover(&state.calendar_events);
         cal.retain(|e| e.account_id != account.id);

@@ -226,7 +226,15 @@ pub fn init(
                             } else {
                                 "Microsoft Exchange / Outlook.com"
                             };
-                            opt.set_text_content(Some(&format!("{}  ({kind})", acct.email)));
+                            let suffix = if snap.auth_expired.contains_key(&acct.id) {
+                                " — ⚠ Sign-in expired"
+                            } else {
+                                ""
+                            };
+                            opt.set_text_content(Some(&format!(
+                                "{}  ({kind}{suffix})",
+                                acct.email
+                            )));
                             let _ = sel.append_child(&opt);
                         }
                     }
@@ -260,7 +268,7 @@ pub fn init(
                     "Mounted stores: {acct_count} cloud mailbox(es) and {pst_count} local PST archive(s). Manage data files or open read-only PST/OST files."
                 ),
             );
-            if snap.connected_accounts.is_empty() {
+            if snap.connected_accounts.is_empty() || !snap.auth_expired.is_empty() {
                 set_hidden("bs-manage-accounts-drawer", false);
             }
         })
@@ -427,6 +435,14 @@ pub fn init(
                                     acct.display_name.as_str()
                                 };
                                 nm.set_text_content(Some(name_txt));
+                                if let Some(reason) = snap.auth_expired.get(&acct.id) {
+                                    if let Ok(badge) = d.create_element("span") {
+                                        badge.set_class_name("auth-expired-badge");
+                                        let _ = badge.set_attribute("title", reason);
+                                        badge.set_text_content(Some("⚠ Sign-in expired"));
+                                        let _ = nm.append_child(&badge);
+                                    }
+                                }
                                 let _ = info.append_child(&nm);
                             }
                             if let Ok(em) = d.create_element("div") {
@@ -551,7 +567,26 @@ pub fn init(
                 .and_then(|sid| accts.iter().position(|a| a.id == sid));
             let has_sel = idx.is_some();
             let is_default = has_sel && sel.as_deref() == def.as_deref();
+            let snap = get_shell_snapshot();
+            let sel_expired = sel
+                .as_deref()
+                .map(|id| snap.auth_expired.contains_key(id))
+                .unwrap_or(false);
             set_disabled("as-email-repair", !has_sel);
+            if let Some(btn) = get_el::<Element>("as-email-repair") {
+                if let Ok(Some(span)) = btn.query_selector("span") {
+                    span.set_text_content(Some(if sel_expired {
+                        "Sign In Again"
+                    } else {
+                        "Repair…"
+                    }));
+                }
+                let _ = if sel_expired {
+                    btn.class_list().add_1("btn-danger-solid")
+                } else {
+                    btn.class_list().remove_1("btn-danger-solid")
+                };
+            }
             set_disabled("as-email-change", !has_sel);
             set_disabled("as-email-default", !has_sel || is_default);
             set_disabled("as-email-remove", !has_sel);
@@ -635,6 +670,7 @@ pub fn init(
             }
             let cur_sel = as_selected_account_id.borrow().clone();
             let def_id = as_default_account_id.borrow().clone();
+            let auth_expired = get_shell_snapshot().auth_expired;
 
             for acct in accts {
                 let Ok(tr) = d.create_element("tr") else {
@@ -660,6 +696,14 @@ pub fn init(
                                 let _ = nm.set_attribute("style", "font-weight:600;");
                             }
                             let _ = wrap.append_child(&nm);
+                        }
+                        if let Some(reason) = auth_expired.get(&acct.id) {
+                            if let Ok(badge) = d.create_element("span") {
+                                badge.set_class_name("auth-expired-badge");
+                                let _ = badge.set_attribute("title", reason);
+                                badge.set_text_content(Some("⚠ Sign-in expired"));
+                                let _ = wrap.append_child(&badge);
+                            }
                         }
                         let _ = td_name.append_child(&wrap);
                     }
@@ -1533,13 +1577,18 @@ pub fn init(
                 return;
             };
             cl();
-            set_input_val("signin-email-hint", &a.email);
             let prov = if a.provider.is_empty() {
                 "microsoft".to_string()
             } else {
                 a.provider.to_ascii_lowercase()
             };
-            let _ = tauri::oo_call("startOAuthSignIn", &[wasm_bindgen::JsValue::from_str(&prov)]);
+            let _ = tauri::oo_call(
+                "startOAuthSignIn",
+                &[
+                    wasm_bindgen::JsValue::from_str(&prov),
+                    wasm_bindgen::JsValue::from_str(&a.email),
+                ],
+            );
         });
     }
     {

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod app_log;
 mod gpu_select;
 mod remote_img;
 mod sample_pst;
@@ -61,9 +62,9 @@ use openpst_rs::{
 };
 use serde::{Deserialize, Serialize};
 use oo_ipc::{
-    ActionResult, ComposeAttachmentDto, CreateFolderResult, DataFileRow, DraftComposeData, EnvInfo,
-    JunkListsSummary, OAuthConfigStatus, SaveDraftResult, StoreSummary, SyncSummary,
-    TransferResultDto,
+    AccountAuthState, ActionResult, AppLogSnapshot, ComposeAttachmentDto, CreateFolderResult,
+    DataFileRow, DraftComposeData, EnvInfo, JunkListsSummary, OAuthConfigStatus, SaveDraftResult,
+    StoreSummary, SyncSummary, TransferResultDto,
 };
 use sync_engine::{OutgoingComposeFile, OutgoingComposePayload, StoredOAuthConfig};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
@@ -109,6 +110,7 @@ struct RustConfigFiles {
     junk_cleaner: PathBuf,
     inbox_spam_check: PathBuf,
     junk_cleaner_log: PathBuf,
+    app_log: PathBuf,
     recent_recipients: PathBuf,
     folder_order: PathBuf,
     reminders_state: PathBuf,
@@ -134,6 +136,7 @@ impl RustConfigFiles {
             junk_cleaner_log: paths
                 .state_dir
                 .join("openoutlook-rust-junk-cleaner.log"),
+            app_log: paths.state_dir.join("openoutlook-rust.log"),
             recent_recipients: paths
                 .config_dir
                 .join("openoutlook-rust-recent-recipients.json"),
@@ -622,6 +625,8 @@ struct AppState {
     rendered_cache: Mutex<RenderedMessageCache>,
     render_epoch: AtomicU64,
     config_files: RustConfigFiles,
+    app_log: Arc<app_log::AppLogger>,
+    auth_tracker: Mutex<app_log::AccountAuthTracker>,
     settings: Mutex<AppSettings>,
     oauth_config: Mutex<StoredOAuthConfig>,
     token_mgr: Arc<TokenManager>,
@@ -679,6 +684,7 @@ impl AppState {
             RemindersStateStore::load_or_default(&config_files.reminders_state);
         let ui_state = UiState::load_or_default(&config_files.ui_state);
         let custom_dict = oo_spell::CustomDictionary::load_or_default(&config_files.custom_dict);
+        let app_log = Arc::new(app_log::AppLogger::new(config_files.app_log.clone()));
 
         let secret_store = Arc::new(OsSecretStore::new("OpenOutlookRust"));
         let oauth_client = OAuthClient::new().expect("OAuthClient init");
@@ -691,6 +697,8 @@ impl AppState {
             rendered_cache: Mutex::new(RenderedMessageCache::default()),
             render_epoch: AtomicU64::new(1),
             config_files,
+            app_log,
+            auth_tracker: Mutex::new(app_log::AccountAuthTracker::default()),
             settings: Mutex::new(settings),
             oauth_config: Mutex::new(oauth_config),
             token_mgr,
@@ -794,6 +802,39 @@ fn record_new_inbox_mail(app: &AppHandle, state: &AppState, store_id: &str, unre
         lock_recover(&state.tray_indicator).record_new_mail(store_id, unread_nids);
     }
     reconcile_tray_indicator(app, state);
+}
+
+/// Appends a secret-redacted record to `openoutlook-rust.log` and streams it live to the UI.
+pub(crate) fn log_app_event(
+    app: &AppHandle,
+    state: &AppState,
+    level: &str,
+    source: &str,
+    message: impl AsRef<str>,
+) {
+    let entry = state.app_log.append(level, source, message.as_ref());
+    let _ = app.emit("app-log", &entry);
+}
+
+/// Marks an account's OAuth session as expired/revoked and notifies open windows to refresh UI.
+pub(crate) fn mark_account_auth_expired(
+    app: &AppHandle,
+    state: &AppState,
+    account_id: &str,
+    reason: &str,
+) {
+    let changed = lock_recover(&state.auth_tracker).mark_expired(account_id, reason);
+    if changed {
+        let _ = app.emit("account-auth-changed", account_id);
+    }
+}
+
+/// Clears any expired OAuth state for an account and notifies open windows if it changed.
+pub(crate) fn clear_account_auth_expired(app: &AppHandle, state: &AppState, account_id: &str) {
+    let changed = lock_recover(&state.auth_tracker).clear(account_id);
+    if changed {
+        let _ = app.emit("account-auth-changed", account_id);
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -1336,8 +1377,12 @@ fn main() {
             commands::settings::get_gpu_info,
             commands::settings::exit_app,
             commands::settings::probe_secret_store,
+            commands::settings::get_app_log,
+            commands::settings::clear_app_log,
+            commands::settings::open_app_log_folder,
             // Accounts, Stores & PST Data Files
             commands::accounts::list_accounts,
+            commands::accounts::get_account_auth_states,
             commands::accounts::get_oauth_config_status,
             commands::accounts::save_oauth_config,
             commands::accounts::start_oauth_signin,

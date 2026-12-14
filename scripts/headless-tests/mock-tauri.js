@@ -15,6 +15,10 @@
   window.__OO_TEST_ERRORS = testErrors;
   window.__OO_MOCK_PROMPT = (val) => promptQueue.push(val);
   window.__OO_MOCK_CONFIRM = (val) => confirmQueue.push(Boolean(val));
+  window.__OO_SET_AUTH_EXPIRED = (accountId, reason) => {
+    if (reason) state.authExpired[accountId] = String(reason);
+    else delete state.authExpired[accountId];
+  };
 
   window.addEventListener("error", (e) => {
     testErrors.push(`window.error: ${e.message || e.error}`);
@@ -112,6 +116,22 @@
       calendar_view: "week",
       people_view: "people",
     },
+    appLogPath: "C:\\Users\\Dummy\\AppData\\Local\\OpenOutlook\\openoutlook-rust.log",
+    authExpired: {},
+    appLogEntries: [
+      {
+        ts: "2026-12-13 21:40:00",
+        level: "info",
+        source: "startup",
+        message: "Startup Inbox refresh started (2 account(s)).",
+      },
+      {
+        ts: "2026-12-13 21:40:01",
+        level: "err",
+        source: "startup",
+        message: "Startup Inbox refresh failed for alice.work@gmail.com (112ms): Token refresh failed (HTTP 400): invalid_grant — sign-in expired; re-sign in via File → Account Information",
+      },
+    ],
     accounts: [
       {
         id: "acct-ms-1",
@@ -596,12 +616,12 @@
         // Exactly what the Windows backend sends (commands/settings.rs): the
         // revision is a string and the Linux-only fields are null.
         return {
-          app_version: "0.1.41",
-          build_revision: "66",
-          build_timestamp: "2026-12-12 13:00 UTC",
+          app_version: "0.1.43",
+          build_revision: "68",
+          build_timestamp: "2026-12-13 23:10 UTC",
           os: "windows",
           arch: "x86_64",
-          openpst_version: "0.1.41",
+          openpst_version: "0.1.43",
           image_scheme_origin: "http://oo-img.localhost",
           xdg_session_type: null,
           wayland_display: null,
@@ -639,6 +659,12 @@
         return { ...state.oauthConfig };
       case "list_accounts":
         return JSON.parse(JSON.stringify(state.accounts));
+      case "get_account_auth_states":
+        return Object.entries(state.authExpired).map(([account_id, error]) => ({
+          account_id,
+          auth_expired: true,
+          error,
+        }));
       case "set_default_account":
         state.settings.default_account_id = args.accountId;
         return `Default account set to ${args.accountId}`;
@@ -744,6 +770,18 @@
         };
       case "probe_secret_store":
         return { ok: true, backend: "Windows Credential Manager", detail: "Ready" };
+      case "get_app_log": {
+        const lim = Number(args.limit) || 300;
+        return {
+          path: state.appLogPath,
+          entries: state.appLogEntries.slice(-lim),
+        };
+      }
+      case "clear_app_log":
+        state.appLogEntries = [];
+        return null;
+      case "open_app_log_folder":
+        return "Opened log folder C:\\Users\\Dummy\\AppData\\Local\\OpenOutlook";
       case "create_new_pst": {
         const idx = state.nextPstIdx++;
         const dest = args.destPath || `C:\\DummyArchives\\NewArchive_${idx}.pst`;
@@ -1346,6 +1384,21 @@
       case "start_oauth_signin": {
         const provider = args.provider === "google" ? "google" : "microsoft";
         const email = args.emailHint || (provider === "google" ? "new.user@gmail.com" : "new.user@outlook.com");
+        const existing = state.accounts.find((a) => a.email.toLowerCase() === email.toLowerCase() && a.provider === provider);
+        if (existing) {
+          delete state.authExpired[existing.id];
+          return {
+            id: existing.id,
+            display_name: existing.display_name || email,
+            email: existing.email,
+            provider: existing.provider,
+            pst_path: null,
+            read_only: false,
+            enabled: true,
+            sync_months: existing.sync_months || 12,
+            auto_check_minutes: 3,
+          };
+        }
         const id = `acct-${provider === "google" ? "gg" : "ms"}-${state.nextPstIdx++ + 10}`;
         const acct = { id, provider, email, display_name: email, sync_months: 12 };
         state.accounts.push(acct);

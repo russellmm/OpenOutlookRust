@@ -33,11 +33,12 @@ use crate::mail_shell::reader::{
     update_reading_body_mode,
 };
 use crate::mail_shell::state::{
-    apply_folder_pane_mode, apply_reader_zoom, apply_theme, close_backstage, close_popup_menu,
-    find_folder_in_store, flatten_folders, init_resizable_panes, log, open_backstage,
-    open_popup_menu, persist_ui_state, set_status, switch_backstage_section, switch_main_view,
-    switch_ribbon_tab, update_reminders_badge, update_store_metadata, EnvInfo, MenuItem,
-    MountedStore, ShellCtx, UiStateDto,
+    append_app_log_entry, apply_folder_pane_mode, apply_reader_zoom, apply_theme, close_backstage,
+    close_popup_menu, find_folder_in_store, flatten_folders, init_resizable_panes, log,
+    open_backstage, open_popup_menu, persist_ui_state, refresh_app_log, refresh_app_log_async,
+    set_status, set_sync_status, switch_backstage_section, switch_main_view, switch_ribbon_tab,
+    update_reminders_badge, update_store_metadata, EnvInfo, MenuItem, MountedStore, ShellCtx,
+    UiStateDto,
 };
 use crate::mail_shell::tree::{
     mark_folder_all_read, maybe_run_auto_spam_check, prompt_create_folder, prompt_rename_folder,
@@ -1015,6 +1016,14 @@ pub fn wire_all_events(ctx: &ShellCtx) {
         let c = Rc::clone(ctx);
         on_click("rib-open-diag", move || open_backstage(&c, "diagnostics"));
     }
+    {
+        let c = Rc::clone(ctx);
+        on_click("rib-sr-log", move || open_backstage(&c, "diagnostics"));
+    }
+    {
+        let c = Rc::clone(ctx);
+        on_click("status-sync", move || open_backstage(&c, "diagnostics"));
+    }
     on_click("rib-secret-probe", run_secret_probe);
 
     // ==================== MESSAGE LIST CONTROLS & SPAM INFOBAR ====================
@@ -1768,10 +1777,57 @@ pub fn wire_all_events(ctx: &ShellCtx) {
         });
     }
     on_click("bs-btn-secret-probe", run_secret_probe);
+    on_click("bs-btn-refresh-log", refresh_app_log);
+    on_click("bs-btn-copy-log", || {
+        let text = get_el::<Element>("diag-log")
+            .and_then(|el| el.text_content())
+            .unwrap_or_default();
+        if text.trim().is_empty() {
+            set_status("Sync & Activity Log is empty.");
+            return;
+        }
+        let lines = get_el::<Element>("diag-log")
+            .map(|el| {
+                let mut buf = Vec::new();
+                let children = el.children();
+                for i in 0..children.length() {
+                    if let Some(ch) = children.item(i) {
+                        if let Some(t) = ch.text_content() {
+                            buf.push(t);
+                        }
+                    }
+                }
+                buf.join("\n")
+            })
+            .filter(|s| !s.is_empty())
+            .unwrap_or(text);
+        spawn_local(async move {
+            if tauri::copy_text_to_clipboard(&lines).await.is_ok() {
+                set_status("Copied Sync & Activity Log to clipboard.");
+            } else {
+                set_status("Could not copy log to clipboard.");
+            }
+        });
+    });
+    on_click("bs-btn-open-log-folder", || {
+        spawn_local(async move {
+            match tauri::invoke_no_args::<String>("open_app_log_folder").await {
+                Ok(msg) => set_status(&msg),
+                Err(e) => set_status(&format!("Open log folder failed: {e}")),
+            }
+        });
+    });
     on_click("bs-btn-clear-log", || {
         if let Some(el) = get_el::<Element>("diag-log") {
             el.set_inner_html("");
         }
+        spawn_local(async move {
+            if let Err(e) = tauri::invoke_unit_no_args("clear_app_log").await {
+                set_status(&format!("Clear log failed: {e}"));
+            } else {
+                set_status("Cleared Sync & Activity Log.");
+            }
+        });
     });
 
     // ==================== KEYBOARD SHORTCUTS ====================
@@ -2482,12 +2538,30 @@ async fn setup_listeners(ctx: &ShellCtx) {
                 .to_locale_time_string("en-US")
                 .as_string()
                 .unwrap_or_default();
-            set_text("status-sync", &format!("{txt} · {now_time}"));
+            set_sync_status(&format!("{txt} · {now_time}"));
         } else {
-            set_text("status-sync", &txt);
+            set_sync_status(&txt);
         }
     })
     .await;
+
+    let _ = tauri::listen_forever("app-log", |ev| {
+        if let Some(entry) = tauri::decode_event_payload::<oo_ipc::AppLogEntry>(&ev) {
+            append_app_log_entry(&entry);
+        }
+    })
+    .await;
+
+    {
+        let c = Rc::clone(ctx);
+        let _ = tauri::listen_forever("account-auth-changed", move |_| {
+            let cc = Rc::clone(&c);
+            spawn_local(async move {
+                refresh_accounts_view_async(&cc).await;
+            });
+        })
+        .await;
+    }
 
     {
         let c = Rc::clone(ctx);
@@ -2686,6 +2760,7 @@ pub fn boot_app(ctx: &ShellCtx) {
         }
 
         setup_listeners(&c).await;
+        refresh_app_log_async().await;
         refresh_accounts_view_async(&c).await;
 
         if let Ok(rems) = tauri::invoke_no_args::<Vec<Value>>("get_reminders").await {

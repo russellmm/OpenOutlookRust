@@ -1826,6 +1826,17 @@ body.resizing-panes iframe {
   border-color: var(--danger);
 }
 
+.btn-danger-solid {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.btn-danger-solid:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+
 .btn-small {
   height: 23px;
   padding: 0 8px;
@@ -2350,6 +2361,31 @@ body.resizing-panes iframe {
   gap: 6px;
 }
 
+.account-card-expired {
+  border-color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.auth-expired-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #ffffff;
+  background: var(--danger);
+  vertical-align: middle;
+}
+
+.account-expired-hint {
+  font-size: 11.5px;
+  color: var(--danger);
+  margin-top: 2px;
+}
+
 .pill-badge {
   display: inline-flex;
   align-items: center;
@@ -2367,7 +2403,7 @@ body.resizing-panes iframe {
 }
 
 .diag-log-box {
-  height: 220px;
+  height: 320px;
   overflow-y: auto;
   padding: 8px 10px;
   border: 1px solid var(--border);
@@ -2376,8 +2412,11 @@ body.resizing-panes iframe {
   font-family: var(--font-mono);
   font-size: 11.5px;
   line-height: 1.45;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
+.log-line.info { color: var(--text-secondary); }
 .log-line.ok { color: var(--ok); }
 .log-line.warn { color: var(--warn); }
 .log-line.err { color: var(--danger); }
@@ -2412,11 +2451,36 @@ body.resizing-panes iframe {
   flex-shrink: 0;
 }
 
-.status-sync-ok {
-  color: var(--ok);
+.status-sync-btn {
+  border: none;
+  background: transparent;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-family: inherit;
+  font-size: inherit;
+  cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+.status-sync-btn:hover {
+  background: var(--bg-hover);
+  text-decoration: underline;
+}
+
+.status-sync-ok {
+  color: var(--ok);
+}
+
+.status-sync-warn {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.status-sync-err {
+  color: var(--danger);
+  font-weight: 600;
 }
 
 .zoom-control {

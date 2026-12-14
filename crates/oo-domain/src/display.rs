@@ -246,6 +246,20 @@ pub fn format_reminder_due_in_now(event_start_unix: i64) -> (String, bool) {
     format_reminder_due_in(event_start_unix, now)
 }
 
+/// Formats the current local wall-clock time as `"YYYY-MM-DD HH:MM:SS"` for persistent log lines.
+pub fn format_local_log_timestamp() -> String {
+    let now = chrono::Local::now();
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+        now.year(),
+        now.month(),
+        now.day(),
+        now.hour(),
+        now.minute(),
+        now.second()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

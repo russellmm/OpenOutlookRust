@@ -331,6 +331,8 @@ pub struct ShellSnapshot {
     #[serde(default)]
     pub connected_accounts: Vec<AccountSummaryDto>,
     #[serde(default)]
+    pub auth_expired: std::collections::HashMap<String, String>,
+    #[serde(default)]
     pub mounted_stores: Vec<MountedStoreDto>,
     #[serde(default)]
     pub ui_theme: String,

@@ -23,9 +23,9 @@ pub use contacts_view::{
 };
 pub use display::{
     avatar_color, avatar_initials, format_bytes, format_bytes_exact, format_from_display,
-    format_reader_date, format_reader_date_local, format_reminder_due_in,
-    format_reminder_due_in_now, format_reminder_range, format_reminder_range_local,
-    format_short_time, parse_iso_datetime,
+    format_local_log_timestamp, format_reader_date, format_reader_date_local,
+    format_reminder_due_in, format_reminder_due_in_now, format_reminder_range,
+    format_reminder_range_local, format_short_time, parse_iso_datetime,
 };
 pub use folder_order::FolderOrderStore;
 pub use models::{

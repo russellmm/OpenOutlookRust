@@ -227,6 +227,10 @@
                   <svg class="ic ic-lg ic-green" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
                   <span>Update<br>Folder</span>
                 </button>
+                <button id="rib-sr-log" class="rib-lg" title="View Sync &amp; Activity Log (openoutlook-rust.log)">
+                  <svg class="ic ic-lg ic-blue" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+                  <span>Sync<br>Log</span>
+                </button>
               </div>
               <div class="ribbon-group-label">Send &amp; Receive</div>
             </div>
@@ -682,7 +686,7 @@
     <div class="status-right">
       <button id="status-reminders-btn" class="status-rem-pill hidden" title="Open Calendar Reminders">🔔 0 Reminders</button>
       <span id="status-items">Items: 0</span>
-      <span id="status-sync" class="status-sync-ok">✓ Ready</span>
+      <button id="status-sync" class="status-sync-btn status-sync-ok" type="button" title="Click to view Sync &amp; Activity Log">✓ Ready</button>
       <div class="zoom-control" title="Reading pane zoom">
         <button id="btn-zoom-out" class="zoom-step-btn" type="button" title="Zoom out (−10%)" aria-label="Zoom out">−</button>
         <input id="reader-zoom" type="range" min="50" max="200" step="5" value="100" aria-label="Zoom slider">
@@ -1057,11 +1061,19 @@
           </div>
           <div class="bs-row" style="margin-top:8px;">
             <button id="bs-btn-secret-probe" class="btn">Probe OS Credential Store</button>
-            <button id="bs-btn-clear-log" class="btn">Clear Log</button>
           </div>
         </div>
         <div class="bs-card">
-          <h3>Activity Log</h3>
+          <div class="bs-row" style="justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <h3 style="margin:0;">Sync &amp; Activity Log</h3>
+            <div class="bs-row" style="gap:6px;">
+              <button id="bs-btn-refresh-log" class="btn btn-small" type="button">Refresh</button>
+              <button id="bs-btn-copy-log" class="btn btn-small" type="button">Copy Log</button>
+              <button id="bs-btn-open-log-folder" class="btn btn-small" type="button">Open Log Folder</button>
+              <button id="bs-btn-clear-log" class="btn btn-small" type="button">Clear Log</button>
+            </div>
+          </div>
+          <div id="diag-log-path" class="bs-muted" style="font-size:11.5px;margin-bottom:6px;word-break:break-all;"></div>
           <div id="diag-log" class="diag-log-box"></div>
         </div>
       </section>

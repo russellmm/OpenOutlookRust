@@ -31,9 +31,20 @@ pub fn spawn_startup_inbox_refresh(app: AppHandle) {
         }
 
         let _ = app.emit("sync-status", "⟳ Checking for new mail…");
+        log_app_event(
+            &app,
+            &state,
+            "info",
+            "startup",
+            format!(
+                "Startup Inbox refresh started ({} account(s)).",
+                cloud_accounts.len()
+            ),
+        );
 
         let mut ok_count: usize = 0;
         let mut err_count: usize = 0;
+        let mut auth_expired_emails: Vec<String> = Vec::new();
         let mut any_imported = false;
 
         for account in cloud_accounts {
@@ -51,11 +62,14 @@ pub fn spawn_startup_inbox_refresh(app: AppHandle) {
                 stores: &state.stores,
                 store_id: sid.clone(),
             };
+            let started = std::time::Instant::now();
             match sync_engine::refresh_inbox_remote(&account, &host, &token_mgr, &provider_cfg)
                 .await
             {
                 Ok(refresh_out) => {
+                    let ms = started.elapsed().as_millis();
                     ok_count += 1;
+                    clear_account_auth_expired(&app, &state, &account.id);
                     if !refresh_out.new_unread_nids.is_empty() {
                         record_new_inbox_mail(
                             &app,
@@ -66,13 +80,55 @@ pub fn spawn_startup_inbox_refresh(app: AppHandle) {
                     }
                     if refresh_out.imported > 0 {
                         any_imported = true;
+                        log_app_event(
+                            &app,
+                            &state,
+                            "ok",
+                            "startup",
+                            format!(
+                                "Startup Inbox refresh for {}: +{} new ({ms}ms).",
+                                account.email, refresh_out.imported
+                            ),
+                        );
+                    } else {
+                        log_app_event(
+                            &app,
+                            &state,
+                            "info",
+                            "startup",
+                            format!(
+                                "Startup Inbox refresh for {}: up to date ({ms}ms).",
+                                account.email
+                            ),
+                        );
                     }
                 }
                 Err(err) => {
+                    let ms = started.elapsed().as_millis();
                     err_count += 1;
+                    let is_auth = app_log::is_auth_expired_error(&err);
+                    if is_auth {
+                        mark_account_auth_expired(&app, &state, &account.id, &err);
+                        auth_expired_emails.push(account.email.clone());
+                    }
+                    let hint = if is_auth {
+                        " — sign-in expired; re-sign in via File → Account Information"
+                    } else {
+                        ""
+                    };
                     eprintln!(
                         "[openoutlook] startup inbox refresh for {} skipped/failed: {err}",
                         account.email
+                    );
+                    log_app_event(
+                        &app,
+                        &state,
+                        "err",
+                        "startup",
+                        format!(
+                            "Startup Inbox refresh failed for {} ({ms}ms): {err}{hint}",
+                            account.email
+                        ),
                     );
                 }
             }
@@ -81,13 +137,8 @@ pub fn spawn_startup_inbox_refresh(app: AppHandle) {
         if any_imported {
             let _ = app.emit("store-updated", 0u32);
         }
-        let status_msg = if err_count > 0 && ok_count == 0 {
-            "⚠ Offline — unable to reach mail server"
-        } else if err_count > 0 {
-            "⚠ Synced with errors (some accounts offline)"
-        } else {
-            "✓ Up to date"
-        };
+        let status_msg =
+            app_log::summarize_sync_status(ok_count, err_count, &auth_expired_emails);
         let _ = app.emit("sync-status", status_msg);
     });
 }
@@ -128,6 +179,8 @@ pub fn spawn_background_sync_scheduler(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut ticks: u64 = 0;
         let mut ticks_since_full_sync: u64 = 0;
+        let mut err_cooldown = app_log::ErrorCooldown::new(Duration::from_secs(300));
+        let mut last_sync_had_error = false;
         loop {
             tokio::time::sleep(Duration::from_secs(4)).await;
             ticks = ticks.saturating_add(1);
@@ -162,6 +215,10 @@ pub fn spawn_background_sync_scheduler(app: AppHandle) {
 
             let mut full_sync_ok: usize = 0;
             let mut full_sync_err: usize = 0;
+            let mut full_auth_expired: Vec<String> = Vec::new();
+            let mut fast_ok: usize = 0;
+            let mut fast_err: usize = 0;
+            let mut fast_auth_expired: Vec<String> = Vec::new();
 
             for account in accounts {
                 let sid = account_store_id(&account.id);
@@ -189,7 +246,8 @@ pub fn spawn_background_sync_scheduler(app: AppHandle) {
                             .unwrap_or_default()
                     };
                     if !pending.is_empty() {
-                        if let Ok(outcomes) = sync_engine::push_pending_ops_detached(
+                        let outbox_key = format!("outbox:{}", account.id);
+                        match sync_engine::push_pending_ops_detached(
                             &account,
                             &pending,
                             &token_mgr,
@@ -197,58 +255,176 @@ pub fn spawn_background_sync_scheduler(app: AppHandle) {
                         )
                         .await
                         {
-                            let mut reg = lock_recover(&state.stores);
-                            if let Some(entry) = reg.mounted.get_mut(&sid) {
-                                if let OpenStore::AccountMirror { mirror, .. } = &mut entry.store {
-                                    for (op_id, old_remote_id, r) in outcomes {
-                                        match r {
-                                            Ok(new_remote_id) => {
-                                                if let (Some(old_id), Some(new_id)) =
-                                                    (old_remote_id.as_deref(), new_remote_id.as_deref())
-                                                {
-                                                    if old_id != new_id {
-                                                        let _ = mirror
-                                                            .sync_db()
-                                                            .update_message_remote_id(old_id, new_id);
+                            Ok(outcomes) => {
+                                clear_account_auth_expired(&app, &state, &account.id);
+                                let mut done_count = 0usize;
+                                let mut first_op_err: Option<String> = None;
+                                let mut reg = lock_recover(&state.stores);
+                                if let Some(entry) = reg.mounted.get_mut(&sid) {
+                                    if let OpenStore::AccountMirror { mirror, .. } = &mut entry.store {
+                                        for (op_id, old_remote_id, r) in outcomes {
+                                            match r {
+                                                Ok(new_remote_id) => {
+                                                    if let (Some(old_id), Some(new_id)) =
+                                                        (old_remote_id.as_deref(), new_remote_id.as_deref())
+                                                    {
+                                                        if old_id != new_id {
+                                                            let _ = mirror
+                                                                .sync_db()
+                                                                .update_message_remote_id(old_id, new_id);
+                                                        }
                                                     }
+                                                    let _ = mirror.mark_op_done(op_id);
+                                                    done_count += 1;
                                                 }
-                                                let _ = mirror.mark_op_done(op_id);
-                                            }
-                                            Err(err) => {
-                                                let _ = mirror.mark_op_failed(op_id, &err);
+                                                Err(err) => {
+                                                    if first_op_err.is_none() {
+                                                        first_op_err = Some(err.clone());
+                                                    }
+                                                    let _ = mirror.mark_op_failed(op_id, &err);
+                                                }
                                             }
                                         }
                                     }
+                                }
+                                drop(reg);
+                                if let Some(err) = first_op_err {
+                                    if err_cooldown.should_log(&outbox_key, &err, std::time::Instant::now()) {
+                                        log_app_event(
+                                            &app,
+                                            &state,
+                                            "warn",
+                                            "outbox",
+                                            format!("Outbox push warning for {}: {err}", account.email),
+                                        );
+                                    }
+                                } else {
+                                    let _ = err_cooldown.record_ok(&outbox_key);
+                                }
+                                if done_count > 0 {
+                                    log_app_event(
+                                        &app,
+                                        &state,
+                                        "info",
+                                        "outbox",
+                                        format!(
+                                            "Pushed {done_count} local change(s) for {}.",
+                                            account.email
+                                        ),
+                                    );
+                                }
+                            }
+                            Err(err) => {
+                                let is_auth = app_log::is_auth_expired_error(&err);
+                                if is_auth {
+                                    mark_account_auth_expired(&app, &state, &account.id, &err);
+                                }
+                                if err_cooldown.should_log(&outbox_key, &err, std::time::Instant::now()) {
+                                    let hint = if is_auth {
+                                        " — sign-in expired; re-sign in via File → Account Information"
+                                    } else {
+                                        ""
+                                    };
+                                    log_app_event(
+                                        &app,
+                                        &state,
+                                        "err",
+                                        "outbox",
+                                        format!(
+                                            "Outbox push failed for {}: {err}{hint}",
+                                            account.email
+                                        ),
+                                    );
                                 }
                             }
                         }
                     }
 
-                    // Lightweight 32-second Inbox check (silent unless new messages arrive;
+                    // Lightweight 32-second Inbox check (silent unless new messages arrive or an error occurs;
                     // keeps the mirror mounted and interactive throughout network I/O!)
                     if fast_inbox_due && lock_recover(&state.stores).mounted.contains_key(&sid) {
                         let host = RegistryMirrorHost {
                             stores: &state.stores,
                             store_id: sid.clone(),
                         };
-                        let refresh_out = sync_engine::refresh_inbox_remote(
+                        let inbox_key = format!("inbox:{}", account.id);
+                        let started = std::time::Instant::now();
+                        match sync_engine::refresh_inbox_remote(
                             &account,
                             &host,
                             &token_mgr,
                             &provider_cfg,
                         )
                         .await
-                        .unwrap_or_default();
-                        if !refresh_out.new_unread_nids.is_empty() {
-                            record_new_inbox_mail(
-                                &app,
-                                &state,
-                                &sid,
-                                &refresh_out.new_unread_nids,
-                            );
-                        }
-                        if refresh_out.imported > 0 {
-                            let _ = app.emit("store-updated", 0u32);
+                        {
+                            Ok(refresh_out) => {
+                                let ms = started.elapsed().as_millis();
+                                fast_ok += 1;
+                                clear_account_auth_expired(&app, &state, &account.id);
+                                if err_cooldown.record_ok(&inbox_key) {
+                                    log_app_event(
+                                        &app,
+                                        &state,
+                                        "ok",
+                                        "sync",
+                                        format!(
+                                            "Inbox refresh recovered for {} ({ms}ms).",
+                                            account.email
+                                        ),
+                                    );
+                                }
+                                if !refresh_out.new_unread_nids.is_empty() {
+                                    record_new_inbox_mail(
+                                        &app,
+                                        &state,
+                                        &sid,
+                                        &refresh_out.new_unread_nids,
+                                    );
+                                }
+                                if refresh_out.imported > 0 {
+                                    log_app_event(
+                                        &app,
+                                        &state,
+                                        "ok",
+                                        "sync",
+                                        format!(
+                                            "Inbox check for {}: +{} new ({ms}ms).",
+                                            account.email, refresh_out.imported
+                                        ),
+                                    );
+                                    let _ = app.emit("store-updated", 0u32);
+                                }
+                            }
+                            Err(err) => {
+                                let ms = started.elapsed().as_millis();
+                                fast_err += 1;
+                                let is_auth = app_log::is_auth_expired_error(&err);
+                                if is_auth {
+                                    mark_account_auth_expired(&app, &state, &account.id, &err);
+                                    fast_auth_expired.push(account.email.clone());
+                                }
+                                if err_cooldown.should_log(&inbox_key, &err, std::time::Instant::now()) {
+                                    let hint = if is_auth {
+                                        " — sign-in expired; re-sign in via File → Account Information"
+                                    } else {
+                                        ""
+                                    };
+                                    eprintln!(
+                                        "[openoutlook] inbox refresh for {} failed: {err}",
+                                        account.email
+                                    );
+                                    log_app_event(
+                                        &app,
+                                        &state,
+                                        "err",
+                                        "sync",
+                                        format!(
+                                            "Inbox refresh failed for {} ({ms}ms): {err}{hint}",
+                                            account.email
+                                        ),
+                                    );
+                                }
+                            }
                         }
                     }
                     continue;
@@ -268,6 +444,7 @@ pub fn spawn_background_sync_scheduler(app: AppHandle) {
                     "sync-status",
                     format!("⟳ Syncing {}…", account.email),
                 );
+                let started = std::time::Instant::now();
                 let res = match account.provider {
                     AccountProvider::Microsoft => {
                         sync_engine::sync_microsoft_account(
@@ -289,9 +466,13 @@ pub fn spawn_background_sync_scheduler(app: AppHandle) {
                     }
                     AccountProvider::LocalPst => Err("local".into()),
                 };
+                let ms = started.elapsed().as_millis();
                 match res {
                     Ok(output) => {
                         full_sync_ok += 1;
+                        clear_account_auth_expired(&app, &state, &account.id);
+                        let _ = err_cooldown.record_ok(&format!("inbox:{}", account.id));
+                        let _ = err_cooldown.record_ok(&format!("outbox:{}", account.id));
                         if output.summary.imported > 0 || output.summary.updated > 0 {
                             changed = true;
                         }
@@ -308,10 +489,45 @@ pub fn spawn_background_sync_scheduler(app: AppHandle) {
                             people.sort_by_key(|a| a.display_name.to_ascii_lowercase());
                         }
                         record_new_inbox_mail(&app, &state, &sid, &output.new_unread_inbox_nids);
+                        let lvl = if output.summary.imported > 0
+                            || output.summary.updated > 0
+                            || output.summary.pushed_ops > 0
+                        {
+                            "ok"
+                        } else {
+                            "info"
+                        };
+                        log_app_event(
+                            &app,
+                            &state,
+                            lvl,
+                            "sync",
+                            format!("{} ({ms}ms)", output.summary.detail),
+                        );
                     }
                     Err(err) => {
                         full_sync_err += 1;
+                        let is_auth = app_log::is_auth_expired_error(&err);
+                        if is_auth {
+                            mark_account_auth_expired(&app, &state, &account.id, &err);
+                            full_auth_expired.push(account.email.clone());
+                        }
+                        let hint = if is_auth {
+                            " — sign-in expired; re-sign in via File → Account Information"
+                        } else {
+                            ""
+                        };
                         eprintln!("[openoutlook] background sync for {} skipped/failed: {err}", account.email);
+                        log_app_event(
+                            &app,
+                            &state,
+                            "err",
+                            "sync",
+                            format!(
+                                "Background sync failed for {} ({ms}ms): {err}{hint}",
+                                account.email
+                            ),
+                        );
                     }
                 }
 
@@ -321,14 +537,24 @@ pub fn spawn_background_sync_scheduler(app: AppHandle) {
             }
 
             if full_sync_due {
-                let status_msg = if full_sync_err > 0 && full_sync_ok == 0 {
-                    "⚠ Offline — unable to reach mail server"
-                } else if full_sync_err > 0 {
-                    "⚠ Synced with errors (some accounts offline)"
-                } else {
-                    "✓ Up to date"
-                };
+                last_sync_had_error = full_sync_err > 0;
+                let status_msg = app_log::summarize_sync_status(
+                    full_sync_ok,
+                    full_sync_err,
+                    &full_auth_expired,
+                );
                 let _ = app.emit("sync-status", status_msg);
+            } else if fast_inbox_due && fast_err > 0 {
+                last_sync_had_error = true;
+                let status_msg = app_log::summarize_sync_status(
+                    fast_ok,
+                    fast_err,
+                    &fast_auth_expired,
+                );
+                let _ = app.emit("sync-status", status_msg);
+            } else if fast_inbox_due && fast_ok > 0 && last_sync_had_error {
+                last_sync_had_error = false;
+                let _ = app.emit("sync-status", "✓ Up to date");
             }
 
             // (Periodic Calendar Reminders poller runs in its own task above so mailbox sync never blocks popups.)

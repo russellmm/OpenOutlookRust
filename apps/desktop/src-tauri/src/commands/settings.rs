@@ -232,3 +232,29 @@ pub async fn probe_secret_store() -> secret_probe::SecretProbeResult {
     secret_probe::run_secret_store_probe().await
 }
 
+#[tauri::command]
+pub fn get_app_log(limit: Option<usize>, state: State<'_, AppState>) -> AppLogSnapshot {
+    state
+        .app_log
+        .read_recent(limit.unwrap_or(app_log::DEFAULT_LOG_READ_LIMIT))
+}
+
+#[tauri::command]
+pub fn clear_app_log(state: State<'_, AppState>) -> Result<(), String> {
+    state.app_log.clear()
+}
+
+#[tauri::command]
+pub fn open_app_log_folder(state: State<'_, AppState>, app: AppHandle) -> Result<String, String> {
+    let log_path = state.app_log.path();
+    let dir = log_path
+        .parent()
+        .ok_or_else(|| "Could not determine log directory.".to_string())?;
+    oo_domain::ensure_private_dir(dir)
+        .map_err(|e| format!("Failed creating log directory: {e}"))?;
+    app.opener()
+        .open_path(dir.to_string_lossy().as_ref(), None::<&str>)
+        .map_err(|e| format!("Failed opening log folder: {e}"))?;
+    Ok(format!("Opened log folder {}", dir.display()))
+}
+

@@ -8,7 +8,7 @@
 
 ---
 
-## Highlights (`v0.1.41 / Rev 66`)
+## Highlights (`v0.1.43 / Rev 68`)
 
 ### Mail, Tray/Dock Notifications & Multi-Store Management
 - **Microsoft 365 / Outlook.com / Hotmail (Graph API)** and **Google Gmail (REST API)** offline mirrors (`<email>.pst` + SQLite WAL `.sync`) that replicate the online mailbox within a chosen window (**Mail to keep offline**: 1–24 months or All, default 12; Graph delta per folder, Gmail history with one copy per label like Outlook), mounted simultaneously alongside read-only-by-default `.pst`/`.ost` archives (with opt-in editing for Unicode-512 `.pst` files).
@@ -17,7 +17,7 @@
 - **Offline Resilience & Non-Blocking Backend:** 10s connect timeouts on Graph/Gmail/OAuth, 4s DNS timeout in `remote_img`, explicit offline status reporting without clearing active reminders or outbox queues, panic crash log (`openoutlook-rust-crash.log`), deferred-drop WASM closure management (`ClosureBag`), and `async` + `spawn_blocking` PST/file commands.
 - **Linux Multi-GPU WebKitGTK Binding:** Slot-independent GPU selector under **File → Options → Advanced → Display & GPU Rendering** (`Automatic — Default display GPU`, per-GPU `pci:vvvv:dddd` / `uuid:GPU-...`, or `System default`) with automatic fallback to the active display GPU and multi-GPU NVIDIA / XWayland safe rendering (`WEBKIT_DISABLE_DMABUF_RENDERER=1` + `GDK_BACKEND=x11`) so headless compute/LLM GPUs remain at `0 MiB`.
 - **Cross-Store Move / Copy & Drag-and-Drop:** Outlook-style Move/Copy Items modal (`Ctrl+Shift+V` with live `New…` folder creation), right-drag **Move Here / Copy Here**, lossless PST↔PST & cross-cloud RFC 2822 MIME transfers, and child folder drag-to-reorder.
-- **Fast Background Sync:** Immediate startup Inbox refresh right after stores mount (when automatic Send/Receive is enabled), 4-second detached outbox push (`$batch` of 20 with Graph move ID rebinding), 32-second lightweight Inbox poll, post-send Sent/Inbox refresh, and configurable full sync interval.
+- **Fast Background Sync, Persistent Sync Logging & One-Click Re-Sign-In:** Immediate startup Inbox refresh right after stores mount (when automatic Send/Receive is enabled), 4-second detached outbox push (`$batch` of 20 with Graph move ID rebinding), 32-second lightweight Inbox poll, post-send Sent/Inbox refresh, and configurable full sync interval — all recorded with secret redaction into a 2 MiB rotating `openoutlook-rust.log`, streamed live into **Sync & Activity Log** (accessible from the clickable bottom-right sync status pill, **Send/Receive → Sync Log**, or **Help → Diagnostics Log** with Refresh / Copy / Open Log Folder / Clear). Live per-account OAuth expiry tracking distinguishes `invalid_grant`/401 failures from offline errors, surfaces a red **`⚠ Sign-in expired`** badge in **File → Account Information**, **File → Office Account**, and **Account Settings → Email**, and provides a one-click **`Sign In Again`** button that reconnects in place without removing your local mailbox mirror.
 - **Window Geometry Persistence:** Saves and restores the main window's position, size, and maximized state in `openoutlook-rust-ui-state.json` (on move/resize/close/exit, filtering minimized sentinels and validating against attached monitors so disconnected displays never leave the window off-screen).
 
 ### Keyboard Shortcuts (classic Outlook)

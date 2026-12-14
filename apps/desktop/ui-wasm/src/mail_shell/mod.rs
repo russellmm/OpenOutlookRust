@@ -41,7 +41,8 @@ use web_sys::Element;
 use crate::main_dialogs::set_text;
 use crate::mail_shell::actions::{
     execute_message_transfer_async, open_compose, open_read_only_pst_async,
-    refresh_accounts_view_async, start_oauth_sign_in, trigger_account_sync_async, OpenComposeOpts,
+    refresh_accounts_view_async, start_oauth_sign_in, start_oauth_sign_in_with_hint,
+    trigger_account_sync_async, OpenComposeOpts,
 };
 use crate::mail_shell::reader::{
     clear_reading_pane, export_message_as_eml, open_about_modal, open_attachment_file,
@@ -350,9 +351,14 @@ fn register_window_oo(ctx: &ShellCtx) {
     }
     {
         let c = Rc::clone(ctx);
-        set_fn2(&oo, "startOAuthSignIn", move |provider, _email_hint| {
+        set_fn2(&oo, "startOAuthSignIn", move |provider, email_hint| {
             let prov = provider.as_string().unwrap_or_default();
-            start_oauth_sign_in(&c, prov);
+            let hint = email_hint.as_string().filter(|s| !s.trim().is_empty());
+            if hint.is_some() {
+                start_oauth_sign_in_with_hint(&c, prov, hint);
+            } else {
+                start_oauth_sign_in(&c, prov);
+            }
             JsValue::UNDEFINED
         });
     }

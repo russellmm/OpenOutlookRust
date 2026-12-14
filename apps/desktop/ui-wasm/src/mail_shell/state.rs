@@ -323,6 +323,8 @@ pub struct FlatFolderEntry {
 pub struct AppShellState {
     pub mounted_stores: Vec<MountedStore>,
     pub connected_accounts: Vec<AccountInfo>,
+    /// Live per-account OAuth expiry reasons (`account_id -> redacted error`) populated from `get_account_auth_states`.
+    pub auth_expired: HashMap<String, String>,
     pub active_store_id: Option<String>,
     pub active_folder_nid: Option<u32>,
     pub active_folder_name: String,
@@ -390,6 +392,7 @@ impl Default for AppShellState {
         Self {
             mounted_stores: Vec::new(),
             connected_accounts: Vec::new(),
+            auth_expired: HashMap::new(),
             active_store_id: None,
             active_folder_nid: None,
             active_folder_name: String::new(),
@@ -573,6 +576,7 @@ impl AppShellState {
             "active_msg_nid": self.active_msg_nid,
             "active_rendered_msg": active_msg,
             "connected_accounts": self.connected_accounts,
+            "auth_expired": self.auth_expired,
             "mounted_stores": self.mounted_stores,
             "ui_theme": self.ui_theme,
             "cached_env_info": env_info,
@@ -649,19 +653,93 @@ pub fn set_status(msg: &str) {
     set_text("status-left", msg);
 }
 
+pub fn set_sync_status(txt: &str) {
+    if let Some(el) = get_el::<Element>("status-sync") {
+        el.set_text_content(Some(txt));
+        let cls = if txt.starts_with('⚠') && txt.to_ascii_lowercase().contains("sign-in") {
+            "status-sync-btn status-sync-err"
+        } else if txt.starts_with('⚠') {
+            "status-sync-btn status-sync-warn"
+        } else {
+            "status-sync-btn status-sync-ok"
+        };
+        el.set_class_name(cls);
+    }
+}
+
+const MAX_DIAG_LOG_DOM_LINES: u32 = 500;
+
+fn append_diag_line_raw(text: &str, level: &str) {
+    if let (Some(diag), Some(d)) = (get_el::<Element>("diag-log"), doc()) {
+        if let Ok(div) = d.create_element("div") {
+            div.set_class_name(&format!("log-line {level}"));
+            div.set_text_content(Some(text));
+            let _ = diag.append_child(&div);
+            while diag.child_element_count() > MAX_DIAG_LOG_DOM_LINES {
+                if let Some(first) = diag.first_element_child() {
+                    let _ = diag.remove_child(&first);
+                } else {
+                    break;
+                }
+            }
+            diag.set_scroll_top(diag.scroll_height());
+        }
+    }
+}
+
+pub fn append_app_log_entry(entry: &oo_ipc::AppLogEntry) {
+    let ts_part = if entry.ts.is_empty() {
+        String::new()
+    } else {
+        format!("[{}] ", entry.ts)
+    };
+    let src_part = if entry.source.is_empty() {
+        String::new()
+    } else {
+        format!("[{}] ", entry.source)
+    };
+    let lvl = match entry.level.as_str() {
+        "ok" | "warn" | "err" => entry.level.as_str(),
+        _ => "info",
+    };
+    append_diag_line_raw(&format!("{ts_part}{src_part}{}", entry.message), lvl);
+}
+
+pub async fn refresh_app_log_async() {
+    #[derive(Serialize)]
+    struct LimitArg {
+        limit: usize,
+    }
+    if let Ok(snap) = tauri::invoke::<_, oo_ipc::AppLogSnapshot>(
+        "get_app_log",
+        &LimitArg { limit: 300 },
+    )
+    .await
+    {
+        if !snap.path.is_empty() {
+            set_text("diag-log-path", &format!("Log file: {}", snap.path));
+        }
+        if let Some(diag) = get_el::<Element>("diag-log") {
+            diag.set_inner_html("");
+        }
+        for entry in &snap.entries {
+            append_app_log_entry(entry);
+        }
+    }
+}
+
+pub fn refresh_app_log() {
+    spawn_local(async move {
+        refresh_app_log_async().await;
+    });
+}
+
 pub fn log(msg: &str, level: &str) {
     let ts = js_sys::Date::new_0()
         .to_locale_time_string("en-US")
         .as_string()
         .unwrap_or_default();
-    if let (Some(diag), Some(d)) = (get_el::<Element>("diag-log"), doc()) {
-        if let Ok(div) = d.create_element("div") {
-            div.set_class_name(&format!("log-line {level}"));
-            div.set_text_content(Some(&format!("[{ts}] {msg}")));
-            let _ = diag.append_child(&div);
-            diag.set_scroll_top(diag.scroll_height());
-        }
-    }
+    append_diag_line_raw(&format!("[{ts}] {msg}"), level);
     set_status(msg);
 }
 
@@ -785,7 +863,7 @@ pub fn update_store_metadata(ctx: &ShellCtx) {
     let guard = ctx.borrow();
     let Some(active) = guard.get_active_store() else {
         set_text("badge-store", "No mailbox open");
-        set_text("status-sync", "✓ Ready");
+        set_sync_status("✓ Ready");
         return;
     };
     let mode = if active.writable { "Writable" } else { "Read-Only" };
@@ -1168,6 +1246,9 @@ pub fn switch_backstage_section(section: &str) {
         }
         "officeaccount" => {
             crate::main_dialogs::refresh_office_account_page();
+        }
+        "diagnostics" => {
+            refresh_app_log();
         }
         _ => {}
     }

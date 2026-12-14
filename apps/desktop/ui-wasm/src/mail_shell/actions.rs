@@ -17,7 +17,8 @@ use crate::mail_shell::list::{render_message_list, update_spam_info_bar};
 use crate::mail_shell::reader::{clear_reading_pane, open_message_async};
 use crate::mail_shell::state::{
     apply_runtime_options, close_backstage, find_folder_in_store, flatten_folders, log,
-    save_collapsed_stores, set_status, update_store_metadata, AccountInfo, ShellCtx,
+    save_collapsed_stores, set_status, set_sync_status, update_store_metadata, AccountInfo,
+    ShellCtx,
 };
 use crate::mail_shell::tree::{
     maybe_run_auto_spam_check_async, refresh_mounted_stores_async,
@@ -915,10 +916,11 @@ pub async fn trigger_account_sync_async(ctx: &ShellCtx, account_id: Option<Strin
     let mut total_new = 0u64;
     let mut total_updated = 0u64;
     let mut had_err = false;
+    let mut auth_expired_email: Option<String> = None;
     let total_t = targets.len();
 
     for (i, acct) in targets.into_iter().enumerate() {
-        set_text("status-sync", &format!("⟳ Syncing {}…", acct.email));
+        set_sync_status(&format!("⟳ Syncing {}…", acct.email));
         set_status(&format!("Syncing ({}/{total_t}) {}…", i + 1, acct.email));
         match tauri::invoke::<_, SyncSummaryDto>(
             "sync_account",
@@ -936,11 +938,21 @@ pub async fn trigger_account_sync_async(ctx: &ShellCtx, account_id: Option<Strin
                 } else {
                     summary.detail
                 };
-                log(&detail, "ok");
+                set_status(&detail);
             }
             Err(e) => {
                 had_err = true;
-                log(&format!("Sync failed for {}: {e}", acct.email), "err");
+                let lower = e.to_ascii_lowercase();
+                if auth_expired_email.is_none()
+                    && (lower.contains("invalid_grant")
+                        || lower.contains("expired or revoked")
+                        || lower.contains("not signed in")
+                        || lower.contains("aadsts")
+                        || lower.contains("401"))
+                {
+                    auth_expired_email = Some(acct.email.clone());
+                }
+                set_status(&format!("Sync failed for {}: {e}", acct.email));
             }
         }
         refresh_stores_and_messages_async(ctx).await;
@@ -950,12 +962,14 @@ pub async fn trigger_account_sync_async(ctx: &ShellCtx, account_id: Option<Strin
         .to_locale_time_string("en-US")
         .as_string()
         .unwrap_or_default();
-    let sync_msg = if had_err {
+    let sync_msg = if let Some(email) = auth_expired_email {
+        format!("⚠ Sign-in expired ({email}) — click for log")
+    } else if had_err {
         format!("⚠ Sync finished with warning · {now_time}")
     } else {
         format!("✓ Up to date · {now_time}")
     };
-    set_text("status-sync", &sync_msg);
+    set_sync_status(&sync_msg);
     set_status(&format!(
         "Send/Receive complete ({total_t} account(s): +{total_new} new, {total_updated} updated)."
     ));
@@ -968,13 +982,14 @@ pub fn trigger_account_sync(ctx: &ShellCtx, account_id: Option<String>) {
     });
 }
 
-pub fn start_oauth_sign_in(ctx: &ShellCtx, provider: String) {
-    let hint_val = input_val("signin-email-hint").trim().to_string();
-    let email_hint = if hint_val.is_empty() {
-        None
-    } else {
-        Some(hint_val)
-    };
+pub fn start_oauth_sign_in_with_hint(
+    ctx: &ShellCtx,
+    provider: String,
+    email_hint: Option<String>,
+) {
+    let clean_hint = email_hint
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     set_status(&format!("Opening browser for {provider} sign-in…"));
     let c = Rc::clone(ctx);
     spawn_local(async move {
@@ -982,7 +997,7 @@ pub fn start_oauth_sign_in(ctx: &ShellCtx, provider: String) {
             "start_oauth_signin",
             &OAuthSignInArgs {
                 provider: provider.clone(),
-                email_hint,
+                email_hint: clean_hint,
             },
         )
         .await
@@ -1011,8 +1026,20 @@ pub fn start_oauth_sign_in(ctx: &ShellCtx, provider: String) {
     });
 }
 
+pub fn start_oauth_sign_in(ctx: &ShellCtx, provider: String) {
+    let hint_val = input_val("signin-email-hint").trim().to_string();
+    let email_hint = if hint_val.is_empty() {
+        None
+    } else {
+        Some(hint_val)
+    };
+    start_oauth_sign_in_with_hint(ctx, provider, email_hint);
+}
+
 pub async fn refresh_accounts_view_async(ctx: &ShellCtx) {
     let r_accts = tauri::invoke_no_args::<Vec<AccountInfo>>("list_accounts").await;
+    let r_auth_states =
+        tauri::invoke_no_args::<Vec<oo_ipc::AccountAuthState>>("get_account_auth_states").await;
     let r_oauth = tauri::invoke_no_args::<OAuthStatusDto>("get_oauth_config_status").await;
     let r_junk = tauri::invoke_no_args::<JunkSummaryDto>("get_junk_summary").await;
     let r_settings = tauri::invoke_no_args::<Value>("get_settings").await;
@@ -1024,10 +1051,24 @@ pub async fn refresh_accounts_view_async(ctx: &ShellCtx) {
         return;
     };
 
-    ctx.borrow_mut().connected_accounts = accounts.clone();
+    let mut auth_expired_map = std::collections::HashMap::new();
+    if let Ok(states) = r_auth_states {
+        for st in states {
+            if st.auth_expired {
+                auth_expired_map.insert(st.account_id, st.error);
+            }
+        }
+    }
+
+    {
+        let mut g = ctx.borrow_mut();
+        g.connected_accounts = accounts.clone();
+        g.auth_expired = auth_expired_map.clone();
+    }
     apply_runtime_options(ctx, settings.clone());
     update_store_metadata(ctx);
     crate::main_dialogs::refresh_backstage_info_header();
+    crate::main_dialogs::refresh_office_account_page();
 
     let ms_ready = !oauth_status.microsoft_client_id.is_empty();
     let gg_ready = !oauth_status.google_client_id.is_empty();
@@ -1063,17 +1104,34 @@ pub async fn refresh_accounts_view_async(ctx: &ShellCtx) {
                 let Ok(card) = d.create_element("div") else {
                     continue;
                 };
-                card.set_class_name("account-card");
+                let expired_reason = auth_expired_map.get(&acct.id).cloned();
+                let is_expired = expired_reason.is_some();
+                card.set_class_name(if is_expired {
+                    "account-card account-card-expired"
+                } else {
+                    "account-card"
+                });
                 if let Ok(meta) = d.create_element("div") {
                     meta.set_class_name("account-card-meta");
-                    if let Ok(title) = d.create_element("strong") {
-                        let name = if acct.display_name.is_empty() {
-                            acct.email.as_str()
-                        } else {
-                            acct.display_name.as_str()
-                        };
-                        title.set_text_content(Some(&format!("{name} ({})", acct.provider)));
-                        let _ = meta.append_child(&title);
+                    if let Ok(title_row) = d.create_element("div") {
+                        if let Ok(title) = d.create_element("strong") {
+                            let name = if acct.display_name.is_empty() {
+                                acct.email.as_str()
+                            } else {
+                                acct.display_name.as_str()
+                            };
+                            title.set_text_content(Some(&format!("{name} ({})", acct.provider)));
+                            let _ = title_row.append_child(&title);
+                        }
+                        if let Some(ref reason) = expired_reason {
+                            if let Ok(badge) = d.create_element("span") {
+                                badge.set_class_name("auth-expired-badge");
+                                let _ = badge.set_attribute("title", reason);
+                                badge.set_text_content(Some("⚠ Sign-in expired"));
+                                let _ = title_row.append_child(&badge);
+                            }
+                        }
+                        let _ = meta.append_child(&title_row);
                     }
                     if let Ok(sub) = d.create_element("span") {
                         let _ = sub.set_attribute(
@@ -1082,6 +1140,15 @@ pub async fn refresh_accounts_view_async(ctx: &ShellCtx) {
                         );
                         sub.set_text_content(Some(&acct.email));
                         let _ = meta.append_child(&sub);
+                    }
+                    if is_expired {
+                        if let Ok(hint) = d.create_element("span") {
+                            hint.set_class_name("account-expired-hint");
+                            hint.set_text_content(Some(
+                                "Session expired — click Sign In Again to reconnect without losing local mail.",
+                            ));
+                            let _ = meta.append_child(&hint);
+                        }
                     }
                     let _ = card.append_child(&meta);
                 }
@@ -1120,20 +1187,49 @@ pub async fn refresh_accounts_view_async(ctx: &ShellCtx) {
                         }
                     }
 
-                    // Sync Now
-                    if let Ok(b_el) = d.create_element("button") {
-                        if let Ok(btn) = b_el.dyn_into::<HtmlButtonElement>() {
-                            btn.set_class_name("btn btn-primary btn-small");
-                            btn.set_text_content(Some("Sync Now"));
-                            let c = Rc::clone(ctx);
-                            let aid = acct.id.clone();
-                            let cb = Closure::<dyn FnMut(MouseEvent)>::new(move |_| {
-                                trigger_account_sync(&c, Some(aid.clone()));
-                            });
-                            let _ = btn
-                                .add_event_listener_with_callback("click", cb.as_ref().unchecked_ref());
-                            BACKSTAGE_ACCT_CLOSURES.with(|b| b.borrow_mut().push(cb));
-                            let _ = acts.append_child(&btn);
+                    if is_expired {
+                        // One-click Sign In Again (re-authenticates in place with email hint)
+                        if let Ok(b_el) = d.create_element("button") {
+                            if let Ok(btn) = b_el.dyn_into::<HtmlButtonElement>() {
+                                btn.set_class_name("btn btn-danger-solid btn-small");
+                                btn.set_text_content(Some("Sign In Again"));
+                                let _ = btn.set_attribute("data-reauth-acct", &acct.id);
+                                let c = Rc::clone(ctx);
+                                let prov = acct.provider.clone();
+                                let email = acct.email.clone();
+                                let cb = Closure::<dyn FnMut(MouseEvent)>::new(move |_| {
+                                    start_oauth_sign_in_with_hint(
+                                        &c,
+                                        prov.clone(),
+                                        Some(email.clone()),
+                                    );
+                                });
+                                let _ = btn.add_event_listener_with_callback(
+                                    "click",
+                                    cb.as_ref().unchecked_ref(),
+                                );
+                                BACKSTAGE_ACCT_CLOSURES.with(|b| b.borrow_mut().push(cb));
+                                let _ = acts.append_child(&btn);
+                            }
+                        }
+                    } else {
+                        // Sync Now
+                        if let Ok(b_el) = d.create_element("button") {
+                            if let Ok(btn) = b_el.dyn_into::<HtmlButtonElement>() {
+                                btn.set_class_name("btn btn-primary btn-small");
+                                btn.set_text_content(Some("Sync Now"));
+                                let c = Rc::clone(ctx);
+                                let aid = acct.id.clone();
+                                let cb = Closure::<dyn FnMut(MouseEvent)>::new(move |_| {
+                                    trigger_account_sync(&c, Some(aid.clone()));
+                                });
+                                let _ = btn.add_event_listener_with_callback(
+                                    "click",
+                                    cb.as_ref().unchecked_ref(),
+                                );
+                                BACKSTAGE_ACCT_CLOSURES.with(|b| b.borrow_mut().push(cb));
+                                let _ = acts.append_child(&btn);
+                            }
                         }
                     }
 

@@ -71,7 +71,7 @@ window.addEventListener("load", () => {
         assert(T.text("bs-mailbox-storage-summary").includes("2 cloud mailbox(es)"), `Unexpected storage summary: ${T.text("bs-mailbox-storage-summary")}`);
 
         await openBackstage("officeaccount");
-        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.41") && T.text("bs-office-ver-line").includes("Rev 66"), 3000, "Version line");
+        await waitFor(() => T.text("bs-office-ver-line").includes("0.1.43") && T.text("bs-office-ver-line").includes("Rev 68"), 3000, "Version line");
         const officeUsers = T.text("bs-office-users");
         assert(officeUsers.includes("alice.tester@outlook.com") && officeUsers.includes("alice.work@gmail.com"), "Missing signed-in users");
 
@@ -369,10 +369,10 @@ window.addEventListener("load", () => {
         await T.ribbon("help");
         $("rib-about").click();
         await waitFor(() => T.visible("about-modal"), 4000, "About modal open");
-        assert(T.text("about-version-line") === "Version 0.1.41 (Rev 66)", `About header "${T.text("about-version-line")}"`);
+        assert(T.text("about-version-line") === "Version 0.1.43 (Rev 68)", `About header "${T.text("about-version-line")}"`);
         // Every detail row is filled from get_env_info (null Linux fields must not blank them).
-        const about = { "about-ver": "0.1.41", "about-rev": "Rev 66", "about-time": "2026-12-12 13:00 UTC",
-          "about-openpst": "openpst-rs 0.1.41 (Rust engine)", "about-platform": "windows / x86_64", "about-session": "native" };
+        const about = { "about-ver": "0.1.43", "about-rev": "Rev 68", "about-time": "2026-12-13 23:10 UTC",
+          "about-openpst": "openpst-rs 0.1.43 (Rust engine)", "about-platform": "windows / x86_64", "about-session": "native" };
         for (const [id, want] of Object.entries(about)) {
           assert(T.text(id) === want, `About ${id}: "${T.text(id)}", expected "${want}"`);
         }
@@ -778,6 +778,114 @@ window.addEventListener("load", () => {
         await pickMode("Normal", "normal");
         assert(!pane.classList.contains("hidden") && !pane.classList.contains("condensed"), "Menu restored Normal");
         assert($("rib-toggle-folders").classList.contains("active-toggle"), "Ribbon button active again");
+      },
+    ],
+    [
+      "Sync & Activity Log: clickable status-sync pill, auth-expired styling, live app-log events & Clear Log",
+      async () => {
+        // Live sync-status auth-expired event updates pill text & error styling.
+        await window.__OO_EMIT("sync-status", "⚠ Sign-in expired (alice.work@gmail.com) — click for log");
+        await waitFor(
+          () => T.text("status-sync").includes("Sign-in expired") && $("status-sync").classList.contains("status-sync-err"),
+          3000,
+          "status-sync shows auth-expired error class"
+        );
+
+        // Clicking #status-sync opens Backstage -> Diagnostics & loads persisted log entries.
+        await T.expectIpc("get_app_log", () => $("status-sync").click());
+        await waitFor(() => T.visible("backstage") && T.visible("bs-diagnostics"), 3000, "Diagnostics opened via status-sync");
+        await waitFor(
+          () => T.text("diag-log-path").includes("openoutlook-rust.log") && T.text("diag-log").includes("invalid_grant"),
+          3000,
+          "Persisted startup error loaded into diag-log"
+        );
+
+        // Live backend app-log event appends immediately without refreshing.
+        await window.__OO_EMIT("app-log", {
+          ts: "2026-12-13 21:46:10",
+          level: "ok",
+          source: "sync",
+          message: "Gmail synced 7 label(s) (changes): +2 new, 0 updated (184ms)",
+        });
+        await waitFor(
+          () => T.text("diag-log").includes("Gmail synced 7 label(s)"),
+          3000,
+          "Live app-log event appended"
+        );
+
+        // Open Log Folder & Clear Log wire to backend IPC.
+        await T.expectIpc("open_app_log_folder", () => $("bs-btn-open-log-folder").click());
+        await T.expectIpc("clear_app_log", () => $("bs-btn-clear-log").click());
+        await waitFor(() => T.text("diag-log").trim() === "", 3000, "diag-log cleared");
+
+        // Close Backstage and verify Send/Receive -> Sync Log button also opens Diagnostics.
+        $("btn-backstage-close").click();
+        await waitFor(() => T.hidden("backstage"), 2000, "Backstage closed");
+        await T.ribbon("send");
+        await T.expectIpc("get_app_log", () => $("rib-sr-log").click());
+        await waitFor(() => T.visible("bs-diagnostics"), 3000, "Diagnostics opened via Send/Receive Sync Log");
+      },
+    ],
+    [
+      "Expired Sign-In: shows Sign-in expired badge and one-click Sign In Again in Account Info & Account Settings",
+      async () => {
+        // Simulate backend marking the Gmail account's OAuth session expired and emitting account-auth-changed.
+        window.__OO_SET_AUTH_EXPIRED("acct-gg-1", "Token refresh failed (HTTP 400): invalid_grant");
+        await T.expectIpc("get_account_auth_states", () => window.__OO_EMIT("account-auth-changed", "acct-gg-1"));
+
+        // Open File -> Account Information: drawer auto-opens and shows expired badge + one-click Sign In Again button.
+        await openBackstage();
+        await waitFor(() => T.visible("bs-manage-accounts-drawer"), 3000, "Connected accounts drawer auto-opened for expired account");
+        const reauthBtn = await waitFor(
+          () => document.querySelector('#accounts-list button[data-reauth-acct="acct-gg-1"]'),
+          3000,
+          "One-click Sign In Again button on expired Gmail card"
+        );
+        assert(reauthBtn.textContent.includes("Sign In Again"), `Expected Sign In Again button, got "${reauthBtn.textContent}"`);
+        const expiredCard = reauthBtn.closest(".account-card");
+        assert(expiredCard && expiredCard.classList.contains("account-card-expired"), "Expired card has .account-card-expired class");
+        assert(expiredCard.textContent.includes("Sign-in expired"), "Expired card displays Sign-in expired badge");
+        assert(T.text("bs-account-select").includes("Sign-in expired"), "Backstage account selector notes Sign-in expired");
+
+        // Office Account also shows the Sign-in expired badge.
+        await openBackstage("officeaccount");
+        await waitFor(() => T.text("bs-office-users").includes("Sign-in expired"), 3000, "Office Account shows Sign-in expired");
+
+        // Account Settings -> Email shows badge and switches Repair... to Sign In Again when Gmail row is selected.
+        $("btn-backstage-close").click();
+        await waitFor(() => T.hidden("backstage"), 2000, "Backstage closed");
+        await T.ribbon("send");
+        $("rib-account-settings").click();
+        await waitFor(() => T.visible("account-settings-modal"), 4000, "Account Settings modal open");
+        const gmailRow = await waitFor(
+          () => [...document.querySelectorAll("#as-email-table tbody tr")].find((tr) => tr.textContent.includes("alice.work@gmail.com")),
+          3000,
+          "Gmail row in Account Settings"
+        );
+        assert(gmailRow.textContent.includes("Sign-in expired"), "Account Settings Email row displays Sign-in expired badge");
+        gmailRow.click();
+        await waitFor(() => T.text("as-email-repair").includes("Sign In Again"), 2000, "Repair button switches to Sign In Again for expired account");
+        $("btn-as-x").click();
+        await waitFor(() => T.hidden("account-settings-modal"), 2000, "Account Settings closed");
+
+        // Clicking one-click Sign In Again in Account Information invokes start_oauth_signin with emailHint and clears expired state.
+        await openBackstage();
+        const reauthBtn2 = await waitFor(
+          () => document.querySelector('#accounts-list button[data-reauth-acct="acct-gg-1"]'),
+          3000,
+          "Sign In Again button visible"
+        );
+        const call = await T.expectIpc(
+          "start_oauth_signin",
+          () => reauthBtn2.click(),
+          (a) => a.provider === "google" && a.emailHint === "alice.work@gmail.com"
+        );
+        assert(call, "start_oauth_signin invoked with google + emailHint");
+        await waitFor(
+          () => !document.querySelector('#accounts-list button[data-reauth-acct="acct-gg-1"]'),
+          4000,
+          "Sign In Again button cleared after successful re-sign-in"
+        );
       },
     ],
   ];

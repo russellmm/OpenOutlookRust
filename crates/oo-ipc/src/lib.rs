@@ -252,6 +252,35 @@ pub struct SpellCheckResult {
     pub language: String,
 }
 
+/// A single structured log record persisted in `openoutlook-rust.log` and streamed to the UI.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppLogEntry {
+    pub ts: String,
+    /// `"info"`, `"ok"`, `"warn"`, or `"err"`.
+    pub level: String,
+    /// Short subsystem tag such as `"sync"`, `"startup"`, `"outbox"`, `"auth"`, `"app"`.
+    pub source: String,
+    pub message: String,
+}
+
+/// Snapshot returned by `get_app_log`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppLogSnapshot {
+    pub path: String,
+    pub entries: Vec<AppLogEntry>,
+}
+
+/// Live runtime authentication state for a connected cloud account (`get_account_auth_states`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AccountAuthState {
+    pub account_id: String,
+    pub auth_expired: bool,
+    pub error: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -356,6 +385,32 @@ mod tests {
             serde_json::from_str::<SpellCheckResult>(&serde_json::to_string(&spell).unwrap())
                 .unwrap(),
             spell
+        );
+
+        let log_snap = AppLogSnapshot {
+            path: "/tmp/openoutlook-rust.log".into(),
+            entries: vec![AppLogEntry {
+                ts: "2026-12-13 21:45:00".into(),
+                level: "err".into(),
+                source: "sync".into(),
+                message: "Token refresh failed".into(),
+            }],
+        };
+        assert_eq!(
+            serde_json::from_str::<AppLogSnapshot>(&serde_json::to_string(&log_snap).unwrap())
+                .unwrap(),
+            log_snap
+        );
+
+        let auth_st = AccountAuthState {
+            account_id: "google:alice@gmail.com".into(),
+            auth_expired: true,
+            error: "Token refresh failed (HTTP 400): invalid_grant".into(),
+        };
+        assert_eq!(
+            serde_json::from_str::<AccountAuthState>(&serde_json::to_string(&auth_st).unwrap())
+                .unwrap(),
+            auth_st
         );
     }
 }
