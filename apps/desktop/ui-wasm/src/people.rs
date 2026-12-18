@@ -648,9 +648,6 @@ fn PeopleWorkspace() -> impl IntoView {
 
     let confirm_delete_contact = move |contact: ContactItem, primary_email: String| {
         let label = contact_label(&contact, &primary_email);
-        if !tauri::confirm_dialog(&format!("Delete contact \"{label}\"?")) {
-            return;
-        }
         let acct_id = if !contact.account_id.is_empty() {
             contact.account_id.clone()
         } else {
@@ -662,6 +659,9 @@ fn PeopleWorkspace() -> impl IntoView {
         let cid = contact.contact_id.clone();
         let dname = contact.display_name.clone();
         spawn_local(async move {
+            if !tauri::confirm_dialog(&format!("Delete contact \"{label}\"?")).await {
+                return;
+            }
             match tauri::invoke_unit(
                 "delete_contact",
                 &DeleteContactArgs {

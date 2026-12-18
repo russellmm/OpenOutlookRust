@@ -173,11 +173,13 @@ fn RemindersApp() -> impl IntoView {
         if all.is_empty() || busy.get_untracked() {
             return;
         }
-        if all.len() > 1 && !tauri::confirm_dialog(&format!("Dismiss all {} reminders?", all.len())) {
-            return;
-        }
-        set_busy.set(true);
         spawn_local(async move {
+            if all.len() > 1
+                && !tauri::confirm_dialog(&format!("Dismiss all {} reminders?", all.len())).await
+            {
+                return;
+            }
+            set_busy.set(true);
             let _ = tauri::invoke_unit(
                 "dismiss_reminders",
                 &DismissArgs {

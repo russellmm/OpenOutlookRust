@@ -759,18 +759,20 @@ pub fn init(
                             let ch_cb = Closure::<dyn FnMut(Event)>::new(move |_| {
                                 let months = sel_c.value().parse::<u32>().unwrap_or(12);
                                 let shrinks = months != 0 && (cur == 0 || months < cur);
-                                if shrinks
-                                    && !tauri::confirm_dialog(&format!(
-                                        "Keep only the last {months} month(s) of '{aemail}' on this computer? Older messages are removed from this computer (they stay in the online mailbox)."
-                                    ))
-                                {
-                                    sel_c.set_value(&cur.to_string());
-                                    return;
-                                }
                                 let sel_err = sel_c.clone();
                                 let aid2 = aid.clone();
+                                let aemail2 = aemail.clone();
                                 let ref_d2 = Rc::clone(&ref_d);
                                 spawn_local(async move {
+                                    if shrinks
+                                        && !tauri::confirm_dialog(&format!(
+                                            "Keep only the last {months} month(s) of '{aemail2}' on this computer? Older messages are removed from this computer (they stay in the online mailbox)."
+                                        ))
+                                        .await
+                                    {
+                                        sel_err.set_value(&cur.to_string());
+                                        return;
+                                    }
                                     match tauri::invoke::<_, String>(
                                         "set_account_sync_window",
                                         &SetSyncWindowArgs {
@@ -1260,24 +1262,25 @@ pub fn init(
             let Some(row) = dfs_current_row.borrow().clone() else {
                 return;
             };
-            if apply
-                && !tauri::confirm_dialog(&format!(
-                    "Run opst_fix repair on '{}'?\n\nThis writes structural repairs (R1–R13) directly to the file.",
-                    row.name
-                ))
-            {
-                return;
-            }
-            set_hidden("dfs-repair-log", false);
-            set_text(
-                "dfs-repair-log",
-                if apply {
-                    "Running opst_fix + check + verify…"
-                } else {
-                    "Scanning PST integrity…"
-                },
-            );
             spawn_local(async move {
+                if apply
+                    && !tauri::confirm_dialog(&format!(
+                        "Run opst_fix repair on '{}'?\n\nThis writes structural repairs (R1–R13) directly to the file.",
+                        row.name
+                    ))
+                    .await
+                {
+                    return;
+                }
+                set_hidden("dfs-repair-log", false);
+                set_text(
+                    "dfs-repair-log",
+                    if apply {
+                        "Running opst_fix + check + verify…"
+                    } else {
+                        "Scanning PST integrity…"
+                    },
+                );
                 match tauri::invoke::<_, RepairReportDto>(
                     "repair_pst_store",
                     &RepairPstArgs {
@@ -1635,11 +1638,16 @@ pub fn init(
             let Some(a) = acct else {
                 return;
             };
-            if !tauri::confirm_dialog(&format!("Sign out and remove '{}' from OpenOutlook?", a.email)) {
-                return;
-            }
             let ref_d = Rc::clone(&ref_d);
             spawn_local(async move {
+                if !tauri::confirm_dialog(&format!(
+                    "Sign out and remove '{}' from OpenOutlook?",
+                    a.email
+                ))
+                .await
+                {
+                    return;
+                }
                 match tauri::invoke::<_, String>("remove_account", &AccountIdArg { account_id: a.id }).await {
                     Ok(msg) => {
                         tauri::oo_log(&msg, "warn");
@@ -1816,14 +1824,16 @@ pub fn init(
             let Some(row) = row else {
                 return;
             };
-            if !tauri::confirm_dialog(&format!(
-                "Close '{}' from OpenOutlook?\n\nThe file on disk will NOT be deleted.",
-                row.name
-            )) {
-                return;
-            }
             let ref_d = Rc::clone(&ref_d);
             spawn_local(async move {
+                if !tauri::confirm_dialog(&format!(
+                    "Close '{}' from OpenOutlook?\n\nThe file on disk will NOT be deleted.",
+                    row.name
+                ))
+                .await
+                {
+                    return;
+                }
                 match tauri::invoke::<_, String>(
                     "detach_store",
                     &StoreIdArg {

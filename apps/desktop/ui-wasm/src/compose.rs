@@ -832,6 +832,7 @@ fn ComposeController() -> impl IntoView {
                         && !tauri::confirm_dialog(
                             "Switching to Plain Text will remove fonts, colors, lists, tables, and inline pictures. Continue?",
                         )
+                        .await
                     {
                         return;
                     }
@@ -1745,6 +1746,7 @@ fn ComposeController() -> impl IntoView {
                     && !tauri::confirm_dialog(
                         "Your message mentions an attachment, but no files are attached. Send anyway?",
                     )
+                    .await
                 {
                     return;
                 }

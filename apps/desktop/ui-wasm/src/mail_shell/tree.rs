@@ -1072,11 +1072,11 @@ pub fn prompt_rename_folder(ctx: &ShellCtx, store_id: String, folder_nid: u32, c
 }
 
 pub fn confirm_delete_folder(ctx: &ShellCtx, store_id: String, folder_nid: u32, folder_name: String) {
-    if !tauri::confirm_dialog(&format!("Delete folder \"{folder_name}\"?")) {
-        return;
-    }
     let c = Rc::clone(ctx);
     spawn_local(async move {
+        if !tauri::confirm_dialog(&format!("Delete folder \"{folder_name}\"?")).await {
+            return;
+        }
         match tauri::invoke::<_, OpResult>(
             "delete_folder",
             &DeleteFolderArgs {
@@ -1177,14 +1177,16 @@ pub fn confirm_empty_deleted_items(
     folder_nid: u32,
     folder_name: String,
 ) {
-    if !tauri::confirm_dialog(&format!(
-        "Permanently delete ALL items in \"{folder_name}\"?\n\nThis cannot be undone."
-    )) {
-        return;
-    }
-    set_status(&format!("Emptying \"{folder_name}\"…"));
     let c = Rc::clone(ctx);
     spawn_local(async move {
+        if !tauri::confirm_dialog(&format!(
+            "Permanently delete ALL items in \"{folder_name}\"?\n\nThis cannot be undone."
+        ))
+        .await
+        {
+            return;
+        }
+        set_status(&format!("Emptying \"{folder_name}\"…"));
         match tauri::invoke::<_, OpResult>(
             "empty_deleted_items",
             &EmptyDeletedArgs {

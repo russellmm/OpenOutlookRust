@@ -454,12 +454,12 @@ pub fn delete_selected_messages_permanently(ctx: &ShellCtx) {
     let prompt = format!(
         "Permanently delete {count} message(s)? They will not go to Deleted Items and cannot be recovered."
     );
-    if !tauri::confirm_dialog(&prompt) {
-        set_status("Permanent delete cancelled.");
-        return;
-    }
     let c = Rc::clone(ctx);
     spawn_local(async move {
+        if !tauri::confirm_dialog(&prompt).await {
+            set_status("Permanent delete cancelled.");
+            return;
+        }
         for (sid, nids) in by_store {
             delete_messages_with_mode_async(&c, sid, nids, true).await;
         }
@@ -696,10 +696,14 @@ pub fn perform_not_junk_action(ctx: &ShellCtx, sid: String, nids: Vec<u32>) {
     if sid.is_empty() || nids.is_empty() {
         return;
     }
-    let also_trust = tauri::confirm_dialog(
-        "Move selected message(s) to Inbox?\n\nClick OK to ALSO add the sender to Safe Senders, or Cancel to move without modifying Safe Senders.",
-    );
-    perform_junk_action(ctx, sid, nids, "not_junk", also_trust);
+    let c = Rc::clone(ctx);
+    spawn_local(async move {
+        let also_trust = tauri::confirm_dialog(
+            "Move selected message(s) to Inbox?\n\nClick OK to ALSO add the sender to Safe Senders, or Cancel to move without modifying Safe Senders.",
+        )
+        .await;
+        perform_junk_action(&c, sid, nids, "not_junk", also_trust);
+    });
 }
 
 pub fn run_junk_scan(ctx: &ShellCtx) {

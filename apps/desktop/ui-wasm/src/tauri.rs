@@ -336,10 +336,55 @@ pub fn set_document_title(title: &str) {
     }
 }
 
-pub fn confirm_dialog(message: &str) -> bool {
-    web_sys::window()
-        .and_then(|w| w.confirm_with_message(message).ok())
-        .unwrap_or(false)
+/// Show a confirmation dialog via Tauri's native dialog plugin (`__TAURI__.dialog.confirm`),
+/// falling back to `window.confirm` (supporting both synchronous mocks and async Promise overrides).
+///
+/// NOTE: `tauri-plugin-dialog` replaces `window.confirm` with an `async` function returning a
+/// `Promise`, so calling `web_sys::Window::confirm_with_message` synchronously always coerces
+/// the returned Promise to `false`. Always await this helper instead.
+pub async fn confirm_dialog(message: &str) -> bool {
+    if let Ok(root) = tauri_root() {
+        if let Ok(dialog) = Reflect::get(&root, &JsValue::from_str("dialog")) {
+            if let Ok(confirm_fn) = Reflect::get(&dialog, &JsValue::from_str("confirm"))
+                .and_then(|v| v.dyn_into::<Function>())
+            {
+                let opts = Object::new();
+                let _ = Reflect::set(
+                    &opts,
+                    &JsValue::from_str("title"),
+                    &JsValue::from_str("OpenOutlook"),
+                );
+                if let Ok(ret) = confirm_fn.call2(&dialog, &JsValue::from_str(message), &opts) {
+                    if let Ok(prom) = ret.dyn_into::<Promise>() {
+                        if let Ok(val) = JsFuture::from(prom).await {
+                            return val.as_bool().unwrap_or(false);
+                        }
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    let Some(win) = web_sys::window() else {
+        return false;
+    };
+    if let Ok(confirm_fn) =
+        Reflect::get(&win, &JsValue::from_str("confirm")).and_then(|v| v.dyn_into::<Function>())
+    {
+        if let Ok(ret) = confirm_fn.call1(&win, &JsValue::from_str(message)) {
+            if let Some(b) = ret.as_bool() {
+                return b;
+            }
+            if let Ok(prom) = ret.dyn_into::<Promise>() {
+                return JsFuture::from(prom)
+                    .await
+                    .ok()
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(false);
+            }
+        }
+    }
+    false
 }
 
 pub fn close_window_graceful() {

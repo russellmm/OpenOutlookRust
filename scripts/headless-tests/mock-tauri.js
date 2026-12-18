@@ -1559,6 +1559,7 @@
     dialog: {
       open: async () => "C:\\DummyFiles\\picked.txt",
       save: async (opts) => `C:\\DummyFiles\\${opts?.defaultPath || "saved.eml"}`,
+      confirm: async (msg) => window.confirm(msg),
     },
     window: {
       getCurrentWindow: () => ({

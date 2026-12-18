@@ -888,6 +888,34 @@ window.addEventListener("load", () => {
         );
       },
     ],
+    [
+      "Account Settings -> Data Files -> Remove: Cancel keeps PST, OK detaches PST via async confirm dialog",
+      async () => {
+        await openAccountSettingsFromRibbon();
+        await asTab("datafiles", () => document.querySelectorAll("#as-df-table tbody tr").length === 3, "3 initial data files");
+        const pstRow = document.querySelectorAll("#as-df-table tbody tr")[2];
+        assert(pstRow, "PST archive row present in Data Files table");
+        pstRow.click();
+        await waitFor(() => !$("as-df-remove").disabled, 2000, "Remove button enabled for PST row");
+
+        // Cancel keeps the PST mounted
+        window.__OO_MOCK_CONFIRM(false);
+        await T.expectNoIpc("detach_store", () => $("as-df-remove").click(), 400);
+        assert(document.querySelectorAll("#as-df-table tbody tr").length === 3, "Cancelled Remove must keep PST");
+
+        // Confirm detaches the PST and updates both Data Files table and folder tree
+        window.__OO_MOCK_CONFIRM(true);
+        const call = await T.expectIpc("detach_store", () => $("as-df-remove").click());
+        assert(
+          call.args.storeId === "pst:C:\\DummyArchives\\Archive_2025.pst",
+          `detach_store called with wrong storeId: ${JSON.stringify(call.args)}`
+        );
+        await waitFor(() => document.querySelectorAll("#as-df-table tbody tr").length === 2, 4000, "PST row removed from Data Files");
+        $("btn-as-close").click();
+        await waitFor(() => T.hidden("account-settings-modal"), 2000, "Account Settings closed");
+        await waitFor(() => !T.text("folder-tree").includes("Archive_2025"), 4000, "PST removed from folder tree");
+      },
+    ],
   ];
 
   window.__OO_RUN_SUITE(

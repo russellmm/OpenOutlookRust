@@ -904,21 +904,21 @@ fn CalendarWorkspace() -> impl IntoView {
             return;
         }
         let title = if ev.subject.is_empty() {
-            "(No title)"
+            "(No title)".to_string()
         } else {
-            ev.subject.as_str()
+            ev.subject.clone()
         };
-        if !tauri::confirm_dialog(&format!("Delete \"{title}\" from your calendar?")) {
-            return;
-        }
         let Some(acct_id) = selected_account_id.get_untracked() else {
             return;
         };
         let event_id = ev.event_id.clone();
         let subj = ev.subject.clone();
 
-        set_editor.update(|st| st.deleting = true);
         spawn_local(async move {
+            if !tauri::confirm_dialog(&format!("Delete \"{title}\" from your calendar?")).await {
+                return;
+            }
+            set_editor.update(|st| st.deleting = true);
             match tauri::invoke_unit(
                 "delete_calendar_event",
                 &DeleteEventArgs {

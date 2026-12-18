@@ -309,8 +309,18 @@ pub fn detach_store(
     if entry.kind == "pst" {
         let mut settings = lock_recover(&state.settings);
         let pb = PathBuf::from(&entry.path);
-        settings.pinned_pst_paths.retain(|p| p != &pb);
-        settings.editable_pst_paths.retain(|p| p != &pb);
+        let same_path = |p: &PathBuf| {
+            #[cfg(target_os = "windows")]
+            {
+                p.to_string_lossy().eq_ignore_ascii_case(&pb.to_string_lossy())
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                p == &pb
+            }
+        };
+        settings.pinned_pst_paths.retain(|p| !same_path(p));
+        settings.editable_pst_paths.retain(|p| !same_path(p));
         settings.store_order.retain(|id| id != &store_id);
         let _ = settings.save_atomic(&state.config_files.settings);
     }
