@@ -6,9 +6,9 @@
 
 ---
 
-## 1. Current State & Gaps
+## 1. Background & Pre-Implementation Gaps *(Resolved in v0.1.41)*
 
-Today, the Classic Outlook proofing checkboxes exist in **File → Options → Mail** and **Editor Options → Proofing** and persist cleanly in `openoutlook-rust-settings.json` (`OutlookOptions` in `crates/oo-domain/src/settings.rs`), **but Compose does not yet wire or execute them**:
+Prior to `v0.1.41 (Rev 66)`, the Classic Outlook proofing checkboxes existed in **File → Options → Mail** and **Editor Options → Proofing** and persisted cleanly in `openoutlook-rust-settings.json` (`OutlookOptions` in `crates/oo-domain/src/settings.rs`), **but Compose did not yet wire or execute them**:
 
 - `apps/desktop/frontend/compose.html`:
   - `#editor` (`contenteditable="true"`) and `#plain-editor` (`<textarea>`) hardcode `spellcheck="true"` regardless of `options.spell_check_as_you_type`.
@@ -194,10 +194,10 @@ Draggable modal matching the existing Check Names / Select Names dialogs:
 
 ---
 
-## 7. Implementation Order
+## 7. Implementation Status
 
-1. **Step 1 — `crates/oo-spell` + `crates/oo-ipc` DTOs:** Tokenizer, rule filters, `CustomDictionary`, Windows `ISpellChecker` backend, Linux `spellbook` backend, and unit tests.
-2. **Step 2 — Backend Tauri commands:** Wire `AppState::{custom_dict, spell_checker}`, `check_compose_spelling`, and `add_word_to_custom_dictionary` in `apps/desktop/src-tauri`.
-3. **Step 3 — Compose UI & pre-send flow:** Wire `spell_check_as_you_type` onto `#f-subject`/`#editor`/`#plain-editor`, add **Spelling (`F7`)** ribbon button & `#spelling-modal` in `compose.html` + `compose.rs`, and hook `check_spelling_before_sending` into `do_send`.
-4. **Step 4 — E2E tests, WASM rebuild, release build & docs:** Add `suite-compose.js` tests, verify all gates, rebuild WASM + release executable, and update `README.md`, `DESIGN_SPEC.md`, and `HANDOFF.md`.
-5. **Step 5 (Optional future phase):** Integrate pure-Rust `harper-core` for offline grammar and frequently-confused-words checking (`spell_mark_grammar_errors`, `spell_frequently_confused_words`, `spell_grammar_with_spelling`).
+- [x] **Step 1 — `crates/oo-spell` + `crates/oo-ipc` DTOs:** Tokenizer, rule filters, `CustomDictionary`, Windows `ISpellChecker` backend, pure-Rust Linux dictionary backend, and unit tests *(shipped in `v0.1.41 / Rev 66`)*.
+- [x] **Step 2 — Backend Tauri commands:** Wired `AppState::custom_dict`, `check_compose_spelling`, and `add_word_to_custom_dictionary` in `apps/desktop/src-tauri` *(shipped in `v0.1.41 / Rev 66`)*.
+- [x] **Step 3 — Compose UI & pre-send flow:** Wired `spell_check_as_you_type` onto `#f-subject`/`#editor`/`#plain-editor`, added **Spelling (`F7`)** ribbon button & `#spelling-modal` in `compose.html` + `compose.rs`, and hooked `check_spelling_before_sending` into `do_send` *(shipped in `v0.1.41 / Rev 66`)*.
+- [x] **Step 4 — E2E tests, WASM rebuild, release build & docs:** Added `suite-compose.js` tests, verified all gates, rebuilt WASM + release executable, and updated `README.md`, `DESIGN_SPEC.md`, and `HANDOFF.md` *(shipped in `v0.1.41 / Rev 66`)*.
+- [ ] **Step 5 (Optional Phase 2):** Integrate pure-Rust `harper-core` for offline grammar and frequently-confused-words checking (`spell_mark_grammar_errors`, `spell_frequently_confused_words`, `spell_grammar_with_spelling`).

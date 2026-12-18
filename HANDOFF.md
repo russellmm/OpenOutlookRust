@@ -1,12 +1,13 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
-**Last Updated:** 2026-12-13  
+**Last Updated:** 2026-12-18  
 **Current Version:** `v0.1.43 (Rev 68)`  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
 **JS-to-Rust Migration Log:** [rustmigration.md](rustmigration.md)  
 **Code Review & Hardening Log:** [CODE_REVIEW_2026-12-10.md](CODE_REVIEW_2026-12-10.md)  
 **Spell Checking Plan:** [SPELLCHECK_PLAN.md](SPELLCHECK_PLAN.md)  
+**OAuth Legal Docs (GitHub):** [PRIVACY.md](PRIVACY.md) · [TERMS.md](TERMS.md) *(used on Google Auth Platform Branding so personal desktop OAuth can run **In production** without the 7-day Testing token expiry)*  
 **Built Linux Package:** `dist/openoutlook-rust_0.1.18_amd64.deb` (7.4 MB, gitignored)  
 **Windows 11 Standalone Build:** `scripts/build-windows-docker.sh` → `dist/windows-x64/` (`OpenOutlook.exe` + `WebView2Loader.dll` + `openoutlook-oauth.json`)
 
@@ -70,7 +71,7 @@ The Docker build runs:
 | `crates/oo-html/` | HTML email sanitizer, CSP lock-down, `cid:` → `oo-img` rewrite, CSS beacon & 1×1 pixel filter, dark-mode stripper + `color-scheme: light only`, outgoing compose `data:`→`cid:` & HTML↔plain-text (`compose.rs`) | `src/lib.rs`, `src/image.rs`, `src/compose.rs` |
 | `crates/oo-junk/` | Exact 19 OpenOutlook Junk Cleaner / Inbox Cleaner rules, Safe/Blocked lists + tab mutators, From-line keywords, Outlook `.txt` import/export, read-only `.ost` junk list importer, cleaner log | `src/config.rs`, `src/rules.rs`, `src/lists.rs`, `src/lib.rs` |
 | `crates/oo-spell/` | Offline spell-checking engine, Unicode/UTF-16 tokenizer, Outlook proofing filters, atomic `0600` `openoutlook-rust-custom-dict.txt`, Windows `ISpellChecker` COM backend, pure-Rust Linux system dict backend | `src/lib.rs`, `src/tokenizer.rs`, `src/custom_dict.rs`, `src/backend_win.rs`, `src/backend_linux.rs` |
-| `apps/desktop/src-tauri/` | Modular Tauri v2 backend (`main.rs` + `commands/{accounts,calendar,compose,junk,mail,people,scheduler,settings,ui}.rs`, `sync_engine.rs`, `tray.rs`, `gpu_select.rs`, `remote_img.rs`, `sample_pst.rs`, `secret_probe.rs`), custom `oo-img` URI scheme, single-instance lock, system tray + Unity D-Bus dock badge, Linux multi-GPU binding, multi-window capabilities | `src/main.rs`, `src/commands/*.rs`, `src/tray.rs`, `src/gpu_select.rs`, `build.rs`, `capabilities/*.json` |
+| `apps/desktop/src-tauri/` | Modular Tauri v2 backend (`main.rs` + `app_log.rs` + `commands/{accounts,calendar,compose,junk,mail,people,scheduler,settings,ui}.rs`, `sync_engine.rs`, `tray.rs`, `gpu_select.rs`, `remote_img.rs`, `sample_pst.rs`, `secret_probe.rs`), persistent 2 MiB rotating `openoutlook-rust.log`, live per-account OAuth expiry tracker, custom `oo-img` URI scheme, single-instance lock, system tray + Unity D-Bus dock badge, Linux multi-GPU binding, multi-window capabilities | `src/main.rs`, `src/app_log.rs`, `src/commands/*.rs`, `src/tray.rs`, `src/gpu_select.rs`, `build.rs`, `capabilities/*.json` |
 | `apps/desktop/ui-wasm/` | Shared Leptos 0.7 (CSR) Rust-WASM UI crate (`oo_ui_wasm_bg.wasm`) powering **100% of all 4 windows**: Core 3-Pane Mail Shell (`mail_shell/*.rs`), Dialogs & Backstage (`main_dialogs/*.rs`), Compose, Calendar, People + Photo Upload, Popout Reader, and Reminders (`scripts/build-wasm-ui.{ps1,sh}`) | `src/{lib,tauri,reminders,reader,people,calendar,compose,compose_dom}.rs`, `src/mail_shell/*.rs`, `src/main_dialogs/*.rs` |
 | `apps/desktop/frontend/` | Thin static HTML/CSS Classic Outlook shell + compiled `wasm/` bundle (zero `localStorage`, **99.9% JS removed** — only 13 lines / 491 bytes of `wasm/boot-*.js` loaders remain) | `index.html`, `styles.css`, `compose.html`, `reader.html`, `reminders.html`, `wasm/boot-*.js`, `wasm/oo_ui_wasm*` |
 
@@ -531,21 +532,34 @@ The Docker build runs:
 - **Account Information, Office Account & Account Settings UI:** Expired accounts now display a red **`⚠ Sign-in expired`** badge (with error tooltip), auto-expand the Connected Mailboxes drawer in **File → Account Information**, replace `Sync Now` on the expired card with a solid-red one-click **`Sign In Again`** button (pre-filled with that account's email hint to reconnect in place without removing the local mirror), show the expired badge in **File → Office Account** and **Account Settings → Email**, and switch Account Settings' `Repair…` toolbar button to **`Sign In Again`** when an expired account is selected.
 - **Verification & Deployment:** Clippy 0 warnings (all 13 native crates + `oo-ui-wasm`), `cargo test --workspace` **123 passed / 0 failed / 3 ignored** (incl. `account_auth_tracker_marks_redacts_and_clears`), Layer 2 headless Edge E2E **48/48 PASS** (incl. Expired Sign-In & Sign In Again E2E test in `suite-main.js`), Windows release exe (`25,809,920` bytes; `oo_ui_wasm_bg.wasm` `2,271,613` bytes) deployed to `C:\my_programs\OpenOutlookRust\{openoutlook-desktop.exe,OpenOutlook.exe}`.
 
-**Next steps:**
-1. Not yet tried by hand in the running app with the user's own PSTs (open, read, move/copy, repair).
-3. Optional recorded-IPC contract replay against real Tauri commands (`TEST_GAP_ANALYSIS.md` step 3 remainder) and Compose link check.
-4. Junk rules suggested from the real Junk folder but not built yet: one domain sending under 3+ display names, a Subject keyword list, and more insurer / lender brands for Impersonation (checking the subject too).
-5. Optional: import messages over 25 MB into Hotmail by recreating them with Graph upload sessions (attachments up to 150 MB) instead of raw MIME import.
-6. Phase F (below).
-
 ---
 
-## 5. Remaining Roadmap (What to Build Next)
+## 5. Prioritized Next Steps & Remaining Roadmap
 
-1. **Phase F — Power-User Polish & Installers** *(Next recommended phase!)*
-   - Configurable keyboard shortcuts (`openoutlook-rust-shortcuts.json`).
-   - ~~Persistent 2 MB rotating `openoutlook-rust.log` + **View Log** viewer~~ *(Completed in `v0.1.42 / Rev 67`)*.
-   - Responsive ribbon collapse and Windows 11 MSI/NSIS installer packaging.
+### 5.1 Real-World Daily-Driver Validation *(First Priority)*
+1. **Hands-on PST archive verification:** Open a **copy** of a real `.pst` archive in the running app and exercise reading, searching, cross-store copy/move, and **Verify PST Integrity** / Repair.
+2. **Confirm Gmail long-lived token:** Verify Gmail continues syncing past 7 days now that Google Auth Platform is switched from *Testing* to **In production** (using [PRIVACY.md](PRIVACY.md) and [TERMS.md](TERMS.md) on GitHub) and inspect `openoutlook-rust.log` via **Send/Receive → Sync Log** if any sync warning occurs.
+
+### 5.2 High-Value Feature Additions
+1. **Junk Cleaner v2 (`crates/oo-junk`):**
+   - Flag one domain sending under 3+ distinct display names.
+   - Add a Subject-line junk keyword list alongside From-line keywords.
+   - Expand insurer / lender brand list for **Impersonation** and check Subject in addition to From.
+2. **Offline Grammar & Confused-Words Checking ([SPELLCHECK_PLAN.md](SPELLCHECK_PLAN.md) Phase 2):**
+   - Wire the remaining 3 proofing checkboxes (`spell_mark_grammar_errors`, `spell_frequently_confused_words`, `spell_grammar_with_spelling`) using pure-Rust `harper-core` (100% offline, zero C/FFI).
+3. **Large (>25 MB) Hotmail PST-to-Cloud Import:**
+   - Recreate messages >25 MB via Microsoft Graph `createUploadSession` (attachments up to 150 MB) instead of failing the raw MIME upload cap.
+4. **Configurable Keyboard Shortcuts (`openoutlook-rust-shortcuts.json`):**
+   - Persist custom keybindings and add a shortcuts customization editor in **File → Options**.
+
+### 5.3 Phase F — Polish, Packaging & Test Hardening
+- ~~Persistent 2 MiB rotating `openoutlook-rust.log` + live **Sync & Activity Log** viewer~~ *(Completed in `v0.1.42 / Rev 67`)*.
+- ~~Per-account `⚠ Sign-in expired` status + one-click **Sign In Again**~~ *(Completed in `v0.1.43 / Rev 68`)*.
+- **Windows 11 Installer & Responsive Ribbon:** Package an NSIS/MSI installer for clean upgrades & Start Menu integration, and add responsive narrow-window ribbon collapse.
+- **Test & Maintenance Follow-Ups ([TEST_GAP_ANALYSIS.md](TEST_GAP_ANALYSIS.md), [CODE_REVIEW_2026-12-10.md](CODE_REVIEW_2026-12-10.md)):**
+  - Recorded-IPC contract replay (`TEST_GAP_ANALYSIS.md` step 3 remainder) replaying headless E2E `{cmd, args}` against real Tauri commands.
+  - Compose link-click test, optional CDP real mouse/keyboard input, and `tauri-driver` real-exe smoke test.
+  - Track `L4` upstream `proc-macro-error2 v2.0.1` future-incompat warning when upgrading `leptos`.
 
 ---
 

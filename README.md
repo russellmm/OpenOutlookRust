@@ -4,7 +4,7 @@
 
 - **Tiny native footprint:** ~7.4 MB Linux `.deb`, zero bundled Chromium, no C code in the app, and **zero OpenSSL runtime dependency** (pure-Rust `rustls` + `oo7` `native_crypto`).
 - **Offline-first PST engine in pure Rust:** [`openpst-rs`](crates/openpst-rs/README.md) (`forbid(unsafe_code)`) reads and edits Unicode PSTs in place with atomic crash-journaled writes, SCANPST-style checking & repair (`check` / `verify` / `fix`, rules R1–R14), files over 8 GB, and no message size cap. It is a port of the original OpenOutlook C11 engine (which stays in that project), verified byte for byte against it.
-- **Comprehensive documentation:** See [DESIGN_SPEC.md](DESIGN_SPEC.md) for the complete architecture & technical specification, [crates/openpst-rs/README.md](crates/openpst-rs/README.md) for the PST engine, [HANDOFF.md](HANDOFF.md) for build history and roadmap, [rustmigration.md](rustmigration.md) for the JS-to-Rust migration record, and [CODE_REVIEW_2026-12-10.md](CODE_REVIEW_2026-12-10.md) for the code review & hardening log.
+- **Comprehensive documentation:** See [DESIGN_SPEC.md](DESIGN_SPEC.md) for the complete architecture & technical specification, [crates/openpst-rs/README.md](crates/openpst-rs/README.md) for the PST engine, [HANDOFF.md](HANDOFF.md) for build history and prioritized next steps, [rustmigration.md](rustmigration.md) for the JS-to-Rust migration record, [CODE_REVIEW_2026-12-10.md](CODE_REVIEW_2026-12-10.md) for the code review & hardening log, [SPELLCHECK_PLAN.md](SPELLCHECK_PLAN.md) for spell-checking architecture, and [PRIVACY.md](PRIVACY.md) / [TERMS.md](TERMS.md) for OAuth branding policies.
 
 ---
 

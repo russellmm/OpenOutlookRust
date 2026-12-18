@@ -95,7 +95,7 @@ There are also a few misleading or no-op checks:
 | **Load more** for large folders (`btn-load-more`, unmocked `load_more_folder_messages`) | ❌ |
 | Reading pane: Download Pictures in the main pane (`btn-load-external`), Trust Sender/Domain, Safe/Block Sender, Reply All, Zoom out, More menu, phishing banner shown in the UI, open/save attachment (`open_attachment`, `save_attachment`), Properties + Copy Headers, Print | ❌ |
 | Edit Draft from Drafts (`btn-edit-draft`, unmocked `load_draft_for_compose`) | ❌ |
-| Toggle folder pane or reading pane, compact folder pane (`rib-toggle-folders`, `rib-toggle-reader`, `btn-folders-collapse`) | ❌ |
+| Toggle folder pane or reading pane, compact folder pane (`rib-toggle-folders`, `rib-toggle-reader`, `btn-folders-collapse`) | ⚠️ Folder Pane Normal / Condensed / Off now tested (`v0.1.40`); Reading Pane menu still open |
 
 ### Folder tree
 | Interaction | Status |
@@ -197,7 +197,13 @@ There are also a few misleading or no-op checks:
   - **Per-test state isolation in `suite-main.js` (`P1-6` / `T3` done):** `window.__OO_RUN_SUITE` now supports `{ isolate: true }` (per-test page reload via `location.replace` + `sessionStorage` in the same headless Edge instance) and `-TestFilter <substring>` in `scripts/test-frontend-headless.ps1`. Every test in `suite-main.js` starts from a fresh DOM, fresh WASM heap, and fresh 3-message mock Inbox; Copy now opens via `Ctrl+Shift+Y` instead of `OOMainDialogs.openMoveCopyModal`.
   - **Real app bugs caught immediately by `T3` isolation:** switching to Calendar or People and clicking **New Appointment** (`rib-cal-new-appt`) or **New Contact** (`rib-ppl-new`) before `get_ui_state` resolved silently did nothing because `populate_accounts()` had not run yet; fixed synchronously in both `calendar.rs` and `people.rs`.
   - **Popout reader link clicks covered:** `suite-reader.js` now clicks both an `https:` link (nested `<span>`) and a `mailto:` link inside `#r-frame`. Layer 2: **44/44**.
-- **Status of section 6:** steps 1, 2, 4, and `P1-6` (`suite-main.js` per-test isolation) done; step 3 & step 7 partially done (`crates/oo-ipc` + Layer 1.5 `sync_engine`/cache/PST tests; full recorded-IPC contract replay still open); the keyboard part of step 5 is done with synthetic events. Steps 5 (CDP input), 6, and 8 remain open.
+- **v0.1.38 – v0.1.43 (Rev 63 – Rev 68, 2026-12-10 – 2026-12-13):**
+  - **v0.1.38 / v0.1.39:** Added `window_geometry_validates_multi_monitor_and_rejects_minimized`, `close_to_tray_requires_option_and_tray_and_not_exiting`, and `opt-close-to-tray` persistence assertion in `suite-main.js`.
+  - **v0.1.40:** Added Folder Pane Normal / Condensed / Off test (header `«`/`»` + View ribbon dropdown + folder click while condensed) in `suite-main.js`. Layer 2: **45/45**.
+  - **v0.1.41:** Added 4 `oo-spell` tests (incl. live Windows `ISpellChecker`) + Compose Spelling `F7` & pre-send interception E2E test in `suite-compose.js`. Layer 2: **46/46**.
+  - **v0.1.42:** Added 5 `app_log` unit tests (redaction, 2 MiB rotation, auth-expired vs. offline classification, status summaries, `ErrorCooldown`) + Sync & Activity Log E2E test (clickable `#status-sync`, live `app-log` / `sync-status` events, Open Log Folder, Clear Log, Send/Receive Sync Log) in `suite-main.js`. Layer 2: **47/47**.
+  - **v0.1.43:** Added `account_auth_tracker_marks_redacts_and_clears` + Expired Sign-In & One-Click Sign In Again E2E test (`account-auth-changed` event, Backstage auto-open drawer, expired badges in Account Info / Office Account / Account Settings, one-click `start_oauth_signin` with `emailHint` clearing expired state) in `suite-main.js`. `cargo test --workspace`: **123 passed / 0 failed / 3 ignored**; Layer 2: **48/48**.
+- **Status of section 6:** steps 1, 2, 4, and `P1-6` (`suite-main.js` per-test isolation) done; step 3 & step 7 partially done (`crates/oo-ipc` + Layer 1.5 `sync_engine`/cache/PST/logger/auth-tracker tests; full recorded-IPC contract replay still open); the keyboard part of step 5 is done with synthetic events. Steps 5 (CDP input), 6, and 8 remain open.
 
 ## 6. Suggested order of work
 
