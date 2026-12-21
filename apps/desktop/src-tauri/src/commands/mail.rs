@@ -360,8 +360,19 @@ pub async fn read_message(
                 .map(|a| format_bytes(a.size.max(0) as u64))
                 .collect();
 
-            let Some(raw_html) = payload.html_opt else {
-                let plain_text = plain_text_opt.unwrap_or_else(|| "(empty message)".to_string());
+            // HTML too large to render safely is shown as its plain-text version instead.
+            let html_too_large = payload
+                .html_opt
+                .as_ref()
+                .is_some_and(|h| h.len() > MAXIMUM_READ_HTML_LENGTH);
+            let Some(raw_html) = payload.html_opt.filter(|_| !html_too_large) else {
+                let plain_text = plain_text_opt.unwrap_or_else(|| {
+                    if html_too_large {
+                        "(This message is too large to display.)".to_string()
+                    } else {
+                        "(empty message)".to_string()
+                    }
+                });
                 let safe_html = plain_text_to_safe_html(&plain_text);
                 return Ok((
                     None,

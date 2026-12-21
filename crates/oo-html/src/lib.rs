@@ -24,7 +24,11 @@ pub use image::{
     validate_image,
 };
 
+/// Largest HTML the compose editor and outgoing drafts accept.
 pub const MAXIMUM_HTML_LENGTH: usize = 512 * 1024;
+/// Largest received HTML the reader renders; retail newsletters routinely run past 512 KiB. Bigger bodies are
+/// shown as plain text by the reader instead.
+pub const MAXIMUM_READ_HTML_LENGTH: usize = 8 * 1024 * 1024;
 pub const MAXIMUM_IMAGE_SOURCES: usize = 64;
 const MAX_CSS_NESTING_DEPTH: usize = 8;
 
@@ -116,7 +120,7 @@ pub struct ProgressiveSanitizedDocument {
 
 #[derive(Debug, thiserror::Error)]
 pub enum SanitizeError {
-    #[error("HTML message exceeds {MAXIMUM_HTML_LENGTH} bytes")]
+    #[error("HTML message is too large to display")]
     TooLarge,
 }
 
@@ -1028,7 +1032,7 @@ fn sanitize_email_html_inner(
     image_url_prefix: &str,
     csp_img_origin: &str,
 ) -> Result<ProgressiveSanitizedDocument, SanitizeError> {
-    if html.len() > MAXIMUM_HTML_LENGTH {
+    if html.len() > MAXIMUM_READ_HTML_LENGTH {
         return Err(SanitizeError::TooLarge);
     }
 
@@ -1854,8 +1858,21 @@ mod tests {
 
     #[test]
     fn enforces_maximum_image_sources_and_html_size_caps() {
+        // Received HTML over the compose cap still renders (large retail newsletters)
+        let newsletter = format!("<p>sale</p>{}", "<div>item</div>".repeat(MAXIMUM_HTML_LENGTH / 15 + 1));
+        assert!(newsletter.len() > MAXIMUM_HTML_LENGTH);
+        let doc = sanitize_email_html(
+            &newsletter,
+            &HashMap::new(),
+            &HashMap::new(),
+            "oo-img://localhost/msg/1/",
+            "oo-img://localhost",
+        )
+        .expect("HTML over the compose cap must still be readable");
+        assert!(doc.html.contains("sale"));
+
         // Oversized HTML
-        let huge = "a".repeat(MAXIMUM_HTML_LENGTH + 1);
+        let huge = "a".repeat(MAXIMUM_READ_HTML_LENGTH + 1);
         assert!(matches!(
             sanitize_email_html(
                 &huge,

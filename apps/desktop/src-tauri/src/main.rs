@@ -44,7 +44,7 @@ use oo_domain::{
 use oo_gmail::{GmailClient, MimeAttachment, OutgoingMimeMessage, build_rfc2822_mime};
 use oo_graph::{GRAPH_MAX_ATTACHMENT_BYTES, GraphClient, GraphContactUpsert};
 use oo_html::{
-    ComposeSanitizeMode, DecodedPixelBudget, HtmlImageSource, MAXIMUM_HTML_LENGTH,
+    ComposeSanitizeMode, DecodedPixelBudget, HtmlImageSource, MAXIMUM_HTML_LENGTH, MAXIMUM_READ_HTML_LENGTH,
     MAXIMUM_IMAGE_BYTES, MAXIMUM_IMAGE_SOURCES, SanitizeStats, ServedImageSlot,
     plain_text_to_safe_html, prepare_outgoing_compose_html, sanitize_compose_html,
     sanitize_compose_html_for_editor, sanitize_email_html_progressive, try_parse_link,
