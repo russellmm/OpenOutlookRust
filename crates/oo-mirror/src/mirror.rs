@@ -275,10 +275,21 @@ impl AccountMirror {
         if let Some(mut existing) = self.db.get_folder(remote_id)? {
             if existing.display_name != display_name {
                 // Rename PST folder cleanly if the display name improved (e.g. Gmail `SENT` -> `Sent`).
-                if self.pst.folder_rename(existing.pst_nid, display_name).is_ok() {
+                // The mirror owns its PST layout, so special folders (Gmail `INBOX` / `TRASH` bound to
+                // Inbox / Deleted Items) are renamed too.
+                if self.pst.folder_rename_special(existing.pst_nid, display_name).is_ok() {
                     existing.display_name = display_name.to_string();
                     existing.role = role;
                     self.db.upsert_folder(&existing)?;
+                } else if let Some(target) = self.empty_unmapped_namesake(existing.pst_nid, display_name)? {
+                    // The name is held by an empty folder no remote folder maps to (e.g. the PST's own
+                    // `Drafts` beside an empty Gmail `DRAFT`): map to it and drop the empty duplicate.
+                    let old = existing.pst_nid;
+                    existing.pst_nid = target;
+                    existing.display_name = display_name.to_string();
+                    existing.role = role;
+                    self.db.upsert_folder(&existing)?;
+                    let _ = self.pst.folder_purge(old);
                 }
             }
             return Ok(existing.pst_nid);
@@ -295,7 +306,7 @@ impl AccountMirror {
 
         let pst_nid = if role == FolderRole::DeletedItems && self.pst.deleted_items() != 0 {
             let del_nid = self.pst.deleted_items();
-            let _ = self.pst.folder_rename(del_nid, display_name);
+            let _ = self.pst.folder_rename_special(del_nid, display_name);
             del_nid
         } else {
             match self.pst.folder_find(parent_nid, display_name) {
@@ -316,6 +327,30 @@ impl AccountMirror {
             last_sync_unix: now_unix(),
         })?;
         Ok(pst_nid)
+    }
+
+    /// For a mapped folder that is empty (no PST items, no subfolders, no synced messages): its sibling named
+    /// `name` (case-insensitive) when that sibling is empty too and no remote folder maps to it.
+    fn empty_unmapped_namesake(&self, nid: u32, name: &str) -> Result<Option<u32>> {
+        let Ok(info) = self.pst.folder_info(nid) else { return Ok(None) };
+        if info.content_count != 0 || info.has_subfolders {
+            return Ok(None);
+        }
+        let folders = self.db.list_folders()?;
+        if let Some(mapped) = folders.iter().find(|f| f.pst_nid == nid) {
+            if !self.db.list_message_ids_in_folder(&mapped.remote_id, 0)?.is_empty() {
+                return Ok(None);
+            }
+        }
+        let wanted = name.to_lowercase();
+        let target = self.pst.folder_children(info.parent)?.into_iter().find(|c| {
+            c.nid != nid
+                && c.name.to_lowercase() == wanted
+                && c.content_count == 0
+                && !c.has_subfolders
+                && !folders.iter().any(|f| f.pst_nid == c.nid)
+        });
+        Ok(target.map(|c| c.nid))
     }
 
     /// Removes empty, non-protected top-level folders that are not mapped to any remote folder

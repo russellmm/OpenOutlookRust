@@ -472,6 +472,23 @@ impl Ops {
 
     pub fn fo_rename(&mut self, nid: u32, name: &str) -> Result<()> {
         self.check_user_folder(nid)?;
+        self.set_folder_name(nid, name)
+    }
+
+    /// Renames a folder even when it is a special folder (Inbox, Deleted Items, Drafts, ...): only the store
+    /// root is refused here (the API refuses the IPM subtree too). For a program that owns the store's layout,
+    /// e.g. a mail mirror giving a provider's folder its display name; the user-facing rename stays `fo_rename`.
+    pub fn fo_rename_special(&mut self, nid: u32, name: &str) -> Result<()> {
+        if nid & 0x1F != 2 {
+            bail!(Arg, "0x{nid:x} is not a normal folder");
+        }
+        if nid == ROOT {
+            bail!(Refused, "folder 0x{nid:x} is a store root and cannot be renamed");
+        }
+        self.set_folder_name(nid, name)
+    }
+
+    fn set_folder_name(&mut self, nid: u32, name: &str) -> Result<()> {
         check_name(name)?;
         let par = self.parent_of(nid)?;
         if self.sibling_clash(par, name, nid)? {

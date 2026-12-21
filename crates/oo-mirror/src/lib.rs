@@ -588,4 +588,56 @@ mod tests {
         assert_eq!(mirror.pst().messages(sent_nid).unwrap().len(), 1);
         assert_eq!(mirror.pst().messages(inbox_nid).unwrap().len(), 1);
     }
+
+    #[test]
+    fn gmail_special_folders_take_their_display_names() {
+        // Older builds mapped Gmail's raw system labels onto the PST's special folders; a later sync must still
+        // rename them (the user-facing rename refuses special folders, the mirror's must not).
+        let tmp = TempDirGuard::new("gmail-special-names");
+        let mut mirror =
+            AccountMirror::open_or_create(&tmp.0, "acct-g", "user@gmail.com", "Gmail", 12).unwrap();
+        let raw = [
+            ("INBOX", "Inbox", FolderRole::Inbox),
+            ("TRASH", "Trash", FolderRole::DeletedItems),
+            ("DRAFT", "Drafts", FolderRole::Drafts),
+        ];
+        let mut nids = Vec::new();
+        for (id, _, role) in raw {
+            nids.push(mirror.ensure_folder_mapping(id, id, None, role).unwrap());
+        }
+        assert!(
+            mirror.pst().folder_is_protected(nids[1]).unwrap(),
+            "TRASH must sit on the PST's protected Deleted Items folder"
+        );
+        for ((id, name, role), nid) in raw.into_iter().zip(&nids) {
+            assert_eq!(mirror.ensure_folder_mapping(id, name, None, role).unwrap(), *nid);
+            assert_eq!(mirror.sync_db().get_folder(id).unwrap().unwrap().display_name, name);
+            assert_eq!(mirror.pst().folder_info(*nid).unwrap().name, name);
+        }
+    }
+
+    #[test]
+    fn gmail_draft_takes_over_an_empty_unmapped_drafts_folder() {
+        // A mirror with an empty Gmail `DRAFT` folder beside an empty, unmapped `Drafts`: the rename clashes,
+        // so `DRAFT` is mapped onto `Drafts` and the empty duplicate is removed.
+        let tmp = TempDirGuard::new("gmail-draft-namesake");
+        let mut mirror =
+            AccountMirror::open_or_create(&tmp.0, "acct-g", "user@gmail.com", "Gmail", 12).unwrap();
+        let ipm = mirror.pst().ipm_root();
+        let drafts = match mirror.pst().folder_find(ipm, "Drafts") {
+            Ok(nid) => nid,
+            Err(_) => mirror.pst_mut().folder_create(ipm, "Drafts", Some("IPF.Note")).unwrap(),
+        };
+        let old = mirror.ensure_folder_mapping("DRAFT", "DRAFT", None, FolderRole::Drafts).unwrap();
+        assert_ne!(old, drafts);
+
+        let nid = mirror.ensure_folder_mapping("DRAFT", "Drafts", None, FolderRole::Drafts).unwrap();
+        assert_eq!(nid, drafts);
+        let mapped = mirror.sync_db().get_folder("DRAFT").unwrap().unwrap();
+        assert_eq!((mapped.pst_nid, mapped.display_name.as_str()), (drafts, "Drafts"));
+        let names: Vec<String> = mirror.pst().folder_children(ipm).unwrap().into_iter().map(|c| c.name).collect();
+        assert!(!names.iter().any(|n| n == "DRAFT"), "empty DRAFT duplicate must be removed: {names:?}");
+        // stable on the next sync
+        assert_eq!(mirror.ensure_folder_mapping("DRAFT", "Drafts", None, FolderRole::Drafts).unwrap(), drafts);
+    }
 }

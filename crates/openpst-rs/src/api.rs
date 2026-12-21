@@ -54,6 +54,15 @@ impl Pst {
         })
     }
 
+    /// Renames a folder even if it is a special folder (Inbox, Deleted Items, Drafts, ...), for a program
+    /// that owns the store's layout such as a mail mirror. The store root and the IPM subtree stay refused.
+    pub fn folder_rename_special(&mut self, nid: u32, name: &str) -> Result<()> {
+        if nid == self.ipm_root() {
+            bail!(Refused, "folder 0x{nid:x} is a store root and cannot be renamed");
+        }
+        self.txn(|o| o.fo_rename_special(nid, name))
+    }
+
     pub fn folder_move(&mut self, nid: u32, dest_parent: u32) -> Result<()> {
         self.txn(|o| {
             guard(o, nid)?;
