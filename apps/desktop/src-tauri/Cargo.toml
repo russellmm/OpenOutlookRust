@@ -32,6 +32,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 url = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+open = "5"
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 
 [lints]

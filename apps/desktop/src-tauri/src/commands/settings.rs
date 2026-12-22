@@ -211,8 +211,7 @@ pub fn open_external_url(url: String, app: AppHandle) -> Result<(), String> {
     let safe_url = try_parse_link(&url).ok_or_else(|| {
         "Rejected link: only http://, https://, or mailto: URLs are allowed".to_string()
     })?;
-    app.opener()
-        .open_url(&safe_url, None::<&str>)
+    portal::open_outside(&app, &safe_url)
         .map_err(|e| format!("Failed opening external URL: {e}"))
 }
 
@@ -252,8 +251,7 @@ pub fn open_app_log_folder(state: State<'_, AppState>, app: AppHandle) -> Result
         .ok_or_else(|| "Could not determine log directory.".to_string())?;
     oo_domain::ensure_private_dir(dir)
         .map_err(|e| format!("Failed creating log directory: {e}"))?;
-    app.opener()
-        .open_path(dir.to_string_lossy().as_ref(), None::<&str>)
+    portal::open_outside(&app, dir.to_string_lossy().as_ref())
         .map_err(|e| format!("Failed opening log folder: {e}"))?;
     Ok(format!("Opened log folder {}", dir.display()))
 }

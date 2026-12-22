@@ -1806,8 +1806,7 @@ pub async fn open_attachment(
     .await
     .map_err(|e| format!("Open attachment worker failed: {e}"))??;
 
-    app.opener()
-        .open_path(file_path.to_string_lossy().as_ref(), None::<&str>)
+    portal::open_outside(&app, file_path.to_string_lossy().as_ref())
         .map_err(|e| format!("Failed opening attachment: {e}"))?;
     Ok(format!("Opened attachment '{safe_name}'."))
 }

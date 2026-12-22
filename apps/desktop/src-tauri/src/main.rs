@@ -2,6 +2,7 @@
 
 mod app_log;
 mod gpu_select;
+mod portal;
 mod remote_img;
 mod sample_pst;
 mod secret_probe;
@@ -68,7 +69,6 @@ use oo_ipc::{
 };
 use sync_engine::{OutgoingComposeFile, OutgoingComposePayload, StoredOAuthConfig};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
-use tauri_plugin_opener::OpenerExt;
 
 const MAX_CACHED_MESSAGES: usize = 24;
 const MAX_CACHE_BYTES: usize = 64 * 1024 * 1024;
@@ -1133,6 +1133,7 @@ fn main() {
         &early_opts.webkit_gpu_preference,
         early_opts.webkit_disable_dmabuf_on_nvidia_wayland,
     );
+    portal::use_desktop_file_boxes();
 
     let app_state = AppState::new();
     let cache_for_protocol = Arc::clone(&app_state.image_cache);

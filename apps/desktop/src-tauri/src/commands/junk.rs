@@ -601,8 +601,7 @@ pub fn open_junk_keywords_file(state: State<'_, AppState>, app: AppHandle) -> Re
         let kw = lock_recover(&state.junk_keywords).clone();
         kw.save_atomic(path).map_err(|e| e.to_string())?;
     }
-    app.opener()
-        .open_path(path.to_string_lossy().as_ref(), None::<&str>)
+    portal::open_outside(&app, path.to_string_lossy().as_ref())
         .map_err(|e| format!("Failed opening keywords file: {e}"))?;
     Ok(format!("Opened {}", path.display()))
 }

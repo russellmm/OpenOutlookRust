@@ -71,9 +71,7 @@ pub async fn start_oauth_signin(
         move |auth_url| {
             let safe = try_parse_link(auth_url)
                 .ok_or_else(|| "OAuth authorize URL failed validation".to_string())?;
-            app_for_browser
-                .opener()
-                .open_url(&safe, None::<&str>)
+            portal::open_outside(&app_for_browser, &safe)
                 .map_err(|e| format!("Failed launching browser for OAuth sign-in: {e}"))
         },
     )
@@ -1017,8 +1015,7 @@ pub fn open_file_location(path: String, app: AppHandle) -> Result<String, String
     if !dir.exists() {
         return Err(format!("Folder does not exist: {}", dir.display()));
     }
-    app.opener()
-        .open_path(dir.to_string_lossy().as_ref(), None::<&str>)
+    portal::open_outside(&app, dir.to_string_lossy().as_ref())
         .map_err(|e| format!("Failed opening folder: {e}"))?;
     Ok(format!("Opened folder {}", dir.display()))
 }
