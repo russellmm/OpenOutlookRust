@@ -1,7 +1,7 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-21  
-**Current Version:** `v0.1.45 (Rev 70)` (Linux package built, `0.1.44` is the installed one; the Windows exe is still `0.1.43`, nothing changed there)  
+**Current Version:** `v0.1.45 (Rev 70)` (installed on Linux 2026-12-21; the Windows exe is still `0.1.43`, nothing changed there)  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
 **JS-to-Rust Migration Log:** [rustmigration.md](rustmigration.md)  
