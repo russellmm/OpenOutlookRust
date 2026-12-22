@@ -3,18 +3,52 @@
 //! The program runs through XWayland on some PCs (see `gpu_select`), and there GTK 3's file box
 //! loses its icons, and whole parts with them, on a scaled screen. With `GTK_USE_PORTAL=1` the
 //! same `GtkFileChooserNative` lets the desktop show its file window.
+//!
+//! That variable and the ones `gpu_select` sets are meant for this program alone: whatever it
+//! opens (browser, file manager, a document's program) gets the environment it was started with.
 
 #[cfg(target_os = "linux")]
 use std::path::Path;
 #[cfg(target_os = "linux")]
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::{ffi::OsString, sync::OnceLock};
 
 #[cfg(target_os = "linux")]
 const VARIABLE: &str = "GTK_USE_PORTAL";
 
-/// True when this program set the variable itself, so other programs must not get it.
+/// Every variable this program changes for itself, here and in `gpu_select`.
 #[cfg(target_os = "linux")]
-static SET_HERE: AtomicBool = AtomicBool::new(false);
+const CHANGED_HERE: [&str; 6] = [
+    VARIABLE,
+    "GDK_BACKEND",
+    "EGL_PLATFORM",
+    "WEBKIT_DISABLE_DMABUF_RENDERER",
+    "WEBKIT_WEB_RENDER_DEVICE_FILE",
+    "OPENOUTLOOK_ACTIVE_GPU_DESC",
+];
+
+/// Those variables as they were when the program started (`None`: not set).
+#[cfg(target_os = "linux")]
+static ORIGINAL: OnceLock<Vec<(&str, Option<OsString>)>> = OnceLock::new();
+
+/// Notes the environment the program was started with. Must be called before any of it is changed.
+pub fn remember_environment() {
+    #[cfg(target_os = "linux")]
+    ORIGINAL.get_or_init(|| CHANGED_HERE.map(|name| (name, std::env::var_os(name))).into());
+}
+
+/// Gives a program about to be started the original values back.
+#[cfg(target_os = "linux")]
+fn restore_environment(
+    command: &mut std::process::Command,
+    original: &[(&str, Option<OsString>)],
+) {
+    for (name, value) in original {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+}
 
 /// Asks GTK to use the desktop's file window, when there is one and the user has not decided.
 ///
@@ -23,7 +57,6 @@ pub fn use_desktop_file_boxes() {
     #[cfg(target_os = "linux")]
     if std::env::var_os(VARIABLE).is_none() && has_file_portal(Path::new("/usr/share")) {
         std::env::set_var(VARIABLE, "1");
-        SET_HERE.store(true, Ordering::Relaxed);
     }
 }
 
@@ -50,9 +83,7 @@ pub fn open_outside(_app: &tauri::AppHandle, target: &str) -> Result<(), String>
 
     let mut last_error = "no program found to open it".to_string();
     for mut command in open::commands(target) {
-        if SET_HERE.load(Ordering::Relaxed) {
-            command.env_remove(VARIABLE);
-        }
+        restore_environment(&mut command, ORIGINAL.get().map_or(&[], Vec::as_slice));
         command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -82,6 +113,17 @@ pub fn open_outside(app: &tauri::AppHandle, target: &str) -> Result<(), String> 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opened_programs_get_the_original_values() {
+        let mut command = std::process::Command::new("true");
+        command.env("GDK_BACKEND", "x11");
+        let original = [("GDK_BACKEND", None), ("EGL_PLATFORM", Some("wayland".into()))];
+        restore_environment(&mut command, &original);
+        let envs: Vec<_> = command.get_envs().collect();
+        assert!(envs.contains(&("GDK_BACKEND".as_ref(), None)));
+        assert!(envs.contains(&("EGL_PLATFORM".as_ref(), Some("wayland".as_ref()))));
+    }
 
     #[test]
     fn file_portal_needs_the_service_and_a_backend_with_file_boxes() {

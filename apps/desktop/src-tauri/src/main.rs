@@ -1120,6 +1120,7 @@ fn schedule_debounced_window_geometry_save(app: &AppHandle, state: &AppState) {
 }
 
 fn main() {
+    portal::remember_environment();
     // Load saved GPU preference before GTK/WebKit or worker threads start so WebKitGTK
     // binds to the chosen GPU (or default display GPU) and avoids headless LLM GPUs.
     let early_cfg = RustConfigFiles::resolve();

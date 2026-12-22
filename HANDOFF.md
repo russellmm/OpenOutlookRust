@@ -1,14 +1,14 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
 **Last Updated:** 2026-12-21  
-**Current Version:** `v0.1.44 (Rev 69)` (installed on Linux 2026-12-21; the Windows exe is still `0.1.43`, nothing changed there)  
+**Current Version:** `v0.1.45 (Rev 70)` (Linux package built, `0.1.44` is the installed one; the Windows exe is still `0.1.43`, nothing changed there)  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
 **JS-to-Rust Migration Log:** [rustmigration.md](rustmigration.md)  
 **Code Review & Hardening Log:** [CODE_REVIEW_2026-12-10.md](CODE_REVIEW_2026-12-10.md)  
 **Spell Checking Plan:** [SPELLCHECK_PLAN.md](SPELLCHECK_PLAN.md)  
 **OAuth Legal Docs (GitHub):** [PRIVACY.md](PRIVACY.md) · [TERMS.md](TERMS.md) *(used on Google Auth Platform Branding so personal desktop OAuth can run **In production** without the 7-day Testing token expiry)*  
-**Built Linux Package:** `dist/openoutlook-rust_0.1.44_amd64.deb` (8.2 MB, gitignored)  
+**Built Linux Package:** `dist/openoutlook-rust_0.1.45_amd64.deb` (8.2 MB, gitignored)  
 **Windows 11 Standalone Build:** `scripts/build-windows-docker.sh` → `dist/windows-x64/` (`OpenOutlook.exe` + `WebView2Loader.dll` + `openoutlook-oauth.json`)
 
 ---
@@ -20,7 +20,7 @@
 - **PST engine in pure Rust (since `v0.1.9`):** `crates/openpst-rs` ([README](crates/openpst-rs/README.md)), a byte-for-byte port of the original OpenOutlook C11 engine. The app links no C code. Since v0.1.16 the C engine and its FFI crates are no longer in this repo (it lives in the OpenOutlook project); the last commit with them is `2c9cea6` (v0.1.15). Test bench: `crates/pstlab` ([README](crates/pstlab/README.md)).
 - **Cloud mirrors are replicas** of the online mailbox within the "Mail to keep offline" window (default 12 months, or All): Graph delta per folder for Microsoft, history + one copy per label for Gmail.
 - **Zero OpenSSL runtime dependency:** Pure-Rust TLS (`rustls` + `oo7` `native_crypto`).
-- **13 workspace crates (incl. `oo-ipc` & `oo-spell`), clippy 0 warnings (`-D warnings` on workspace & `oo-ui-wasm`), `cargo test --workspace` 125 passing** (plus 3 ignored tests that need real PST copies) and **49/49 headless browser E2E tests passing** (with per-test page-reload isolation in `suite-main.js`).
+- **13 workspace crates (incl. `oo-ipc` & `oo-spell`), clippy 0 warnings (`-D warnings` on workspace & `oo-ui-wasm`), `cargo test --workspace` 126 passing** (plus 3 ignored tests that need real PST copies) and **49/49 headless browser E2E tests passing** (with per-test page-reload isolation in `suite-main.js`).
 - **Strict isolation from original Avalonia `OpenOutlook`:** All Rust config files live under `~/.config/OpenOutlook/openoutlook-rust-*.json` (including `openoutlook-rust-ui-state.json`, which replaced all browser `localStorage` state) so original `settings.json`, `options.json`, `reminders-state.json`, `recent-recipients.json`, `folder-order.json`, and `junk-*.json` are never overwritten (read-only import buttons are provided).
 
 ---
@@ -49,11 +49,11 @@ The Docker build runs:
 
 > **How builds are actually done on this PC (the Docker builder image is not present here):** Windows: `cargo build --release -p openoutlook-desktop`, copy the exe to `C:\StandAlone\OpenOutlookRust\OpenOutlook.exe` (close the app first). Linux: rsync the repo into `~/oo-linux-build` in WSL `Ubuntu`, `chmod -R u+rwX,go+rX apps crates native scripts` (drvfs files can show mode 000), `cargo build --release`, `scripts/build-linux-deb.sh`, copy the `.deb` to `dist/`.
 >
-> **On bare-metal Linux** (this same folder, on the NTFS drive) `cargo build`, `cargo test` and the wasm build run right here. The files have Windows line endings, so the shell scripts fail as they are: run a copy without them (`tr -d '\r'`), and give `build-linux-deb.sh` an `OO_BUILD_DIR` whose `Cargo.toml` has none either, or the version gets a stray character. Run the tests with `TMPDIR` set to a folder of your own: two of them (`oo-domain` `roundtrip_file`, `oo-spell` `custom_dict_roundtrips…`) save straight into the temp folder and fail when that is `/tmp`. Clippy from Rust 1.100 also reports `needless_return` in `tray.rs` (old code, not fixed yet).
+> **On bare-metal Linux** (this same folder, on the NTFS drive) `cargo build`, `cargo test` and the wasm build run right here. The files have Windows line endings, so the shell scripts fail as they are: run a copy without them (`tr -d '\r'`), and give `build-linux-deb.sh` an `OO_BUILD_DIR` whose `Cargo.toml` has none either, or the version gets a stray character. Run the tests with `TMPDIR` set to a folder of your own: two of them (`oo-domain` `roundtrip_file`, `oo-spell` `custom_dict_roundtrips…`) save straight into the temp folder and fail when that is `/tmp`.
 >
 > **PST engine checks** (run after any engine change; details in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing)): `cargo test -p openpst-rs`, `cargo test -p pstlab --features gui --bin pstlab -- --include-ignored`, `OO_TEST_PST=<copy> cargo test -p openoutlook-desktop real_pst -- --ignored`, ScanPST on a file written by the change (`crates/pstlab/scripts/run_scanpst.ps1`).
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `69`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `70`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -79,7 +79,7 @@ The Docker build runs:
 
 ---
 
-## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 69`)
+## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 70`)
 
 ### Foundation & Spike (`v0.1.0 – v0.1.1`, `Rev 1 – 3`)
 - Statically linked C `openpst` (replaced by `openpst-rs` in `v0.1.9`) + pure-Rust TLS + Tauri v2 multi-window desktop shell. The spike's platform findings now live in DESIGN_SPEC §10; `SPIKE_STATUS.md` was removed in `v0.1.16`.
@@ -537,9 +537,14 @@ The Docker build runs:
 **The Desktop's Own File Window on Linux (`v0.1.44`, `Rev 69`, 2026-12-21):**
 - **Fault:** through XWayland (`GDK_BACKEND=x11`, see `gpu_select.rs`) GTK 3's file box lost its icons, the name field, the buttons and the folder list on the 4K screen at 125 %; the log said `drawing failure for widget 'GtkFileChooserDialog'`. The theme is not the cause.
 - **Fix (`portal.rs`):** `rfd` 0.18 opens a `GtkFileChooserNative`, so `GTK_USE_PORTAL=1`, set in `main()` before GTK starts, makes the desktop show its own window (GNOME's Files). It is set only when a portal with file boxes is installed (GTK would wait forever otherwise) and the user has not set the variable. All file boxes go this way: save attachment, export EML, add PST, attach file, contact photo, junk lists.
-- Links, files and folders are now opened by `portal::open_outside`, which keeps the variable out of the programs it starts. `GDK_BACKEND=x11` and the WebKit variables still reach them, as before.
-- **Verification:** release binary from the `.deb` with empty settings and the sample mailbox, driven by AT-SPI. Export EML: Files window shown, closed without saving, then saved (271,121 bytes), both on the real desktop and in a private headless GNOME session; Add PST opened and closed in the headless one. No `drawing failure` in the log. GTK still logs `infinite surface size not supported` on the real desktop when a file box opens, with nothing visibly wrong. Save Attachment itself was not tried (the sample's attachments are inline pictures); it uses the same call.
+- Links, files and folders are now opened by `portal::open_outside`, which keeps the variable out of the programs it starts.
+- **Verification:** release binary from the `.deb` with empty settings and the sample mailbox, driven by AT-SPI. Export EML: Files window shown, closed without saving, then saved (271,121 bytes), both on the real desktop and in a private headless GNOME session; Add PST opened and closed in the headless one. No `drawing failure` in the log. GTK still logs `infinite surface size not supported` on the real desktop when a file box opens, with nothing visibly wrong. Save Attachment: tried by the owner on real mail, looked fine.
 - `cargo test --workspace` **125 passed / 0 failed / 3 ignored**, headless Chrome E2E **49/49**, clippy clean apart from the old `needless_return`.
+
+**Opened Programs Get Their Own Environment Back (`v0.1.45`, `Rev 70`, 2026-12-21):**
+- The browser, file manager and document programs opened from here inherited `GDK_BACKEND=x11` and the WebKit/GPU variables this program sets for itself, so they could run through XWayland too. `portal::remember_environment()` (first line of `main()`) notes the original values and `open_outside` gives them back, also a value the user had set and `EGL_PLATFORM`, which `gpu_select` removes. **A variable newly set or removed by this program must be added to `CHANGED_HERE` in `portal.rs`.**
+- `tray.rs`: the `needless_return` that clippy of Rust 1.100 reports is gone.
+- **Verification:** release binary from the `.deb` in a private headless GNOME session: "Open Log Folder" with a stand-in `xdg-open` that writes down its environment, started plain and with values of its own; Export EML saved and closed again. `cargo test --workspace` **126 passed / 0 failed / 3 ignored**, headless Chrome E2E **49/49**, clippy 0 warnings.
 
 ---
 

@@ -139,7 +139,7 @@ impl TrayMailIndicator {
             if let Some(ref tx) = self.dock_badge_tx {
                 let _ = tx.send(count);
             }
-            return None;
+            None
         }
 
         #[cfg(not(target_os = "linux"))]
