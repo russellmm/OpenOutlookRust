@@ -167,7 +167,7 @@ The two-layer suite (`scripts/test-daily-driver.ps1`) is fast, deterministic, an
 
 ## 6. Release & Verification Status (`v0.1.37 / Rev 62`)
 
-- **Release binary:** Built `target/release/openoutlook-desktop.exe` (25,425,920 bytes, with rebuilt `oo_ui_wasm_bg.wasm` at 2,203,840 bytes) and deployed to `C:\my_programs\OpenOutlookRust\openoutlook-desktop.exe` and `C:\my_programs\OpenOutlookRust\OpenOutlook.exe`.
+- **Release binary:** Built `target/release/openoutlook-desktop.exe` (25,425,920 bytes, with rebuilt `oo_ui_wasm_bg.wasm` at 2,203,840 bytes) and staged in the Windows standalone build folder.
 - **Verification:**
   - `cargo clippy --workspace --all-targets -- -D warnings`: **0 warnings**
   - `cargo clippy --manifest-path apps/desktop/ui-wasm/Cargo.toml --target wasm32-unknown-unknown -- -D warnings`: **0 warnings**

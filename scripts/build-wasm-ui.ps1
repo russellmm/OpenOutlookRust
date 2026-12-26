@@ -7,6 +7,7 @@ $outDir   = Join-Path $repoRoot "apps\desktop\frontend\wasm"
 $wasmPath = Join-Path $crateDir "target\wasm32-unknown-unknown\release\oo_ui_wasm.wasm"
 
 Write-Host "==> Building oo-ui-wasm (wasm32-unknown-unknown --release)..."
+$env:RUSTFLAGS = "--remap-path-prefix=$($env:USERPROFILE)=/build --remap-path-prefix=$repoRoot=/src $($env:RUSTFLAGS)".Trim()
 cargo build --release --target wasm32-unknown-unknown --manifest-path (Join-Path $crateDir "Cargo.toml")
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

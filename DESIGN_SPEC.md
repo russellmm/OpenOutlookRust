@@ -265,8 +265,8 @@ cargo build --release -p openoutlook-desktop
 - Custom `oo-img` URI scheme automatically switches to `http://oo-img.localhost` on Windows and `oo-img://localhost` on Linux/macOS.
 - Side-by-side `<exe_dir>/openoutlook-oauth.json` is supported automatically for portable Windows deployments.
 
-### Current Build Practice (this PC)
-- Windows: native MSVC `cargo build --release -p openoutlook-desktop`, exe copied to `C:\StandAlone\OpenOutlookRust\OpenOutlook.exe`.
+### Local Build Practice
+- Windows: native MSVC `cargo build --release -p openoutlook-desktop`, exe copied to the standalone install folder as `OpenOutlook.exe`.
 - Linux: native build inside WSL Ubuntu, then `scripts/build-linux-deb.sh` → `dist/openoutlook-rust_<version>_amd64.deb`.
 - Every build bumps the version (`Cargo.toml`, `tauri.conf.json`) and `BUILD_REVISION` (`build.rs`); README, this file and HANDOFF carry the version line.
 

@@ -7,7 +7,7 @@ part of the app.
 Until v0.1.15 (commit `2c9cea6`) this crate also ran every operation with the C engine and compared the results byte for
 byte (`pstdiff`). The C engine now lives only in the original OpenOutlook project.
 
-Always work on **copies** of PST files. Scratch files go in `F:\PSTWork`, and the originals in `PST_Test` are never touched.
+Always work on **copies** of PST files. Keep scratch files in a separate work directory (`<pst_work_dir>`) so original archive files are never touched.
 
 ## Tools
 
@@ -18,7 +18,7 @@ Build: `cargo build --release -p pstlab --features gui` → `target/release/{pst
 | `pstop <file.pst> "<script>"` | Runs an operation script and prints a log (an old leading `rs` argument is ignored). Set `OPST_TEST_RANDOM=1` and `OPST_TEST_NOW=<unix seconds>` for repeatable IDs and times |
 | `pstlab` (GUI, `--features gui`) | Make work copies of h1/h2 or create a PST, then use buttons for every folder and message operation, imports, copy to another PST, and Check / Fix |
 
-Base files: `F:\PSTWork\h1_orig.pst` (2.8 GB) and `h2_orig.pst` (930 MB) are read-only copies of `PST_Test`.
+Base files: read-only copies of large test archives (e.g. `h1_orig.pst` ~2.8 GB and `h2_orig.pst` ~930 MB) placed in `<pst_work_dir>`.
 
 ## Script language
 
@@ -33,7 +33,7 @@ The full table is in the doc comment at the top of `src/lib.rs`. Operations are 
 
 - `cargo test -p pstlab --features gui --bin pstlab`: headless GUI test `gui_new_pst` (egui_kittest). It clicks every
   button and asserts the effect of each click.
-- Add `-- --include-ignored` to also run `gui_h2` and `gui_h1`, which use work copies under `F:/PSTWork/gui`.
+- Add `-- --include-ignored` to also run `gui_h2` and `gui_h1`, which use work copies under `<pst_work_dir>/gui`.
 
 ## Scripts (`scripts/`)
 
