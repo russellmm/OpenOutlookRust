@@ -1,114 +1,280 @@
-# OpenOutlookRust
+# OpenOutlook
 
-**Classic Microsoft Outlook desktop email, calendar, reminders, and contacts client** built in **Rust + the pure-Rust PST engine `openpst-rs` + Tauri v2** (`WebKitGTK` on Linux / `WebView2` on Windows).
+**A fast, lightweight, offline-first desktop email, calendar, reminders, and contacts client written in Rust.**
 
-- **Tiny native footprint:** ~7.4 MB Linux `.deb`, zero bundled Chromium, no C code in the app, and **zero OpenSSL runtime dependency** (pure-Rust `rustls` + `oo7` `native_crypto`).
-- **Offline-first PST engine in pure Rust:** [`openpst-rs`](crates/openpst-rs/README.md) (`forbid(unsafe_code)`) reads and edits Unicode PSTs in place with atomic crash-journaled writes, SCANPST-style checking & repair (`check` / `verify` / `fix`, rules R1–R14), files over 8 GB, and no message size cap. It is a port of the original OpenOutlook C11 engine (which stays in that project), verified byte for byte against it.
-- **Comprehensive documentation:** See [DESIGN_SPEC.md](DESIGN_SPEC.md) for the complete architecture & technical specification, [crates/openpst-rs/README.md](crates/openpst-rs/README.md) for the PST engine, [HANDOFF.md](HANDOFF.md) for build history and prioritized next steps, [rustmigration.md](rustmigration.md) for the JS-to-Rust migration record, [CODE_REVIEW_2026-12-10.md](CODE_REVIEW_2026-12-10.md) for the code review & hardening log, [SPELLCHECK_PLAN.md](SPELLCHECK_PLAN.md) for spell-checking architecture, and [PRIVACY.md](PRIVACY.md) / [TERMS.md](TERMS.md) for OAuth branding policies.
+OpenOutlook pairs a pure-Rust `.pst` mailbox engine (`openpst-rs`) with a native [Tauri v2](https://v2.tauri.app/) desktop shell (`WebKitGTK` on Linux, `WebView2` on Windows) and a compiled Rust-WASM interface. Its familiar 3-pane workspace, tabbed ribbon, keyboard shortcuts, and integrated Calendar and People views are designed to feel immediately natural to anyone coming from popular desktop email clients—without Electron bloat, cloud lock-in, or telemetry.
+
+![OpenOutlook 3-pane Mail workspace in Light theme](docs/screenshots/mail-light.png)
 
 ---
 
-## Highlights (`v0.1.46 / Rev 71`)
+## Why OpenOutlook?
 
-### Mail, Tray/Dock Notifications & Multi-Store Management
-- **Microsoft 365 / Outlook.com / Hotmail (Graph API)** and **Google Gmail (REST API)** offline mirrors (`<email>.pst` + SQLite WAL `.sync`) that replicate the online mailbox within a chosen window (**Mail to keep offline**: 1–24 months or All, default 12; Graph delta per folder, Gmail history with one copy per label like Outlook), mounted simultaneously alongside read-only-by-default `.pst`/`.ost` archives (with opt-in editing for Unicode-512 `.pst` files).
-- **100% Pure Rust-WASM Classic Microsoft Outlook 3-Pane UI (`oo-ui-wasm`):** Office Light & Dark themes, Ribbon (`File`, `Home`, `Send / Receive`, `Folder`, `View`, `Help`), Backstage `File` menu, 4-tab Account Settings, full `File → Options` dialog, **Folder Pane Normal / Condensed (`120px`) / Off** layout (`View → Folder Pane ▾` and header `«`/`»` toggle, persisted across restarts), Single-Line Grid & Compact 2-Line views, date grouping, column sorting, resizable and drag-to-reorder columns plus a **Field Chooser** (View → Field Chooser or right-click the header) that adds To, Cc, Sent, Importance, Conversation and Message Class or removes From, Received and Size, search **In Folder** column, reading-pane zoom controls (`50%–200%`), and popout message reader — all compiled to one shared Leptos 0.7 Rust-WASM bundle (`oo_ui_wasm_bg.wasm`), with **99.9% of handwritten JS eliminated** (only 13 lines / 491 bytes of ES module `boot-*.js` loaders remain across all 4 windows).
-- **System Tray New-Mail Indicator, Close-to-Tray & Taskbar/Dock Unread Badge:** Tauri v2 tray icon with anti-aliased red new-mail badge, dynamic tooltip, tray menu (`Open Inbox`, `Send / Receive All`, `Clear New Mail Indicator`, `Quit OpenOutlook`), and opt-in **Close to system tray** (**File → Options → General**) so clicking `×` hides to the tray while **File → Exit** and **Tray → Quit** exit cleanly, plus persistent Linux Unity D-Bus dock unread count badge (`com.canonical.Unity.LauncherEntry.Update` via pure-Rust `zbus`), macOS dock badge, and Windows taskbar overlay icon — dispatched lock-free onto the main thread (`app.run_on_main_thread`) and tied live to **File → Options → Mail → Message arrival → Show an envelope icon in the taskbar**.
-- **Offline Resilience & Non-Blocking Backend:** 10s connect timeouts on Graph/Gmail/OAuth, 4s DNS timeout in `remote_img`, explicit offline status reporting without clearing active reminders or outbox queues, panic crash log (`openoutlook-rust-crash.log`), deferred-drop WASM closure management (`ClosureBag`), and `async` + `spawn_blocking` PST/file commands.
-- **Linux Multi-GPU WebKitGTK Binding:** Slot-independent GPU selector under **File → Options → Advanced → Display & GPU Rendering** (`Automatic — Default display GPU`, per-GPU `pci:vvvv:dddd` / `uuid:GPU-...`, or `System default`) with automatic fallback to the active display GPU and multi-GPU NVIDIA / XWayland safe rendering (`WEBKIT_DISABLE_DMABUF_RENDERER=1` + `GDK_BACKEND=x11`) so headless compute/LLM GPUs remain at `0 MiB`.
-- **Cross-Store Move / Copy & Drag-and-Drop:** Outlook-style Move/Copy Items modal (`Ctrl+Shift+V` with live `New…` folder creation), right-drag **Move Here / Copy Here**, lossless PST↔PST & cross-cloud RFC 2822 MIME transfers, and child folder drag-to-reorder.
-- **Fast Background Sync, Persistent Sync Logging & One-Click Re-Sign-In:** Two-phase startup sync right after stores mount (when automatic Send/Receive is enabled): Phase 1 runs incremental Inbox Graph delta / Gmail history so brand-new mail **and** server-side deletions/moves/read changes appear in ~1–3 seconds, followed immediately by Phase 2 full reconciliation across all remaining folders, Calendar, and Contacts without waiting for the first periodic timer tick. Also includes 4-second detached outbox push (`$batch` of 20 with Graph move ID rebinding), 32-second incremental Inbox poll, post-send Sent/Inbox refresh, and configurable full sync interval — all recorded with secret redaction into a 2 MiB rotating `openoutlook-rust.log`, streamed live into **Sync & Activity Log** (accessible from the clickable bottom-right sync status pill, **Send/Receive → Sync Log**, or **Help → Diagnostics Log** with Refresh / Copy / Open Log Folder / Clear). Live per-account OAuth expiry tracking distinguishes `invalid_grant`/401 failures from offline errors, surfaces a red **`⚠ Sign-in expired`** badge in **File → Account Information**, **File → Office Account**, and **Account Settings → Email**, and provides a one-click **`Sign In Again`** button that reconnects in place without removing your local mailbox mirror.
-- **Window Geometry Persistence:** Saves and restores the main window's position, size, and maximized state in `openoutlook-rust-ui-state.json` (on move/resize/close/exit, filtering minimized sentinels and validating against attached monitors so disconnected displays never leave the window off-screen).
+- **Fast & tiny native footprint:** ~8.2 MB Linux `.deb` package and ~19 MB self-contained Windows executable. Uses the OS webview instead of bundling Chromium, links zero C code in the app, and has **zero OpenSSL runtime dependencies** (pure-Rust `rustls` + OS secret storage).
+- **True offline-first ownership:** Cloud accounts (Microsoft 365 / Outlook.com / Hotmail and Google Gmail) are mirrored locally into standard Unicode `.pst` files with SQLite WAL sync metadata, mounted right alongside any local `.pst` or `.ost` archives.
+- **Familiar desktop ergonomics:** Multi-account folder tree, date-grouped message list, customizable columns, sandboxed reading pane, popout windows, system tray notifications, and comprehensive keyboard shortcuts.
+- **Security & privacy by design:** Script-free sandboxed email rendering, automatic external image blocking, tracking-pixel & CSS-beacon stripping, phishing link warnings, a 20-rule Junk & Inbox Cleaner, OS keyring token storage, and zero telemetry.
 
-### Keyboard Shortcuts (classic Outlook)
-Moving through the message list with the keys scrolls only when the selected message would leave view, so the newest mail stays on top.
+---
 
-| Area | Keys |
+## Visual Tour & Capabilities
+
+### Mail Workspace & Multi-Account Sync
+
+Manage multiple cloud mailboxes and local archive files side-by-side in one unified folder pane—complete with Light and Dark themes, Normal / Condensed (`120px`) / Hidden folder pane modes, Single-Line Grid or Compact 2-Line lists, drag-to-reorder folders and stores, and a customizable **Field Chooser** (From, Subject, Folder, Received, Size, To, Cc, Sent, Importance, Conversation, Message Class).
+
+![OpenOutlook 3-pane Mail workspace in Dark theme](docs/screenshots/mail-dark.png)
+
+- **Microsoft 365 / Hotmail / Outlook.com (Graph API) & Google Gmail (REST API):** Replicates each mailbox within your chosen offline window (**1, 3, 6, 12, or 24 months, or All**; default 12 months). Gmail labels map to folders like a traditional desktop client.
+- **Fast two-phase startup sync:** Right after local stores mount on launch, Phase 1 runs incremental Graph Inbox delta and Gmail change history so brand-new mail, read/flag changes, **and** server-side deletions/moves reflect in seconds—followed immediately by Phase 2 full reconciliation across all remaining folders, Calendar, and Contacts.
+- **Instant local actions & background outbox:** Deleting, moving, flagging, or marking messages read/unread applies locally with zero UI lag and pushes silently every 4 seconds in the background (`$batch` of 20 on Graph with move ID rebinding).
+- **Cross-store Move, Copy & Drag-and-Drop:** Move or copy messages between any combination of Microsoft, Gmail, and local writable `.pst` stores (`Ctrl+Shift+V` / `Ctrl+Shift+Y` or right-drag **Move Here / Copy Here**), preserving headers and attachments via lossless MAPI or RFC 2822 MIME transfer.
+- **Archive safety:** Existing `.pst` and `.ost` archives open **Read-Only by default**. Editing Unicode `.pst` files requires explicit per-file opt-in in **Account Settings → Data Files**.
+- **Tray & Dock Notifications:** System tray icon with unread badge, optional **Close to system tray**, and native taskbar / Unity D-Bus dock unread counters.
+
+---
+
+### Rich Compose, Attachments & Offline Spell Checking
+
+Draft formatted HTML or plain-text emails in a dedicated multi-window composer with inline images, drag-and-drop attachments, reply/forward quoting, address autocomplete, and 100% offline spell checking.
+
+![OpenOutlook Compose window](docs/screenshots/compose.png)
+
+- **Formatting & attachments:** Rich text toolbar (font, size, bold/italic/underline, highlight, color, lists, alignment, indent), inline pasted screenshots, resizable inline pictures, signature support, and `.eml` export (`F12`).
+- **Offline spell checking (`F7`):** Live spell-check-as-you-type, pre-send spell check, personal custom dictionary, and proofing filters (ignore uppercase, numbers, URLs/emails, quoted reply text, repeated words). Powered by the native Windows `ISpellChecker` API on Windows and a pure-Rust Hunspell/system dictionary engine on Linux—zero text is ever sent to a third-party server.
+- **Attachment safety:** Inline preview chips for saving or opening attachments while blocking 41 risky executable, script, and container extensions.
+
+---
+
+### Integrated Calendar & Reminders
+
+Stay on top of your schedule without leaving your inbox.
+
+![OpenOutlook Calendar Work Week view](docs/screenshots/calendar.png)
+
+- **Multiple views:** Switch between **Day**, **Work Week**, **Week**, **Next 7 Days**, and **Month** views with dual side-by-side mini-month navigators, work-hour shading, all-day banners, and automatic overlapping-event columns.
+- **Event management:** Create, edit, and delete appointments and meetings synced directly with your Microsoft account calendars.
+- **Standalone Reminders window:** Polls upcoming reminders independently of mailbox sync and pops up a dedicated window with **Dismiss**, **Dismiss All**, and configurable **Snooze** intervals.
+
+---
+
+### Integrated People & Contacts
+
+Browse, search, and manage contacts across accounts in a clean 4-column workspace.
+
+![OpenOutlook People and Contacts view](docs/screenshots/people.png)
+
+- **Fast lookup:** Instant accent-insensitive search, vertical **A–Z** jump bar, and People Card or tabular List views.
+- **Full contact editing:** Edit names, company, job title, multiple email addresses, phone numbers, notes, and upload/display contact photos, or jump straight into a new email or meeting invite from any contact card.
+
+---
+
+### Security, Privacy & Junk Mail Protection
+
+OpenOutlook treats every incoming email as untrusted input by default:
+
+- **Sandboxed HTML reading pane:** Emails render inside a script-free `<iframe sandbox="allow-same-origin" referrerpolicy="no-referrer">` with strict Content Security Policy (CSP) and HTML5 tree sanitization.
+- **External image & tracker blocking:** Remote images are blocked until you choose **Download Pictures**, **Trust Sender**, or **Trust Domain**. Approved images stream through an SSRF-hardened proxy that blocks private/loopback IP ranges and strips `1×1` tracking pixels and CSS beacons.
+- **Phishing protection & dark-mode readability:** Warns before opening links whose visible text disguises a different destination, and neutralizes broken dark-mode email CSS so marketing messages never render white-on-white.
+- **20-Rule Junk & Inbox Cleaner:** Inspects headers, SPF/DKIM/DMARC authentication, brand impersonation, hidden Unicode characters, bulk/spam confidence scores, and sender/subject patterns—paired with 5-tab **Junk E-mail Options** (Safe Senders, Safe Recipients, Blocked Senders/Domains, Blocked TLDs, From-line keywords), preview-before-delete **Junk Scan**, and optional scheduled auto-clean.
+- **Local credential isolation:** OAuth 2.0 PKCE tokens are stored strictly in the OS credential store (Windows Credential Manager / Linux Secret Service via `oo7`)—never in plaintext config files.
+
+---
+
+### Pure-Rust PST Engine (`openpst-rs`)
+
+OpenOutlook's storage layer is [`openpst-rs`](crates/openpst-rs/README.md), a `#![forbid(unsafe_code)]` pure-Rust PST engine:
+
+- Atomic, crash-journaled in-place writes to standard Unicode `.pst` files.
+- Built-in integrity checking, verification, and repair (**Check & Verify**, rules R1–R14).
+- Supports archive files over **8 GB** with no arbitrary message or attachment size ceiling below the 4 GiB format limit.
+
+---
+
+### Diagnostics, Sync Log & Multi-GPU Control
+
+- **Live Sync & Activity Log:** Every startup sync, background outbox push, Inbox poll, and manual Send/Receive is recorded (with automatic secret redaction) to a 2 MiB rotating `openoutlook-rust.log` and streamed live into **Send/Receive → Sync Log** (or by clicking the bottom-right sync status pill).
+- **One-click re-authentication:** Distinguishes offline network errors from expired OAuth sessions, surfacing a clear **`⚠ Sign-in expired`** badge with a one-click **`Sign In Again`** action that reconnects in place without deleting your local mirror.
+- **Linux Multi-GPU Selection:** On multi-GPU or hybrid NVIDIA/Intel/AMD Linux desktops, choose which GPU handles WebKitGTK rendering under **File → Options → Advanced → Display & GPU Rendering** so dedicated compute GPUs remain untouched.
+
+---
+
+## Keyboard Shortcuts
+
+| Category | Shortcuts |
 |---|---|
-| Respond | `Ctrl+R` Reply · `Ctrl+Shift+R` Reply All · `Ctrl+F` Forward · `Ctrl+N` / `Ctrl+Shift+M` New message |
-| Open / save | `Enter` or `Ctrl+O` open in window · `Ctrl+P` print · `F12` Save As .eml |
-| Triage | `Delete` / `Ctrl+D` delete · `Shift+Delete` permanent delete (asks first) · `Backspace` archive · `Insert` flag on/off · `Ctrl+Q` / `Ctrl+U` read/unread · `Ctrl+Alt+J` junk · `Ctrl+Alt+Shift+J` not junk |
-| File | `Ctrl+Shift+V` move to folder · `Ctrl+Shift+Y` copy to folder |
-| Navigate | `Ctrl+E` / `F3` search · `Ctrl+Y` go to folder · `Ctrl+Shift+I` Inbox · `Home` / `End` · `↑` / `↓` (+`Shift` to extend) · `Ctrl+A` · `Space` page through |
-| Folders & view | `Ctrl+Shift+E` new folder · `F2` rename folder · `Ctrl+=` / `Ctrl+-` / `Ctrl+0` reading-pane zoom |
-| Send / Receive | `F9` / `Ctrl+M` all accounts · `Shift+F9` active account |
-| Modules | `Ctrl+1` Mail · `Ctrl+2` Calendar · `Ctrl+3` People · `Ctrl+Shift+B` address book · `Ctrl+Shift+A` appointment · `Ctrl+Shift+Q` meeting · `Ctrl+Shift+C` contact |
-| Popout reader | `Ctrl+R` · `Ctrl+Shift+R` · `Ctrl+F` · `Delete` · `F12` · `Ctrl+P` · `Esc` closes |
-| Compose | `Alt+S` / `Ctrl+Enter` send · `Ctrl+S` save draft · `F7` check spelling · `Ctrl+K` check names · `Ctrl+Shift+B` Select Names · `Ctrl+Shift+>` / `<` font size |
-
-### Security, Privacy & Junk Cleaner
-- **Instant Sandboxed HTML Reading Pane:** script-free `<iframe sandbox="allow-same-origin" referrerpolicy="no-referrer">` with strict CSP, single-pass progressive sanitization (`sanitize_email_html_progressive`), asynchronous `oo-img` URI scheme streaming approved remote images per-image without blocking email text, shared HTTP/2 + TLS keep-alive `PublicOnlyDnsResolver` SSRF proxy with 64 MB LRU cache, epoch-invalidated rendered-message cache, links opened by the app (`http`/`https` in the default browser, `mailto:` in a new message; links that mailers wrap across lines are kept, as browsers do), phishing warning for hidden or mismatched link destinations, tracking-pixel & CSS-beacon stripping, and dark-mode email CSS neutralization (`color-scheme: light only`).
-- **20-Rule Junk Cleaner & Inbox Cleaner (`oo-junk`):** Safe Senders/Recipients, Blocked Senders/Domains/TLDs, brand impersonation detection, **Microsoft rated as spam** (spam confidence level 5+, on by default), a **bulk cutoff** picker (BCL 1–9, default 5), From-line keywords (add one from a message: right-click → **Junk: Add Junk Keyword…**, prefilled with the sender's name, address and @domain), Outlook `.txt` import/export, read-only `.ost` junk-list import, and tick-box Inbox Spam Check. Flagged messages are ticked and highlighted after a scan; clicking any message selects only that message (ribbon and keyboard actions never pick up the flagged ones), while the spam bar's buttons still act on every flagged message.
-- **OS Credential Vault:** OAuth 2.0 PKCE tokens stored strictly in Linux Secret Service (`oo7`) or Windows Credential Manager (`advapi32` with chunking).
-
-### WYSIWYG Compose, Calendar, Reminders & People
-- **4-Tab Classic Compose Window (Leptos Rust-WASM):** Single-spaced HTML/Plain Text editor, inline clipboard image paste & resize (`25%–100%`), remote `https://` image preservation on Reply/Forward via SSRF-safe `oo-img://` editor preview (tracking pixels stripped), file attachments (Graph `createUploadSession` > 3 MiB, Gmail 25 MB MIME, Forward attachment preservation), **Offline Spell Checking (`oo-spell`, `F7` / Proofing → Spelling & pre-send check)** honoring Editor Options (native Windows `ISpellChecker` / pure-Rust Linux system dictionary, `openoutlook-rust-custom-dict.txt`, repeated-word deletion, and quoted-reply skipping without breaking HTML formatting), recipient autocomplete, **Select Names: Contacts**, and **Check Names (`Ctrl+K`)**.
-- **Classic Outlook Calendar & Popout Reminders (Leptos Rust-WASM):** Contextual Calendar ribbon, dual mini-month calendars, My Calendars sidebar, Month / Week / Work Week / Day / Next 7 Days views with work-hours shading & live current-time line, Graph Appointment/Meeting CRUD, dedicated `sync_lock`-free background `reminderView` poller with auto-popup & auto-close on empty, persistent `openoutlook-rust-reminders-state.json`, and always-on-top **Reminders** popout window (Dismiss / Snooze / Dismiss All / Open Item).
-- **Classic Outlook People / Contacts (Leptos Rust-WASM):** Contextual People ribbon, My Contacts folder tree, vertical A–Z jump bar, People Card vs sortable List table view, lazy-loaded Graph contact photos with initials fallback + **Photo Upload** (`PUT /me/contacts/{id}/photo/$value`), quick **Send Email** & **Meeting** actions (works for both email and phone-only contacts), and live Graph Contact CRUD.
+| **Compose & Respond** | `Ctrl+N` / `Ctrl+Shift+M` New email · `Ctrl+R` Reply · `Ctrl+Shift+R` Reply All · `Ctrl+F` Forward |
+| **Open & Export** | `Enter` / `Ctrl+O` Open in popout window · `Ctrl+P` Print · `F12` Export `.eml` |
+| **Triage** | `Delete` / `Ctrl+D` Delete · `Shift+Delete` Permanent delete (confirms) · `Backspace` Archive · `Insert` Toggle flag · `Ctrl+Q` / `Ctrl+U` Mark read/unread · `Ctrl+Alt+J` Junk · `Ctrl+Alt+Shift+J` Not junk |
+| **Organize** | `Ctrl+Shift+V` Move to folder · `Ctrl+Shift+Y` Copy to folder · `Ctrl+Shift+E` New folder · `F2` Rename folder |
+| **Navigate & Search** | `Ctrl+E` / `F3` Search · `Ctrl+Y` Go to folder · `Ctrl+Shift+I` Inbox · `Home` / `End` · `↑` / `↓` (+`Shift` multi-select) · `Ctrl+A` Select all · `Space` Page through |
+| **View & Sync** | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` Reading-pane zoom · `F9` / `Ctrl+M` Sync all accounts · `Shift+F9` Sync active account |
+| **Modules** | `Ctrl+1` Mail · `Ctrl+2` Calendar · `Ctrl+3` People · `Ctrl+Shift+B` Address Book · `Ctrl+Shift+A` Appointment · `Ctrl+Shift+Q` Meeting · `Ctrl+Shift+C` Contact |
+| **Compose Window** | `Alt+S` / `Ctrl+Enter` Send · `Ctrl+S` Save draft · `F7` Check spelling · `Ctrl+K` Check names · `Ctrl+Shift+>` / `<` Font size |
+| **Popout Reader** | `Ctrl+R` · `Ctrl+Shift+R` · `Ctrl+F` · `Delete` · `F12` · `Ctrl+P` · `Esc` Close |
 
 ---
 
-## Workspace Layout
+## Installation
 
-- `crates/openpst-rs/` — **The app's PST engine** in pure Rust: reader, journaled writer, folder/message ops, cross-PST copy, search, RTF→HTML, check/verify/fix ([README](crates/openpst-rs/README.md)).
-- `crates/openpst-text/` — Unicode search folding & HTML5 entity lookup, used by the engine and message-list sorting.
-- `crates/pstlab/` — Engine test bench: `pstop` operation scripts, PST Lab GUI with headless tests, >8 GB and SCANPST scripts ([README](crates/pstlab/README.md)).
-- `crates/oo-ipc/` — `wasm32`-compatible shared IPC DTO crate (`EnvInfo`, `StoreSummary`, `DataFileRow`, `ActionResult`, `SyncSummary`, `DraftComposeData`, list-column schema constants) shared across `oo-domain`, `openoutlook-desktop`, and `oo-ui-wasm`.
-- `crates/oo-domain/` — Domain models, `AppSettings`, `OutlookOptions`, `TrustCenterSettings`, `UiState` (atomic UI preferences replacing `localStorage`, including message-list column order, widths and chosen fields), shared display formatters (`display.rs`), message-list arrangement (`message_view.rs`), calendar grid & overlap layout engine (`calendar_view.rs`), contacts filtering/sorting/A–Z jump (`contacts_view.rs`), and recipient/folder-order/reminders stores.
-- `crates/oo-auth/` — OAuth 2.0 PKCE + loopback redirect + OS Credential Store (`oo7` / Win32 CredMan).
-- `crates/oo-graph/` — Microsoft Graph Mail, Calendar, Reminders & Contacts client.
-- `crates/oo-gmail/` — Gmail REST API client & RFC 2822 MIME builder.
-- `crates/oo-mirror/` — Offline PST + SQLite WAL mirror engine.
-- `crates/oo-html/` — HTML5 sanitizer, Trust Center validator, dark-mode CSS filter, CSP generator, and compose HTML/plain-text/CID extraction (`compose.rs`).
-- `crates/oo-junk/` — 20-rule Hotmail Junk Cleaner & Inbox Cleaner engine (incl. Microsoft spam score and an adjustable bulk cutoff), Safe/Blocked list mutators, From-line junk keywords (also added from the message right-click menu).
-- `crates/oo-spell/` — Offline spell-checking engine (`tokenizer.rs`, atomic `0600` `openoutlook-rust-custom-dict.txt`, native Windows `ISpellChecker` COM backend, pure-Rust Linux system dictionary backend, and deterministic memory test backend).
-- `apps/desktop/` — Modular Tauri v2 desktop host (`src-tauri/src/commands/*`), shared Leptos 0.7 Rust-WASM UI crate (`ui-wasm/` powering 100% of the UI across all 4 windows: Core 3-Pane Mail Shell, Dialogs & Backstage, Calendar, People, Compose, Popout Reader, and Reminders), and thin zero-bundler HTML/CSS shell (`frontend/` with only 13 lines of `boot-*.js` loaders).
+### Windows (Windows 10 / 11 x64)
 
----
+#### Option 1: Standalone Folder (Recommended)
+1. **Prerequisites:** Windows 11 includes the **Microsoft Edge WebView2 Runtime** out of the box. On Windows 10, install the [Evergreen WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) if it is not already present.
+2. Copy the standalone build folder (`dist/windows-x64/`, or download from Releases) to a permanent location such as `C:\Programs\OpenOutlook\`. It contains:
+   - `OpenOutlook.exe` (self-contained binary, zero MinGW/OpenSSL DLL dependencies)
+   - `WebView2Loader.dll`
+   - `openoutlook-oauth.json` *(optional — see [OAuth Credentials Setup](#oauth-credentials-setup) below)*
+3. Double-click **`OpenOutlook.exe`** to launch. Optionally right-click `OpenOutlook.exe` → **Pin to Start** or **Create shortcut**.
 
-## Building & Running
+#### Option 2: Build Natively on Windows
+Requires [Rust](https://rustup.rs/) (stable MSVC toolchain), `wasm-bindgen-cli`, and the Visual Studio C++ Build Tools:
 
-### Linux (Docker Builder — Recommended)
-Runs the workspace tests (22 suites), `clippy -D warnings`, release build, no-`libopenpst` + zero-OpenSSL checks, `.deb` packaging (`dist/openoutlook-rust_<ver>_amd64.deb`), and installs `~/.local/bin/openoutlook-desktop` + Apps menu shortcut:
-
-```bash
-bash scripts/build-linux-docker.sh all
-```
-
-### Windows 11 Standalone Cross-Build from Linux (Docker + MinGW-w64)
-Produces a self-contained Windows 11 x64 folder (`OpenOutlook.exe`, `WebView2Loader.dll`, and optional `openoutlook-oauth.json`) with zero MinGW runtime DLL dependencies:
-
-```bash
-bash scripts/build-windows-docker.sh [output_dir]
-```
-
-### Linux (Native)
-Install Tauri v2 prerequisites (`libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `librsvg2-dev`, `build-essential`, `pkg-config`), then:
-
-```bash
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-cargo run -p openoutlook-desktop
-```
-
-### Windows 11 (MSVC + WebView2)
 ```powershell
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test-daily-driver.ps1
-cargo run -p openoutlook-desktop
-```
+# 1. Install the wasm32 target & wasm-bindgen CLI (one-time)
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli
 
-`test-daily-driver.ps1` runs Layer 1 (`daily_driver_e2e.rs`, 6 Rust scenarios on real PSTs with mock Graph/Gmail servers) and Layer 2 (`scripts/test-frontend-headless.ps1`, 46 headless Edge tests across 6 suites: `main`, `shortcuts`, `compose`, `compose-forward`, `reader`, `reminders`, with per-test page-reload isolation in `suite-main.js`, Compose Spelling `F7`/pre-send tests, backend→UI event tests, popout reader link-click tests, and a 30-render closure-leak guard). `cargo test --workspace` runs 117 tests total (including Layer 1.5 `sync_engine.rs` Graph/Gmail loopback sync & outbox integration tests). Run one headless suite with `-Only <name>` (and optionally `-TestFilter <substring>` to run a single isolated test); the `shortcuts` suite presses every key in the table above and checks the result.
+# 2. Build the Rust-WASM UI bundle
+.\scripts\build-wasm-ui.ps1
+
+# 3. Build the release executable
+cargo build --release -p openoutlook-desktop
+# Output: target\release\openoutlook-desktop.exe
+```
 
 ---
 
-## OAuth Configuration
+### Linux (Ubuntu / Debian & x86_64 Distributions)
 
-No OAuth client IDs or secrets are committed to this repository. To sign in to Microsoft 365 / Outlook.com or Google Gmail accounts, configure your own OAuth app credentials either:
-- Inside the app under **File → Account Information → Configure OAuth Credentials** (saved with `0600` permissions to `~/.config/OpenOutlook/openoutlook-rust-oauth.json` on Linux or `%APPDATA%\OpenOutlook\openoutlook-rust-oauth.json` on Windows), or
-- By placing a local gitignored `openoutlook-oauth.json` in the repo root before building, or side-by-side next to the executable (`<exe_dir>/openoutlook-oauth.json`) for portable Windows/Linux installs.
+#### Option 1: Per-User Install from `.deb` (No `sudo` Required)
+If you have a built `.deb` package in `dist/openoutlook-rust_<version>_amd64.deb`:
 
-## License
+```bash
+bash scripts/install-linux-user.sh dist/openoutlook-rust_0.1.46_amd64.deb
+```
 
-MIT
+This atomically installs:
+- Binary: `~/.local/bin/openoutlook-desktop`
+- Icons: `~/.local/share/icons/hicolor/*/apps/openoutlook-rust.png`
+- Desktop entry: `~/.local/share/applications/openoutlook-rust.desktop` (appears in your Apps menu as **OpenOutlook Rust**)
+
+#### Option 2: System-Wide `.deb` Install (Ubuntu / Debian)
+```bash
+sudo apt install ./dist/openoutlook-rust_0.1.46_amd64.deb
+```
+
+#### Runtime Libraries (Linux)
+OpenOutlook requires standard desktop GTK / WebKitGTK libraries (installed automatically by `apt` when using the `.deb`):
+- `libwebkit2gtk-4.1-0`, `libgtk-3-0`, `libsoup-3.0-0`, `libjavascriptcoregtk-4.1-0`, `libdbus-1-3`
+- Optional (for system tray icon on GNOME/KDE): `libayatana-appindicator3-1`
+- Optional (for Linux offline spell checking): system Hunspell dictionaries such as `hunspell-en-us` (`/usr/share/hunspell/*.dic`)
+- An active Secret Service keyring (`gnome-keyring` / `kwallet`) for encrypted OAuth token storage
+
+#### Option 3: Build from Source on Linux
+```bash
+# 1. Install build prerequisites (Ubuntu/Debian)
+sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
+  libayatana-appindicator3-dev librsvg2-dev
+
+# 2. Build the Rust-WASM UI bundle
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli
+bash scripts/build-wasm-ui.sh
+
+# 3. Build, package as .deb, and install for the current user
+cargo build --release -p openoutlook-desktop
+OO_BUILD_DIR="$PWD" bash scripts/build-linux-deb.sh
+bash scripts/install-linux-user.sh
+```
+
+#### Option 4: Reproducible Docker Builds (Linux `.deb` & Windows `.exe`)
+If Docker is available with the builder images:
+```bash
+bash scripts/build-linux-docker.sh all    # test + clippy + release .deb + user install
+bash scripts/build-windows-docker.sh      # cross-compile dist/windows-x64/OpenOutlook.exe
+```
+
+---
+
+## OAuth Credentials Setup
+
+To connect **Microsoft 365 / Outlook.com / Hotmail** or **Google Gmail** accounts in a self-built copy, supply your own OAuth 2.0 Desktop (PKCE loopback) client credentials in one of two ways:
+
+1. **In the app UI:** Open **File → Account Information → Accounts** and enter your Microsoft Client ID and/or Google Client ID + Client Secret directly.
+2. **Via JSON file:** Place an `openoutlook-oauth.json` file next to the executable, in your config directory (`openoutlook-rust-oauth.json`), or in the repository root before compiling (gitignored; embedded at compile time if present):
+
+```json
+{
+  "microsoftClientId": "your-microsoft-entra-client-id",
+  "microsoftTenant": "consumers",
+  "googleClientId": "your-google-desktop-client-id.apps.googleusercontent.com",
+  "googleClientSecret": "your-google-desktop-client-secret"
+}
+```
+
+- **Microsoft Entra ID:** Register a Public Client / Desktop app with redirect URI `http://localhost/callback` and delegated Graph permissions (`Mail.ReadWrite`, `Mail.Send`, `Calendars.ReadWrite`, `Contacts.ReadWrite`, `User.Read`, `offline_access`).
+- **Google Cloud Console:** Create a **Desktop app** OAuth client ID with Gmail API enabled (`https://mail.google.com/`). See [PRIVACY.md](PRIVACY.md) and [TERMS.md](TERMS.md) for the OAuth consent branding pages.
+
+> **Local PST/OST only:** No OAuth credentials are needed if you only want to browse, search, verify, or edit local `.pst` and `.ost` archive files.
+
+---
+
+## Where Your Data Lives
+
+OpenOutlook keeps all configuration, mirrors, and logs in standard OS user directories with restrictive permissions (`0700` dirs / `0600` files on Unix):
+
+| Data | Linux | Windows |
+|---|---|---|
+| **Config & UI state** | `~/.config/OpenOutlook/openoutlook-rust-*.json` | `%APPDATA%\OpenOutlook\openoutlook-rust-*.json` |
+| **Offline `.pst` mirrors & `.sync` DBs** | `~/.local/share/OpenOutlook/rust-mirrors/` | `%LOCALAPPDATA%\OpenOutlook\rust-mirrors\` |
+| **Sync & crash logs** | `~/.local/state/OpenOutlook/openoutlook-rust.log` | `%LOCALAPPDATA%\OpenOutlook\openoutlook-rust.log` |
+| **OAuth tokens** | OS Secret Service (`gnome-keyring` / `kwallet`) | Windows Credential Manager |
+
+---
+
+## Workspace Architecture & Developer Guide
+
+The repository is organized as a 13-crate Cargo workspace plus the standalone `wasm32` UI crate:
+
+- `crates/openpst-rs` — Pure-Rust PST reader, crash-journaled writer, cross-PST copy, search, RTF→HTML, and integrity check/repair ([README](crates/openpst-rs/README.md))
+- `crates/openpst-text` — Unicode search folding & HTML5 named entities
+- `crates/pstlab` — PST inspection CLI (`pstop`) and interactive PST Lab test bench ([README](crates/pstlab/README.md))
+- `crates/oo-ipc` — Shared `wasm32`-compatible IPC DTOs between backend and UI
+- `crates/oo-domain` — Domain models, settings, calendar/contact/message view models, atomic config storage
+- `crates/oo-auth` — OAuth 2.0 PKCE + loopback callback server + OS keyring token manager
+- `crates/oo-graph` / `crates/oo-gmail` — Microsoft Graph & Gmail REST API clients + RFC 2822 MIME builder
+- `crates/oo-mirror` — Local `.pst` + SQLite WAL mirror, sync windows, tombstones, optimistic outbox
+- `crates/oo-html` — HTML email sanitizer, CSP lock-down, `oo-img` URL rewriter, tracker stripper
+- `crates/oo-junk` — 20-rule Junk & Inbox Cleaner engine, Safe/Blocked lists, `.txt` import/export
+- `crates/oo-spell` — Offline spell-checking engine (Windows `ISpellChecker` + pure-Rust Linux Hunspell)
+- `apps/desktop/src-tauri` — Tauri v2 desktop backend, background sync scheduler, system tray, custom `oo-img` URI scheme
+- `apps/desktop/ui-wasm` — Leptos 0.7 Rust-WASM frontend powering Mail, Calendar, People, Compose, Reader, and Reminders
+
+### Running Tests & Lints
+
+```bash
+# Workspace unit & integration tests
+cargo test --workspace
+
+# Strict clippy checks (native workspace + WASM UI)
+cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --manifest-path apps/desktop/ui-wasm/Cargo.toml --target wasm32-unknown-unknown -- -D warnings
+```
+
+### Additional Documentation
+
+- [DESIGN_SPEC.md](DESIGN_SPEC.md) — Full architecture, sync engine, security pipeline, and UI specification
+- [HANDOFF.md](HANDOFF.md) — Complete version history, verification logs, and prioritized roadmap
+- [crates/openpst-rs/README.md](crates/openpst-rs/README.md) — Pure-Rust PST engine architecture & testing guide
+- [SPELLCHECK_PLAN.md](SPELLCHECK_PLAN.md) — Offline spell-checking & proofing architecture
+- [CODE_REVIEW_2026-12-10.md](CODE_REVIEW_2026-12-10.md) — Security review & hardening log
+- [PRIVACY.md](PRIVACY.md) · [TERMS.md](TERMS.md) — Privacy policy and terms of use
+
+---
+
+## Contributing & License
+
+Bug reports, pull requests, and real-world `.pst`/sync testing feedback are welcome! Please run `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings` before opening a PR, and never commit personal `.pst` files, logs, or `openoutlook-oauth.json`.
+
+Licensed under the **MIT License**.
