@@ -25,7 +25,7 @@ if ldd "$BIN" | grep -iqE 'libssl|libcrypto'; then
 fi
 echo "PASS: zero libssl/libcrypto runtime dependency (pure-Rust rustls + oo7 native_crypto)"
 
-APP_VERSION="$(grep -m1 '^version = ' Cargo.toml | sed -E 's/version = "([^"]+)"/\1/')"
+APP_VERSION="$(grep -m1 '^version = ' Cargo.toml | tr -d '\r' | sed -E 's/version = "([^"]+)"/\1/')"
 APP_VERSION="${APP_VERSION:-0.1.1}"
 PKG_NAME="openoutlook-rust"
 PKG_DIR="/tmp/oo-deb-stage/${PKG_NAME}_${APP_VERSION}_amd64"

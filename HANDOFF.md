@@ -1,14 +1,14 @@
 # OpenOutlookRust — Project Status & Reboot Handoff
 
-**Last Updated:** 2026-12-21  
-**Current Version:** `v0.1.45 (Rev 70)` (installed on Linux 2026-12-21; the Windows exe is still `0.1.43`, nothing changed there)  
+**Last Updated:** 2026-12-26  
+**Current Version:** `v0.1.46 (Rev 71)` (built & installed on Linux 2026-12-26; Windows standalone `dist/windows-x64/OpenOutlook.exe` rebuilt 2026-12-26)  
 **Repository:** `https://github.com/russellmm/OpenOutlookRust` (Public)  
 **Design Specification:** [DESIGN_SPEC.md](DESIGN_SPEC.md)  
 **JS-to-Rust Migration Log:** [rustmigration.md](rustmigration.md)  
 **Code Review & Hardening Log:** [CODE_REVIEW_2026-12-10.md](CODE_REVIEW_2026-12-10.md)  
 **Spell Checking Plan:** [SPELLCHECK_PLAN.md](SPELLCHECK_PLAN.md)  
 **OAuth Legal Docs (GitHub):** [PRIVACY.md](PRIVACY.md) · [TERMS.md](TERMS.md) *(used on Google Auth Platform Branding so personal desktop OAuth can run **In production** without the 7-day Testing token expiry)*  
-**Built Linux Package:** `dist/openoutlook-rust_0.1.45_amd64.deb` (8.2 MB, gitignored)  
+**Built Linux Package:** `dist/openoutlook-rust_0.1.46_amd64.deb` (gitignored)  
 **Windows 11 Standalone Build:** `scripts/build-windows-docker.sh` → `dist/windows-x64/` (`OpenOutlook.exe` + `WebView2Loader.dll` + `openoutlook-oauth.json`)
 
 ---
@@ -20,7 +20,7 @@
 - **PST engine in pure Rust (since `v0.1.9`):** `crates/openpst-rs` ([README](crates/openpst-rs/README.md)), a byte-for-byte port of the original OpenOutlook C11 engine. The app links no C code. Since v0.1.16 the C engine and its FFI crates are no longer in this repo (it lives in the OpenOutlook project); the last commit with them is `2c9cea6` (v0.1.15). Test bench: `crates/pstlab` ([README](crates/pstlab/README.md)).
 - **Cloud mirrors are replicas** of the online mailbox within the "Mail to keep offline" window (default 12 months, or All): Graph delta per folder for Microsoft, history + one copy per label for Gmail.
 - **Zero OpenSSL runtime dependency:** Pure-Rust TLS (`rustls` + `oo7` `native_crypto`).
-- **13 workspace crates (incl. `oo-ipc` & `oo-spell`), clippy 0 warnings (`-D warnings` on workspace & `oo-ui-wasm`), `cargo test --workspace` 126 passing** (plus 3 ignored tests that need real PST copies) and **49/49 headless browser E2E tests passing** (with per-test page-reload isolation in `suite-main.js`).
+- **13 workspace crates (incl. `oo-ipc` & `oo-spell`), clippy 0 warnings (`-D warnings` on workspace & `oo-ui-wasm`), `cargo test --workspace` 128 passing** (plus 3 ignored tests that need real PST copies) and **49/49 headless browser E2E tests passing** (with per-test page-reload isolation in `suite-main.js`).
 - **Strict isolation from original Avalonia `OpenOutlook`:** All Rust config files live under `~/.config/OpenOutlook/openoutlook-rust-*.json` (including `openoutlook-rust-ui-state.json`, which replaced all browser `localStorage` state) so original `settings.json`, `options.json`, `reminders-state.json`, `recent-recipients.json`, `folder-order.json`, and `junk-*.json` are never overwritten (read-only import buttons are provided).
 
 ---
@@ -53,7 +53,7 @@ The Docker build runs:
 >
 > **PST engine checks** (run after any engine change; details in [crates/openpst-rs/README.md](crates/openpst-rs/README.md#testing)): `cargo test -p openpst-rs`, `cargo test -p pstlab --features gui --bin pstlab -- --include-ignored`, `OO_TEST_PST=<copy> cargo test -p openoutlook-desktop real_pst -- --ignored`, ScanPST on a file written by the change (`crates/pstlab/scripts/run_scanpst.ps1`).
 
-> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `70`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
+> **Revision Tracking:** Bump `BUILD_REVISION` in `apps/desktop/src-tauri/build.rs` (currently `71`) on every shipped build so **Help → About OpenOutlook** and **File → Office Account** always confirm which build is running.
 
 ---
 
@@ -79,7 +79,7 @@ The Docker build runs:
 
 ---
 
-## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 70`)
+## 4. Complete History of What Has Been Built & Verified (`Rev 1` → `Rev 71`)
 
 ### Foundation & Spike (`v0.1.0 – v0.1.1`, `Rev 1 – 3`)
 - Statically linked C `openpst` (replaced by `openpst-rs` in `v0.1.9`) + pure-Rust TLS + Tauri v2 multi-window desktop shell. The spike's platform findings now live in DESIGN_SPEC §10; `SPIKE_STATUS.md` was removed in `v0.1.16`.
@@ -545,6 +545,15 @@ The Docker build runs:
 - The browser, file manager and document programs opened from here inherited `GDK_BACKEND=x11` and the WebKit/GPU variables this program sets for itself, so they could run through XWayland too. `portal::remember_environment()` (first line of `main()`) notes the original values and `open_outside` gives them back, also a value the user had set and `EGL_PLATFORM`, which `gpu_select` removes. **A variable newly set or removed by this program must be added to `CHANGED_HERE` in `portal.rs`.**
 - `tray.rs`: the `needless_return` that clippy of Rust 1.100 reports is gone.
 - **Verification:** release binary from the `.deb` in a private headless GNOME session: "Open Log Folder" with a stand-in `xdg-open` that writes down its environment, started plain and with values of its own; Export EML saved and closed again. `cargo test --workspace` **126 passed / 0 failed / 3 ignored**, headless Chrome E2E **49/49**, clippy 0 warnings.
+
+**Fast Startup Server-Deletion Sync & Two-Phase Startup Reconciliation (`v0.1.46`, `Rev 71`, 2026-12-26):**
+- **Root cause:** After booting into Linux following mail triage on another OS/device, `spawn_startup_inbox_refresh` called `refresh_inbox_remote`, which only listed the top 20 newest Inbox IDs and imported brand-new mail — never removing messages deleted or moved on the server. Stale local mirror messages stayed visible for 3–5 minutes until the first periodic full sync tick fired. Additionally, `SyncSummary` lacked a `removed` count, so removal-only syncs did not emit `"store-updated"`.
+- **Fix (`sync_engine.rs`, `commands/scheduler.rs`, `commands/compose.rs`, `crates/oo-ipc`):**
+  - Upgraded `refresh_inbox_remote` to use incremental server sync whenever a token exists: **Microsoft** runs Graph delta (`DELTA_DONE`) on Inbox directly (`refresh_microsoft_inbox_with_client`); **Google** runs `gmail_sync_history` from `GMAIL_HISTORY_META` (`refresh_google_inbox_with_client`). Both immediately apply new mail, read/flag updates, **and** server-side removals/moves in ~1–3s (falling back cleanly to top-20 new-mail pull if no token exists or on 410/404 expiry).
+  - Upgraded `spawn_startup_inbox_refresh` to two-phase startup: **Phase 1** runs fast Inbox delta/history refresh per account (emitting `"store-updated"` per account as soon as changes land), followed immediately by **Phase 2** full sync across all remaining folders, Calendar, Contacts, and any expired-token full reconciliation instead of waiting for the first periodic timer tick.
+  - Added `removed: usize` to `oo_ipc::SyncSummary` and `InboxRefreshOutput`, and updated `scheduler.rs` / `compose.rs` to always emit `"store-updated"` on removals and updates.
+  - Removed stale `/src/native` copy references in `scripts/build-linux-docker.sh` and `scripts/build-windows-docker.sh` and stripped `\r` when parsing `APP_VERSION` in `scripts/build-linux-deb.sh`.
+- **Verification:** Added `microsoft_fast_inbox_refresh_applies_delta_removals_and_new_mail` and `google_fast_inbox_refresh_applies_history_removals_and_new_mail` unit tests; `cargo test --workspace` **128 passed / 0 failed / 3 ignored**, clippy 0 warnings (workspace + `oo-ui-wasm`), Linux `.deb` built & installed to `~/.local/bin/openoutlook-desktop`, and Windows standalone `dist/windows-x64/OpenOutlook.exe` rebuilt via Docker (`x86_64-pc-windows-gnu`).
 
 ---
 

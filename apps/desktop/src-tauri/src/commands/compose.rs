@@ -1387,12 +1387,14 @@ pub async fn send_compose_message(
                                 &refresh_out.new_unread_nids,
                             );
                         }
+                        if refresh_out.any_changes() {
+                            let _ = app_bg.emit("store-updated", 0u32);
+                        }
                         if refresh_out.imported > 0 {
                             any_arrived = true;
                         }
                     }
                     if any_arrived {
-                        let _ = app_bg.emit("store-updated", 0u32);
                         break;
                     }
                 }

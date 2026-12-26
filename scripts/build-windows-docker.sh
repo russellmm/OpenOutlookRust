@@ -38,8 +38,8 @@ docker run --rm \
   "$WIN_IMAGE" bash -lc '
     set -euo pipefail
     mkdir -p /work
-    rm -rf /work/Cargo.toml /work/Cargo.lock /work/native /work/crates /work/apps /work/scripts /work/openoutlook-oauth.json
-    cp -a /src/Cargo.toml /src/Cargo.lock /src/native /src/crates /src/apps /src/scripts /work/
+    rm -rf /work/Cargo.toml /work/Cargo.lock /work/crates /work/apps /work/scripts /work/openoutlook-oauth.json
+    cp -a /src/Cargo.toml /src/Cargo.lock /src/crates /src/apps /src/scripts /work/
     if [[ -f /src/openoutlook-oauth.json ]]; then
       cp -f /src/openoutlook-oauth.json /work/openoutlook-oauth.json
     fi

@@ -1,6 +1,6 @@
 # OpenOutlookRust — Comprehensive Design Specification
 
-**Version:** `v0.1.45` (`Rev 70`)  
+**Version:** `v0.1.46` (`Rev 71`)  
 **Stack:** Rust (2021) · Pure-Rust PST engine `openpst-rs` · Tauri v2 (`WebKitGTK` on Linux / `WebView2` on Windows) · 100% Leptos 0.7 Rust-WASM UI (`oo-ui-wasm`) + Static HTML/CSS Shell  
 **License:** MIT  
 
@@ -105,7 +105,7 @@ Full engine documentation: [crates/openpst-rs/README.md](crates/openpst-rs/READM
 `spawn_background_sync_scheduler` runs a 4-second ticker loop inside Tokio without blocking the UI:
 1. **4-Second Detached Outbox Push (`push_pending_ops_detached`):** Reads queued optimistic local mutations (read/unread, flag/unflag, move, delete) directly from SQLite `.sync` and pushes them to Microsoft Graph (`$batch` of 20) or Gmail without unmounting mirrors or flickering the UI.
    - **Exchange Online Move ID Rebinding:** Because Microsoft Graph assigns a brand-new opaque `id` when moving a message via `POST /me/messages/{id}/move`, `push_pending_ops` captures the returned new `id` from each `$batch` response and immediately rebinds `sync_db.update_message_remote_id(...)`. As a second layer of defense, `AccountMirror::apply_remote_messages` deduplicates incoming messages by `internet_message_id` whenever a server-side move altered `remote_id`.
-2. **32-Second Lightweight Inbox Poll (`refresh_inbox_remote`):** Fetches recent Inbox headers/messages on cloud accounts so newly arrived mail appears promptly without running a full multi-folder sync.
+2. **Two-Phase Startup Sync & 32-Second Incremental Inbox Poll (`refresh_inbox_remote`):** Right after stores mount on startup, Phase 1 runs `refresh_inbox_remote` across cloud accounts using stored Graph Inbox `delta:` tokens and Gmail `historyId`s so brand-new mail, read/flag updates, **and** server-side deletions/moves apply in ~1–3s (falling back to top-20 new-mail fetch if a token is missing/expired), emitting `store-updated` immediately per account. Phase 2 immediately runs a full sync across all remaining folders, Calendar, Contacts, and any expired-token reconciliation instead of waiting for the first periodic tick. Between full syncs, the 32-second Inbox check reuses the same incremental delta/history path.
 3. **Post-Send Targeted Refresh:** Sending an email immediately triggers `refresh_sent_items_remote` on the sending account plus targeted `+4s` and `+12s` Inbox polls on any other locally connected account whose email matches a recipient.
 4. **Configurable Full Background Sync:** Runs every `options.new_mail_check_minutes` (default `1` min, configurable `1–60` min in **Options → Advanced**).
 5. **Periodic Reminders Poll:** Runs `reminderView` across connected Microsoft accounts at startup (`~12s`) and every `options.reminder_check_minutes` when `options.show_reminders` is enabled.

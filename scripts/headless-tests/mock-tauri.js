@@ -616,12 +616,12 @@
         // Exactly what the Windows backend sends (commands/settings.rs): the
         // revision is a string and the Linux-only fields are null.
         return {
-          app_version: "0.1.45",
-          build_revision: "70",
+          app_version: "0.1.46",
+          build_revision: "71",
           build_timestamp: "2026-12-13 23:10 UTC",
           os: "windows",
           arch: "x86_64",
-          openpst_version: "0.1.45",
+          openpst_version: "0.1.46",
           image_scheme_origin: "http://oo-img.localhost",
           xdg_session_type: null,
           wayland_display: null,

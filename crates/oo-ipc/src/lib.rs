@@ -152,6 +152,7 @@ pub struct SyncSummary {
     pub folders_mapped: usize,
     pub imported: usize,
     pub updated: usize,
+    pub removed: usize,
     pub pushed_ops: usize,
     pub calendar_count: usize,
     pub contacts_count: usize,

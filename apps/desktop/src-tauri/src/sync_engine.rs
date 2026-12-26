@@ -182,8 +182,16 @@ pub struct SyncOutput {
 #[derive(Debug, Clone, Default)]
 pub struct InboxRefreshOutput {
     pub imported: usize,
+    pub updated: usize,
+    pub removed: usize,
     /// PST NIDs of brand-new unread Inbox messages imported during this refresh.
     pub new_unread_nids: Vec<u32>,
+}
+
+impl InboxRefreshOutput {
+    pub fn any_changes(&self) -> bool {
+        self.imported > 0 || self.updated > 0 || self.removed > 0
+    }
 }
 
 /// Provides short-lived, synchronous mutable access to a mounted [`AccountMirror`]
@@ -667,6 +675,7 @@ pub(crate) async fn sync_microsoft_account_with_client(
         folders_mapped: folders.len(),
         imported,
         updated,
+        removed,
         pushed_ops,
         calendar_count: calendar_events.len(),
         contacts_count: contacts.len(),
@@ -1061,6 +1070,7 @@ pub(crate) async fn sync_google_account_with_client(
         folders_mapped: mapped_labels.len(),
         imported: st.added,
         updated: st.updated,
+        removed: st.removed,
         pushed_ops,
         calendar_count: 0,
         contacts_count: 0,
@@ -1779,15 +1789,16 @@ pub async fn refresh_sent_items_remote(
     }
 }
 
-/// Fast targeted check of just the `Inbox` folder (top 20 newest items, downloading full bodies
-/// ONLY for brand-new IDs not yet in `sync_db`) without unmounting the mirror during network I/O.
+/// Fast targeted sync of the `Inbox` (or Gmail change history) without unmounting the mirror during
+/// network I/O. When a prior delta token / Gmail history ID is available, applies incremental server
+/// additions, read/flag updates, AND removals immediately; otherwise falls back to pulling the top 20
+/// newest Inbox messages so brand-new mail still arrives right away.
 pub async fn refresh_inbox_remote(
     account: &AccountConfig,
     host: &impl MirrorHost,
     token_mgr: &TokenManager,
     provider_cfg: &OAuthProviderConfig,
 ) -> Result<InboxRefreshOutput, String> {
-    let had_initial_sync = host.with_mirror(|m| mirror_has_initial_sync(m))?;
     let token = token_mgr
         .get_valid_access_token(&account.id, provider_cfg)
         .await
@@ -1796,24 +1807,77 @@ pub async fn refresh_inbox_remote(
     match account.provider {
         AccountProvider::Microsoft => {
             let graph = GraphClient::new().map_err(|e| e.to_string())?;
-            let inbox = host.with_mirror(|mirror| {
-                mirror
-                    .sync_db()
-                    .list_folders()
-                    .map_err(|e| e.to_string())
-                    .map(|folders| {
-                        folders
-                            .into_iter()
-                            .find(|f| f.display_name.eq_ignore_ascii_case("inbox"))
-                    })
-            })??;
-            let Some(folder) = inbox else {
-                return Ok(InboxRefreshOutput::default());
-            };
-            let page = graph
-                .list_folder_messages_page(&token, &folder.remote_id, None, 20)
+            refresh_microsoft_inbox_with_client(host, &token, &graph).await
+        }
+        AccountProvider::Google => {
+            let gmail = GmailClient::new().map_err(|e| e.to_string())?;
+            refresh_google_inbox_with_client(host, &token, &gmail).await
+        }
+        AccountProvider::LocalPst => Ok(InboxRefreshOutput::default()),
+    }
+}
+
+pub(crate) async fn refresh_microsoft_inbox_with_client(
+    host: &impl MirrorHost,
+    token: &str,
+    graph: &GraphClient,
+) -> Result<InboxRefreshOutput, String> {
+    let had_initial_sync = host.with_mirror(|m| mirror_has_initial_sync(m))?;
+    let inbox = host.with_mirror(|mirror| {
+        mirror
+            .sync_db()
+            .list_folders()
+            .map_err(|e| e.to_string())
+            .map(|folders| {
+                folders
+                    .into_iter()
+                    .find(|f| f.display_name.eq_ignore_ascii_case("inbox"))
+            })
+    })??;
+    let Some(folder) = inbox else {
+        return Ok(InboxRefreshOutput::default());
+    };
+
+    // Fast path when Inbox already has a completed delta token: run incremental Graph delta on Inbox
+    // alone so both brand-new mail AND server-side deletions/moves/read updates apply in ~1-2s.
+    if let Some(delta_link) = folder
+        .delta_token
+        .as_deref()
+        .and_then(|t| t.strip_prefix(DELTA_DONE))
+        .filter(|t| !t.trim().is_empty())
+    {
+        let mut link = Some(delta_link.to_string());
+        let mut pages = 0usize;
+        let mut imported = 0usize;
+        let mut updated = 0usize;
+        let mut removed = 0usize;
+        let mut new_unread_nids = Vec::new();
+        let mut delta_expired = false;
+
+        while pages < MAX_DELTA_PAGES_PER_SYNC {
+            let page = match graph
+                .sync_folder_delta_page(token, &folder.remote_id, link.as_deref(), None)
                 .await
-                .map_err(|e| e.to_string())?;
+            {
+                Ok(p) => p,
+                Err(_) => {
+                    // Delta link expired (e.g. 410 Gone) or rejected: clear it so the next full sync
+                    // starts a fresh delta round, and fall back below to top-20 new-mail check.
+                    let _ = host.with_mirror(|m| {
+                        let _ = m.sync_db().set_folder_delta_token(&folder.remote_id, None);
+                    });
+                    delta_expired = true;
+                    break;
+                }
+            };
+            pages += 1;
+
+            if !page.removed_ids.is_empty() {
+                if let Ok(n) = host.with_mirror(|m| m.apply_server_removals(&page.removed_ids))? {
+                    removed += n;
+                }
+            }
+
             let existing_flags: Vec<bool> = host.with_mirror(|mirror| {
                 page.messages
                     .iter()
@@ -1830,7 +1894,10 @@ pub async fn refresh_inbox_remote(
                                 .and_then(|imid| {
                                     mirror
                                         .sync_db()
-                                        .find_movable_by_internet_message_id(imid, &folder.remote_id)
+                                        .find_movable_by_internet_message_id(
+                                            imid,
+                                            &folder.remote_id,
+                                        )
                                         .ok()
                                         .flatten()
                                 })
@@ -1838,49 +1905,191 @@ pub async fn refresh_inbox_remote(
                     })
                     .collect()
             })?;
-            let mut new_msgs = Vec::new();
+
+            let mut full_msgs = Vec::new();
             for (stub, is_existing) in page.messages.iter().zip(existing_flags) {
                 if is_existing {
-                    continue;
-                }
-                if let Some(m) = graph_full_message(&graph, &token, &stub.id).await {
-                    new_msgs.push(m);
+                    full_msgs.push(stub.to_mirror_message());
+                } else if let Some(m) = graph_full_message(graph, token, &stub.id).await {
+                    full_msgs.push(m);
                 } else {
-                    new_msgs.push(stub.to_mirror_message());
+                    full_msgs.push(stub.to_mirror_message());
                 }
             }
-            if new_msgs.is_empty() {
-                return Ok(InboxRefreshOutput::default());
+
+            if !full_msgs.is_empty() {
+                let stats = host.with_mirror(|mirror| {
+                    mirror
+                        .apply_remote_messages(&folder.remote_id, &full_msgs, true)
+                        .map_err(|e| e.to_string())
+                })??;
+                imported += stats.imported;
+                updated += stats.updated_existing + stats.moved_existing;
+                if had_initial_sync {
+                    new_unread_nids.extend(stats.imported_unread_nids);
+                }
             }
-            let stats = host.with_mirror(|mirror| {
-                mirror
-                    .apply_remote_messages(&folder.remote_id, &new_msgs, true)
-                    .map_err(|e| e.to_string())
-            })??;
-            Ok(InboxRefreshOutput {
-                imported: stats.imported,
-                new_unread_nids: if had_initial_sync {
-                    stats.imported_unread_nids
-                } else {
-                    Vec::new()
-                },
-            })
+
+            let saved = match (&page.next_link, &page.delta_link) {
+                (Some(next), _) => Some(format!("{DELTA_NEXT}{next}")),
+                (None, Some(done)) => Some(format!("{DELTA_DONE}{done}")),
+                (None, None) => None,
+            };
+            host.with_mirror(|m| {
+                let _ = m
+                    .sync_db()
+                    .set_folder_delta_token(&folder.remote_id, saved.as_deref());
+            })?;
+            match page.next_link {
+                Some(next) => link = Some(next),
+                None => break,
+            }
         }
-        AccountProvider::Google => {
-            let gmail = GmailClient::new().map_err(|e| e.to_string())?;
-            let page = gmail
-                .list_messages(&token, Some("INBOX"), None, None, 20)
-                .await
-                .map_err(|e| e.to_string())?;
-            let ids: Vec<String> = page.messages.into_iter().map(|s| s.id).collect();
-            let stats = gmail_pull_new(&gmail, &token, host, &ids, had_initial_sync).await?;
-            Ok(InboxRefreshOutput {
-                imported: stats.added,
-                new_unread_nids: stats.new_unread_inbox_nids,
-            })
+
+        if !delta_expired {
+            return Ok(InboxRefreshOutput {
+                imported,
+                updated,
+                removed,
+                new_unread_nids,
+            });
         }
-        AccountProvider::LocalPst => Ok(InboxRefreshOutput::default()),
     }
+
+    // Fallback when no delta token exists yet (or it just expired): grab the top 20 newest Inbox items.
+    let page = graph
+        .list_folder_messages_page(token, &folder.remote_id, None, 20)
+        .await
+        .map_err(|e| e.to_string())?;
+    let existing_flags: Vec<bool> = host.with_mirror(|mirror| {
+        page.messages
+            .iter()
+            .map(|stub| {
+                mirror
+                    .sync_db()
+                    .get_message_by_remote_id(&stub.id)
+                    .ok()
+                    .flatten()
+                    .is_some()
+                    || stub
+                        .internet_message_id
+                        .as_deref()
+                        .and_then(|imid| {
+                            mirror
+                                .sync_db()
+                                .find_movable_by_internet_message_id(imid, &folder.remote_id)
+                                .ok()
+                                .flatten()
+                        })
+                        .is_some()
+            })
+            .collect()
+    })?;
+    let mut new_msgs = Vec::new();
+    for (stub, is_existing) in page.messages.iter().zip(existing_flags) {
+        if is_existing {
+            continue;
+        }
+        if let Some(m) = graph_full_message(graph, token, &stub.id).await {
+            new_msgs.push(m);
+        } else {
+            new_msgs.push(stub.to_mirror_message());
+        }
+    }
+    if new_msgs.is_empty() {
+        return Ok(InboxRefreshOutput::default());
+    }
+    let stats = host.with_mirror(|mirror| {
+        mirror
+            .apply_remote_messages(&folder.remote_id, &new_msgs, true)
+            .map_err(|e| e.to_string())
+    })??;
+    Ok(InboxRefreshOutput {
+        imported: stats.imported,
+        updated: stats.updated_existing + stats.moved_existing,
+        removed: 0,
+        new_unread_nids: if had_initial_sync {
+            stats.imported_unread_nids
+        } else {
+            Vec::new()
+        },
+    })
+}
+
+pub(crate) async fn refresh_google_inbox_with_client(
+    host: &impl MirrorHost,
+    token: &str,
+    gmail: &GmailClient,
+) -> Result<InboxRefreshOutput, String> {
+    let now_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let (had_initial_sync, cutoff, history_id, mapped) = host.with_mirror(|mirror| {
+        let had_init = mirror_has_initial_sync(mirror);
+        let cutoff = oo_mirror::sync_window_cutoff_unix(now_secs, mirror.sync_months());
+        let hist = mirror
+            .sync_db()
+            .get_meta(oo_mirror::GMAIL_HISTORY_META)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let mapped: std::collections::HashSet<String> = mirror
+            .sync_db()
+            .list_folders()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|f| f.remote_id)
+            .collect();
+        (had_init, cutoff, hist, mapped)
+    })?;
+
+    // Fast path when a Gmail history ID is already stored: apply incremental server history so
+    // brand-new mail AND deletions/archives/read updates reflect immediately.
+    if !history_id.is_empty() && !mapped.is_empty() {
+        let mut st = GmailApplyStats::default();
+        let mut budget = GMAIL_FETCH_BUDGET;
+        if let Some(next) = gmail_sync_history(
+            gmail,
+            token,
+            host,
+            &history_id,
+            &mapped,
+            cutoff,
+            had_initial_sync,
+            &mut budget,
+            &mut st,
+        )
+        .await?
+        {
+            if st.errors.is_empty() && st.deferred == 0 {
+                host.with_mirror(|m| m.sync_db().set_meta(oo_mirror::GMAIL_HISTORY_META, &next))?
+                    .map_err(|e| e.to_string())?;
+            }
+            return Ok(InboxRefreshOutput {
+                imported: st.added,
+                updated: st.updated,
+                removed: st.removed,
+                new_unread_nids: st.new_unread_inbox_nids,
+            });
+        }
+        // History expired (HTTP 404): clear stale history ID so the full sync runs a full pass,
+        // and fall back below to grabbing the top 20 newest Inbox items right away.
+        let _ = host.with_mirror(|m| m.sync_db().set_meta(oo_mirror::GMAIL_HISTORY_META, ""));
+    }
+
+    let page = gmail
+        .list_messages(token, Some("INBOX"), None, None, 20)
+        .await
+        .map_err(|e| e.to_string())?;
+    let ids: Vec<String> = page.messages.into_iter().map(|s| s.id).collect();
+    let stats = gmail_pull_new(gmail, token, host, &ids, had_initial_sync).await?;
+    Ok(InboxRefreshOutput {
+        imported: stats.added,
+        updated: stats.updated,
+        removed: stats.removed,
+        new_unread_nids: stats.new_unread_inbox_nids,
+    })
 }
 
 pub(crate) fn unix_to_iso_utc(unix_secs: i64) -> String {
@@ -2497,6 +2706,301 @@ mod tests {
             .with_mirror(|m| m.sync_db().get_meta(oo_mirror::GMAIL_HISTORY_META).unwrap())
             .unwrap();
         assert_eq!(h3.as_deref(), Some("200"));
+
+        drop(host);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn microsoft_fast_inbox_refresh_applies_delta_removals_and_new_mail() {
+        let dir = temp_dir("ms_fast_inbox_delta");
+        let pst = dir.join("fast-ms.pst");
+        let mirror =
+            AccountMirror::open_or_create(&pst, "acct-fast-ms", "user@hotmail.com", "Hotmail", 12)
+                .expect("open mirror");
+        let host = TestMirrorHost {
+            mirror: Mutex::new(mirror),
+        };
+        let account = AccountConfig {
+            id: "acct-fast-ms".into(),
+            provider: AccountProvider::Microsoft,
+            email: "user@hotmail.com".into(),
+            display_name: "Hotmail".into(),
+            pst_path: None,
+            read_only: false,
+            enabled: true,
+            sync_months: 12,
+            auto_check_minutes: 5,
+        };
+
+        let base_url_slot: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
+        let base_for_srv = Arc::clone(&base_url_slot);
+        let base_url = spawn_scripted_http(move |_method, path, _body| {
+            let base = base_for_srv.lock().unwrap().clone();
+            if path.starts_with("/me/mailFolders?") {
+                return (
+                    200,
+                    json!({ "value": [{ "id": "f-inbox", "displayName": "Inbox" }] }).to_string(),
+                );
+            }
+            if path.contains("/me/mailFolders/f-inbox/messages/delta")
+                && !path.contains("tok=d1")
+            {
+                return (
+                    200,
+                    json!({
+                        "value": [{
+                            "id": "m-old",
+                            "parentFolderId": "f-inbox",
+                            "internetMessageId": "<old@hotmail.com>",
+                            "subject": "Old Stale Email",
+                            "receivedDateTime": "2026-12-20T10:00:00Z",
+                            "isRead": true
+                        }],
+                        "@odata.deltaLink": format!("{base}/me/mailFolders/f-inbox/messages/delta?tok=d1")
+                    })
+                    .to_string(),
+                );
+            }
+            if path.contains("tok=d1") {
+                return (
+                    200,
+                    json!({
+                        "value": [
+                            { "id": "m-old", "@removed": { "reason": "deleted" } },
+                            {
+                                "id": "m-new",
+                                "parentFolderId": "f-inbox",
+                                "internetMessageId": "<new@hotmail.com>",
+                                "subject": "Brand New Email",
+                                "receivedDateTime": "2026-12-26T08:30:00Z",
+                                "isRead": false
+                            }
+                        ],
+                        "@odata.deltaLink": format!("{base}/me/mailFolders/f-inbox/messages/delta?tok=d2")
+                    })
+                    .to_string(),
+                );
+            }
+            if path.contains("/messages?") && path.contains("f-inbox") {
+                return (200, json!({ "value": [{ "id": "m-old" }] }).to_string());
+            }
+            if path.contains("/me/messages/m-old") {
+                return (
+                    200,
+                    json!({
+                        "id": "m-old",
+                        "parentFolderId": "f-inbox",
+                        "internetMessageId": "<old@hotmail.com>",
+                        "subject": "Old Stale Email",
+                        "receivedDateTime": "2026-12-20T10:00:00Z",
+                        "isRead": true,
+                        "body": { "contentType": "text", "content": "old body" }
+                    })
+                    .to_string(),
+                );
+            }
+            if path.contains("/me/messages/m-new") {
+                return (
+                    200,
+                    json!({
+                        "id": "m-new",
+                        "parentFolderId": "f-inbox",
+                        "internetMessageId": "<new@hotmail.com>",
+                        "subject": "Brand New Email",
+                        "receivedDateTime": "2026-12-26T08:30:00Z",
+                        "isRead": false,
+                        "body": { "contentType": "text", "content": "new body" }
+                    })
+                    .to_string(),
+                );
+            }
+            (200, json!({ "value": [] }).to_string())
+        })
+        .await;
+        *base_url_slot.lock().unwrap() = base_url.clone();
+
+        let graph = GraphClient::with_base_url(&base_url).expect("graph client");
+
+        // Initial full sync populates m-old and stores DELTA_DONE token d1
+        let init = sync_microsoft_account_with_client(&account, &host, "tok", &graph)
+            .await
+            .expect("initial ms sync");
+        assert_eq!(init.summary.imported, 1);
+
+        // Fast Inbox refresh immediately applies both the removal of m-old AND addition of m-new
+        let fast = refresh_microsoft_inbox_with_client(&host, "tok", &graph)
+            .await
+            .expect("fast ms inbox refresh");
+        assert_eq!(fast.imported, 1);
+        assert_eq!(fast.removed, 1);
+        assert!(fast.any_changes());
+        assert_eq!(fast.new_unread_nids.len(), 1);
+
+        let (has_old, has_new) = host
+            .with_mirror(|m| {
+                (
+                    m.sync_db().get_message_by_remote_id("m-old").unwrap().is_some(),
+                    m.sync_db().get_message_by_remote_id("m-new").unwrap().is_some(),
+                )
+            })
+            .unwrap();
+        assert!(!has_old, "stale m-old should be removed during fast inbox refresh");
+        assert!(has_new, "new m-new should be imported during fast inbox refresh");
+
+        drop(host);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn google_fast_inbox_refresh_applies_history_removals_and_new_mail() {
+        let dir = temp_dir("gm_fast_inbox_hist");
+        let pst = dir.join("fast-gm.pst");
+        let mirror =
+            AccountMirror::open_or_create(&pst, "acct-fast-gm", "alice@gmail.com", "Gmail", 12)
+                .expect("open mirror");
+        let host = TestMirrorHost {
+            mirror: Mutex::new(mirror),
+        };
+        let account = AccountConfig {
+            id: "acct-fast-gm".into(),
+            provider: AccountProvider::Google,
+            email: "alice@gmail.com".into(),
+            display_name: "Gmail".into(),
+            pst_path: None,
+            read_only: false,
+            enabled: true,
+            sync_months: 12,
+            auto_check_minutes: 5,
+        };
+
+        let now_ms = (SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            - 1800)
+            * 1000;
+        let b64_body = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode("<p>Hi</p>");
+        let phase = Arc::new(std::sync::atomic::AtomicUsize::new(1));
+        let ph = Arc::clone(&phase);
+
+        let base_url = spawn_scripted_http(move |_method, path, _body| {
+            let p = ph.load(std::sync::atomic::Ordering::SeqCst);
+            if path.ends_with("/users/me/labels") {
+                return (
+                    200,
+                    json!({ "labels": [{ "id": "INBOX", "name": "INBOX", "type": "system" }] })
+                        .to_string(),
+                );
+            }
+            if path.ends_with("/users/me/profile") {
+                return (
+                    200,
+                    json!({ "emailAddress": "alice@gmail.com", "historyId": "100" }).to_string(),
+                );
+            }
+            if path.contains("/users/me/history?") {
+                return (
+                    200,
+                    json!({
+                        "historyId": "105",
+                        "history": [{
+                            "id": "105",
+                            "messagesDeleted": [{ "message": { "id": "g-old" } }],
+                            "messagesAdded": [{ "message": { "id": "g-new", "labelIds": ["INBOX", "UNREAD"] } }]
+                        }]
+                    })
+                    .to_string(),
+                );
+            }
+            if path.contains("/users/me/messages?") {
+                if path.contains("labelIds=INBOX") {
+                    return (200, json!({ "messages": [{ "id": "g-old" }] }).to_string());
+                }
+                return (200, json!({ "messages": [] }).to_string());
+            }
+            if path.contains("/users/me/messages/g-old") {
+                if p == 2 {
+                    return (
+                        404,
+                        json!({ "error": { "code": 404, "message": "Not Found" } }).to_string(),
+                    );
+                }
+                return (
+                    200,
+                    json!({
+                        "id": "g-old",
+                        "labelIds": ["INBOX"],
+                        "internalDate": now_ms.to_string(),
+                        "payload": {
+                            "mimeType": "text/html",
+                            "headers": [
+                                { "name": "From", "value": "Old <old@example.com>" },
+                                { "name": "To", "value": "alice@gmail.com" },
+                                { "name": "Subject", "value": "Old Stale Gmail" },
+                                { "name": "Message-ID", "value": "<gold@example.com>" }
+                            ],
+                            "body": { "data": b64_body }
+                        }
+                    })
+                    .to_string(),
+                );
+            }
+            if path.contains("/users/me/messages/g-new") {
+                return (
+                    200,
+                    json!({
+                        "id": "g-new",
+                        "labelIds": ["INBOX", "UNREAD"],
+                        "internalDate": now_ms.to_string(),
+                        "payload": {
+                            "mimeType": "text/html",
+                            "headers": [
+                                { "name": "From", "value": "New <new@example.com>" },
+                                { "name": "To", "value": "alice@gmail.com" },
+                                { "name": "Subject", "value": "Fresh Gmail" },
+                                { "name": "Message-ID", "value": "<gnew@example.com>" }
+                            ],
+                            "body": { "data": b64_body }
+                        }
+                    })
+                    .to_string(),
+                );
+            }
+            (200, json!({}).to_string())
+        })
+        .await;
+
+        let gmail = GmailClient::with_base_url(&base_url).expect("gmail client");
+
+        // Initial full sync imports g-old and saves historyId=100
+        let init = sync_google_account_with_client(&account, &host, "tok", &gmail)
+            .await
+            .expect("initial gmail sync");
+        assert_eq!(init.summary.imported, 1);
+
+        // Fast Inbox refresh applies Gmail history: removes g-old and imports unread g-new
+        phase.store(2, std::sync::atomic::Ordering::SeqCst);
+        let fast = refresh_google_inbox_with_client(&host, "tok", &gmail)
+            .await
+            .expect("fast gmail refresh");
+        assert_eq!(fast.imported, 1);
+        assert_eq!(fast.removed, 1);
+        assert!(fast.any_changes());
+        assert_eq!(fast.new_unread_nids.len(), 1);
+
+        let (old_rows, new_rows, hist) = host
+            .with_mirror(|m| {
+                (
+                    m.sync_db().list_messages_with_base_id("g-old").unwrap(),
+                    m.sync_db().list_messages_with_base_id("g-new").unwrap(),
+                    m.sync_db().get_meta(oo_mirror::GMAIL_HISTORY_META).unwrap(),
+                )
+            })
+            .unwrap();
+        assert!(old_rows.is_empty(), "stale g-old should be removed during fast inbox refresh");
+        assert_eq!(new_rows.len(), 1, "new g-new should be imported during fast inbox refresh");
+        assert_eq!(hist.as_deref(), Some("105"));
 
         drop(host);
         let _ = fs::remove_dir_all(&dir);
